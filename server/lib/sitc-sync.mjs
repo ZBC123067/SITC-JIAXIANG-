@@ -522,175 +522,306 @@ export function createSitcSyncService({
     };
   }
 
-  function buildSchedulesQuery(snap, { origin, destination, date } = {}) {
-    if (!snap || !Array.isArray(snap.voyages)) return { direct: [], transshipment: [] };
+  const DEFAULT_MIN_TRANSFER_HOURS = 6;
+  const DEFAULT_MAX_TRANSFER_HOURS = 14 * 24;
+
+  function parseTimestampMs(value) {
+    if (!value || typeof value !== "string") return null;
+    const ms = Date.parse(value);
+    return Number.isFinite(ms) ? ms : null;
+  }
+
+  function roundHours(hours) {
+    return Math.round(hours * 10) / 10;
+  }
+
+  function formatDaysFromHours(hours) {
+    if (!Number.isFinite(hours) || hours <= 0) return null;
+    return Math.max(1, Math.round(hours / 24));
+  }
+
+  function hasIntermediateSamePort(calls, i, j, code) {
+    for (let k = i + 1; k < j; k += 1) {
+      if (calls[k].portCode === code) return true;
+    }
+    return false;
+  }
+
+  function buildSchedulesQuery(
+    snap,
+    {
+      origin,
+      destination,
+      date,
+      minTransferHours = DEFAULT_MIN_TRANSFER_HOURS,
+      maxTransferHours = DEFAULT_MAX_TRANSFER_HOURS,
+      maxTransfers = 2
+    } = {}
+  ) {
+    const minWaitH = Number.isFinite(Number(minTransferHours)) && Number(minTransferHours) >= 0
+      ? Number(minTransferHours)
+      : DEFAULT_MIN_TRANSFER_HOURS;
+    const maxWaitH = Number.isFinite(Number(maxTransferHours)) && Number(maxTransferHours) >= minWaitH
+      ? Number(maxTransferHours)
+      : DEFAULT_MAX_TRANSFER_HOURS;
+    const transferCap = Number.isFinite(Number(maxTransfers))
+      ? Math.max(0, Math.min(2, Math.trunc(Number(maxTransfers))))
+      : 2;
+
+    const routingRules = {
+      min_transfer_hours: minWaitH,
+      max_transfer_hours: maxWaitH,
+      max_transfers: transferCap,
+      is_system_estimate: true,
+      time_basis: "SITC V21 nominal port-local planned ETA/ETD timestamps",
+      note: `最小中转衔接 ${minWaitH}h（系统默认估算值，非 SITC 官方固定标准），最大中转等待 ${maxWaitH}h`
+    };
+
+    if (!snap || !Array.isArray(snap.voyages)) {
+      return { direct: [], transshipment1: [], transshipment2: [], transshipment: [], routingRules };
+    }
+
     const orig = String(origin || "").trim().toUpperCase();
     const dest = String(destination || "").trim().toUpperCase();
     const minDate = String(date || "").slice(0, 10);
 
+    if (!orig || !dest || orig === dest) {
+      return { direct: [], transshipment1: [], transshipment2: [], transshipment: [], routingRules };
+    }
+
+    // Filter to SITC-operated voyages only and build valid directed sailing edges
+    const edgesFromOrigin = [];
+    const edgesToDestByFrom = new Map();
+    const edgesByFrom = new Map();
     const direct = [];
-    const firstLegs = [];
-    const secondLegs = [];
+    const seenEdgeSignatures = new Set();
 
     for (const v of snap.voyages) {
-      const calls = v.port_calls || [];
-      const oIdx = orig ? calls.findIndex((c) => c.portCode === orig) : -1;
-      const dIdx = dest ? calls.findIndex((c) => c.portCode === dest) : -1;
+      if (v.is_sitc_operated === false) continue;
+      if (v.carrier_name && !isSitcOperatedVoyage({ carrierName: v.carrier_name, shipName: v.vessel_name })) continue;
 
-      if (orig && dest && oIdx >= 0 && dIdx > oIdx) {
-        const fromCall = calls[oIdx];
-        const toCall = calls[dIdx];
-        const etd = fromCall.etd || fromCall.eta || "";
-        const eta = toCall.eta || toCall.etd || "";
-        if (!minDate || etd.slice(0, 10) >= minDate) {
-          const days = (etd && eta)
-            ? Math.max(1, Math.round((Date.parse(eta) - Date.parse(etd)) / 86_400_000))
-            : null;
-          direct.push({
-            id: `${v.voyage_id}:${orig}-${dest}`,
-            type: "direct",
-            transfers: 0,
+      const calls = Array.isArray(v.port_calls) ? v.port_calls : [];
+      if (calls.length < 2) continue;
+
+      for (let i = 0; i < calls.length - 1; i += 1) {
+        const fromCall = calls[i];
+        const fromCode = String(fromCall.portCode || "").trim().toUpperCase();
+        const depart = fromCall.etd || fromCall.eta || "";
+        const depMs = parseTimestampMs(depart);
+        if (!fromCode || !Number.isFinite(depMs)) continue;
+
+        for (let j = i + 1; j < calls.length; j += 1) {
+          const toCall = calls[j];
+          const toCode = String(toCall.portCode || "").trim().toUpperCase();
+          if (!toCode || toCode === fromCode) continue;
+
+          // Avoid looping past an intermediate re-call of the same boarding port on circular services
+          if (hasIntermediateSamePort(calls, i, j, fromCode)) continue;
+
+          const arrive = toCall.eta || toCall.etd || "";
+          const arrMs = parseTimestampMs(arrive);
+          if (!Number.isFinite(arrMs) || arrMs <= depMs) continue;
+
+          // Deduplicate repeated vessel/voyage/time edges from merged snapshot variants
+          const edgeSig = `${v.vessel_name}|${v.voyage_number}|${fromCode}>${toCode}|${depart}|${arrive}`;
+          if (seenEdgeSignatures.has(edgeSig)) continue;
+          seenEdgeSignatures.add(edgeSig);
+
+          const edge = {
+            voyage_id: v.voyage_id,
+            vessel: v.vessel_name,
+            shipCode: v.vessel_code,
+            voyage: v.voyage_number,
+            carrier_name: v.carrier_name || "SITC",
+            from: fromCode,
+            to: toCode,
+            depart,
+            arrive,
+            depMs,
+            arrMs,
+            transitHours: roundHours((arrMs - depMs) / 3_600_000),
+            portCalls: calls.slice(i, j + 1),
+            fullRotation: calls,
+            source: v.source || "sitc_ilog_voyages"
+          };
+
+          if (!edgesByFrom.has(fromCode)) edgesByFrom.set(fromCode, []);
+          edgesByFrom.get(fromCode).push(edge);
+
+          if (fromCode === orig && (!minDate || depart.slice(0, 10) >= minDate)) {
+            if (toCode === dest) {
+              direct.push({
+                id: `${v.voyage_id}:${orig}-${dest}#${fromCall.itemNo}-${toCall.itemNo}`,
+                type: "direct",
+                transfers: 0,
+                transshipment_ports: [],
+                via: null,
+                origin: orig,
+                destination: dest,
+                etd: depart,
+                eta: arrive,
+                etdMs: depMs,
+                etaMs: arrMs,
+                wait_hours_list: [],
+                total_wait_hours: 0,
+                total_transit_hours: edge.transitHours,
+                days: formatDaysFromHours(edge.transitHours),
+                carrier_name: edge.carrier_name,
+                legs: [edge],
+                source: edge.source,
+                fetched_at: snap.fetched_at
+              });
+            } else {
+              edgesFromOrigin.push(edge);
+            }
+          }
+
+          if (toCode === dest && fromCode !== orig) {
+            if (!edgesToDestByFrom.has(fromCode)) edgesToDestByFrom.set(fromCode, []);
+            edgesToDestByFrom.get(fromCode).push(edge);
+          }
+        }
+      }
+    }
+
+    const transshipment1 = [];
+    const seenOneStop = new Set();
+
+    if (transferCap >= 1) {
+      for (const e1 of edgesFromOrigin) {
+        const hub1 = e1.to;
+        const candidates2 = edgesToDestByFrom.get(hub1) || [];
+        for (const e2 of candidates2) {
+          if (e2.voyage_id === e1.voyage_id) continue;
+          const gap1Hours = roundHours((e2.depMs - e1.arrMs) / 3_600_000);
+          if (gap1Hours < minWaitH || gap1Hours > maxWaitH) continue;
+
+          const dedupKey = `${e1.vessel}|${e1.voyage}>${hub1}>${e2.vessel}|${e2.voyage}|${e1.depart}|${e2.arrive}`;
+          if (seenOneStop.has(dedupKey)) continue;
+          seenOneStop.add(dedupKey);
+
+          const totalTransitHours = roundHours((e2.arrMs - e1.depMs) / 3_600_000);
+          transshipment1.push({
+            id: `${e1.voyage_id}>${hub1}>${e2.voyage_id}`,
+            type: "transshipment",
+            transfers: 1,
+            transshipment_ports: [hub1],
+            via: hub1,
             origin: orig,
             destination: dest,
-            etd,
-            eta,
-            days,
-            carrier_name: v.carrier_name,
+            etd: e1.depart,
+            eta: e2.arrive,
+            etdMs: e1.depMs,
+            etaMs: e2.arrMs,
+            wait_hours_list: [gap1Hours],
+            total_wait_hours: gap1Hours,
+            total_transit_hours: totalTransitHours,
+            days: formatDaysFromHours(totalTransitHours),
+            carrier_name: "SITC",
             legs: [
-              {
-                voyage_id: v.voyage_id,
-                vessel: v.vessel_name,
-                shipCode: v.vessel_code,
-                voyage: v.voyage_number,
-                from: orig,
-                to: dest,
-                depart: etd,
-                arrive: eta,
-                portCalls: calls.slice(oIdx, dIdx + 1),
-                fullRotation: calls
-              }
+              e1,
+              { ...e2, waitBeforeHours: gap1Hours }
             ],
-            source: v.source,
+            source: "sitc_ilog_voyages",
             fetched_at: snap.fetched_at
           });
         }
       }
+    }
 
-      if (orig && oIdx >= 0 && oIdx < calls.length - 1) {
-        const fromCall = calls[oIdx];
-        const etd = fromCall.etd || fromCall.eta || "";
-        if (!minDate || etd.slice(0, 10) >= minDate) {
-          for (let i = oIdx + 1; i < calls.length; i++) {
-            const mid = calls[i];
-            if (mid.portCode === dest) continue;
-            firstLegs.push({
-              voyage: v,
-              oIdx,
-              midIdx: i,
-              hub: mid.portCode,
-              etd,
-              hubEta: mid.eta || mid.etd || "",
-              portCalls: calls.slice(oIdx, i + 1)
+    const transshipment2 = [];
+    const seenTwoStop = new Set();
+
+    if (transferCap >= 2) {
+      for (const e1 of edgesFromOrigin) {
+        const hub1 = e1.to;
+        if (hub1 === dest) continue;
+        const secondHops = edgesByFrom.get(hub1) || [];
+        for (const e2 of secondHops) {
+          const hub2 = e2.to;
+          if (e2.voyage_id === e1.voyage_id) continue;
+          if (hub2 === orig || hub2 === dest || hub2 === hub1) continue;
+
+          const gap1Hours = roundHours((e2.depMs - e1.arrMs) / 3_600_000);
+          if (gap1Hours < minWaitH || gap1Hours > maxWaitH) continue;
+
+          const thirdHops = edgesToDestByFrom.get(hub2) || [];
+          for (const e3 of thirdHops) {
+            if (e3.voyage_id === e2.voyage_id || e3.voyage_id === e1.voyage_id) continue;
+            const gap2Hours = roundHours((e3.depMs - e2.arrMs) / 3_600_000);
+            if (gap2Hours < minWaitH || gap2Hours > maxWaitH) continue;
+
+            const dedupKey = `${e1.vessel}|${e1.voyage}>${hub1}>${e2.vessel}|${e2.voyage}>${hub2}>${e3.vessel}|${e3.voyage}|${e1.depart}|${e3.arrive}`;
+            if (seenTwoStop.has(dedupKey)) continue;
+            seenTwoStop.add(dedupKey);
+
+            const totalWaitHours = roundHours(gap1Hours + gap2Hours);
+            const totalTransitHours = roundHours((e3.arrMs - e1.depMs) / 3_600_000);
+            transshipment2.push({
+              id: `${e1.voyage_id}>${hub1}>${e2.voyage_id}>${hub2}>${e3.voyage_id}`,
+              type: "transshipment",
+              transfers: 2,
+              transshipment_ports: [hub1, hub2],
+              via: `${hub1} · ${hub2}`,
+              origin: orig,
+              destination: dest,
+              etd: e1.depart,
+              eta: e3.arrive,
+              etdMs: e1.depMs,
+              etaMs: e3.arrMs,
+              wait_hours_list: [gap1Hours, gap2Hours],
+              total_wait_hours: totalWaitHours,
+              total_transit_hours: totalTransitHours,
+              days: formatDaysFromHours(totalTransitHours),
+              carrier_name: "SITC",
+              legs: [
+                e1,
+                { ...e2, waitBeforeHours: gap1Hours },
+                { ...e3, waitBeforeHours: gap2Hours }
+              ],
+              source: "sitc_ilog_voyages",
+              fetched_at: snap.fetched_at
             });
           }
         }
       }
-
-      if (dest && dIdx > 0) {
-        const toCall = calls[dIdx];
-        const eta = toCall.eta || toCall.etd || "";
-        for (let i = 0; i < dIdx; i++) {
-          const mid = calls[i];
-          if (mid.portCode === orig) continue;
-          secondLegs.push({
-            voyage: v,
-            midIdx: i,
-            dIdx,
-            hub: mid.portCode,
-            hubEtd: mid.etd || mid.eta || "",
-            eta,
-            portCalls: calls.slice(i, dIdx + 1)
-          });
-        }
-      }
     }
 
-    // Match feasible 1-transfer connections (buffer 6 hours .. 14 days)
-    const transshipment = [];
-    const seenPairs = new Set();
-    for (const l1 of firstLegs) {
-      const t1 = Date.parse(l1.hubEta);
-      if (!Number.isFinite(t1)) continue;
-      for (const l2 of secondLegs) {
-        if (l1.hub !== l2.hub) continue;
-        if (l1.voyage.voyage_id === l2.voyage.voyage_id) continue;
-        const t2 = Date.parse(l2.hubEtd);
-        if (!Number.isFinite(t2)) continue;
-        const gapHours = (t2 - t1) / 3_600_000;
-        if (gapHours < 6 || gapHours > 14 * 24) continue;
+    const compareSchedules = (a, b) => {
+      if (a.transfers !== b.transfers) return a.transfers - b.transfers;
+      const ta = a.total_transit_hours ?? Infinity;
+      const tb = b.total_transit_hours ?? Infinity;
+      if (ta !== tb) return ta - tb;
+      if (a.total_wait_hours !== b.total_wait_hours) return a.total_wait_hours - b.total_wait_hours;
+      if (a.etaMs !== b.etaMs) return a.etaMs - b.etaMs;
+      return a.etdMs - b.etdMs;
+    };
 
-        const pairKey = `${l1.voyage.voyage_id}|${l1.hub}|${l2.voyage.voyage_id}`;
-        if (seenPairs.has(pairKey)) continue;
-        seenPairs.add(pairKey);
+    const stripSortMeta = ({ etdMs, etaMs, legs, ...rest }) => ({
+      ...rest,
+      legs: legs.map(({ depMs, arrMs, ...legRest }) => legRest)
+    });
 
-        const totalDays = (l1.etd && l2.eta)
-          ? Math.max(1, Math.round((Date.parse(l2.eta) - Date.parse(l1.etd)) / 86_400_000))
-          : null;
+    direct.sort(compareSchedules);
+    transshipment1.sort(compareSchedules);
+    transshipment2.sort(compareSchedules);
 
-        transshipment.push({
-          id: `${l1.voyage.voyage_id}>${l1.hub}>${l2.voyage.voyage_id}`,
-          type: "transshipment",
-          transfers: 1,
-          via: l1.hub,
-          origin: orig,
-          destination: dest,
-          etd: l1.etd,
-          eta: l2.eta,
-          days: totalDays,
-          carrier_name: "SITC",
-          legs: [
-            {
-              voyage_id: l1.voyage.voyage_id,
-              vessel: l1.voyage.vessel_name,
-              shipCode: l1.voyage.vessel_code,
-              voyage: l1.voyage.voyage_number,
-              from: orig,
-              to: l1.hub,
-              depart: l1.etd,
-              arrive: l1.hubEta,
-              portCalls: l1.portCalls,
-              fullRotation: l1.voyage.port_calls
-            },
-            {
-              voyage_id: l2.voyage.voyage_id,
-              vessel: l2.voyage.vessel_name,
-              shipCode: l2.voyage.vessel_code,
-              voyage: l2.voyage.voyage_number,
-              from: l2.hub,
-              to: dest,
-              depart: l2.hubEtd,
-              arrive: l2.eta,
-              portCalls: l2.portCalls,
-              fullRotation: l2.voyage.port_calls
-            }
-          ],
-          source: "sitc_ilog_voyages",
-          fetched_at: snap.fetched_at
-        });
-      }
-    }
-
-    direct.sort((a, b) => String(a.etd).localeCompare(String(b.etd)));
-    transshipment.sort((a, b) => String(a.etd).localeCompare(String(b.etd)) || (a.days ?? 999) - (b.days ?? 999));
+    const directOut = direct.map(stripSortMeta);
+    const trans1Out = transshipment1.slice(0, 30).map(stripSortMeta);
+    const trans2Out = transshipment2.slice(0, 30).map(stripSortMeta);
 
     return {
-      direct,
-      transshipment: transshipment.slice(0, 30)
+      direct: directOut,
+      transshipment1: trans1Out,
+      transshipment2: trans2Out,
+      transshipment: [...trans1Out, ...trans2Out],
+      routingRules
     };
   }
 
   return {
     loadSnapshotFromDisk,
+    loadCoordRegistry,
     getNetworkSnapshot,
     syncNow,
     buildSchedulesQuery

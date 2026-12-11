@@ -4,6 +4,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { createSitcClient } from "./lib/sitc-client.mjs";
 import { createSitcSyncService } from "./lib/sitc-sync.mjs";
+import { createPortSearchService } from "./lib/port-search.mjs";
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -64,7 +65,8 @@ function isBlockedStaticPath(relPath) {
 export function createAppServer({
   rootDir = process.cwd(),
   syncService = null,
-  client = null
+  client = null,
+  portSearchService = null
 } = {}) {
   const sitcClient = client || createSitcClient({
     cacheDir: path.join(rootDir, "server/.cache")
@@ -73,6 +75,11 @@ export function createAppServer({
     client: sitcClient,
     coordFilePath: path.join(rootDir, "server/data/port-coordinates.json"),
     cacheDir: path.join(rootDir, "server/.cache")
+  });
+  const portSearch = portSearchService || createPortSearchService({
+    sitcClient,
+    getNetworkSnapshot: () => sitcSync.getNetworkSnapshot(),
+    getCoordRegistry: () => (typeof sitcSync.loadCoordRegistry === "function" ? sitcSync.loadCoordRegistry() : {})
   });
 
   const server = http.createServer(async (req, res) => {
@@ -128,6 +135,15 @@ export function createAppServer({
         return;
       }
 
+      if (pathname === "/api/sitc/ports/search" && req.method === "GET") {
+        const q = url.searchParams.get("q") ?? url.searchParams.get("keyword") ?? "";
+        const limit = Number(url.searchParams.get("limit") || 15);
+        const useApi = url.searchParams.get("api") !== "0";
+        const result = await portSearch.search(q, { limit, useApi });
+        sendJson(res, 200, result);
+        return;
+      }
+
       if (pathname === "/api/sitc/schedules" && req.method === "GET") {
         const { snapshot, meta } = await sitcSync.getNetworkSnapshot();
         if (!snapshot) {
@@ -142,7 +158,17 @@ export function createAppServer({
         const origin = url.searchParams.get("origin") || "";
         const destination = url.searchParams.get("destination") || "";
         const date = url.searchParams.get("date") || "";
-        const result = sitcSync.buildSchedulesQuery(snapshot, { origin, destination, date });
+        const maxTransfers = url.searchParams.has("maxTransfers") ? Number(url.searchParams.get("maxTransfers")) : 2;
+        const minTransferHours = url.searchParams.has("minTransferHours") ? Number(url.searchParams.get("minTransferHours")) : undefined;
+        const maxTransferHours = url.searchParams.has("maxTransferHours") ? Number(url.searchParams.get("maxTransferHours")) : undefined;
+        const result = sitcSync.buildSchedulesQuery(snapshot, {
+          origin,
+          destination,
+          date,
+          maxTransfers,
+          minTransferHours,
+          maxTransferHours
+        });
         sendJson(res, 200, {
           ok: true,
           meta,
@@ -150,7 +176,10 @@ export function createAppServer({
           destination: destination.toUpperCase(),
           date,
           direct: result.direct,
-          transshipment: result.transshipment
+          transshipment1: result.transshipment1 || [],
+          transshipment2: result.transshipment2 || [],
+          transshipment: result.transshipment,
+          routing_rules: result.routingRules || null
         });
         return;
       }
@@ -228,6 +257,9 @@ export function createAppServer({
       if (pathname === "/api/sitc/sync" && req.method === "POST") {
         const force = url.searchParams.get("force") === "1";
         const result = await sitcSync.syncNow({ force });
+        if (!result.error && typeof portSearch.clearCache === "function") {
+          portSearch.clearCache();
+        }
         const status = result.error && !result.snapshot ? 502 : 200;
         sendJson(res, status, {
           ok: !result.error,
