@@ -75,8 +75,10 @@
   // Keep the two core services explicit in the mobile tab bar. The underlying
   // page views stay shared with desktop, so no separate mobile data path exists.
   I18N.zh.search = "\u8239\u671f\u4e0e\u8fd0\u4ef7";
+  I18N.zh.map = "\u822a\u7ebf\u5730\u56fe";
   I18N.zh.tracking = "\u63d0\u5355\u8ddf\u8e2a";
   I18N.en.search = "Schedules";
+  I18N.en.map = "Route Map";
   I18N.en.tracking = "B/L Tracking";
 
   function langKey() {
@@ -129,6 +131,7 @@
       </div>
       <nav class="mobile-primary-nav" id="mobilePrimaryNav" aria-label="Primary services">
         <button class="mobile-primary-tab active" type="button" data-mobile-action="search">${icon("search")}<span data-mobile-label="search"></span></button>
+        <button class="mobile-primary-tab" type="button" data-mobile-action="map">${icon("map")}<span data-mobile-label="map"></span></button>
         <button class="mobile-primary-tab" type="button" data-mobile-action="tracking">${icon("tracking")}<span data-mobile-label="tracking"></span></button>
       </nav>`;
 
@@ -259,10 +262,14 @@
     if (screen === "tracking") {
       switchLegacyView("tracking");
       setActiveTab("tracking");
+    } else if (screen === "map") {
+      switchLegacyView("schedule");
+      setActiveTab("map");
     } else {
       switchLegacyView("schedule");
       setActiveTab(screen === "booking" ? "booking" : "search");
     }
+    window.dispatchEvent(new CustomEvent("sitc:mobile-screen", { detail: { screen } }));
     setTimeout(() => window.dispatchEvent(new Event("resize")), 180);
   }
 
@@ -352,6 +359,9 @@
       case "search":
         setMobileScreen("search");
         document.querySelector(".workspace-body")?.scrollTo({ top: 0, behavior: "smooth" });
+        break;
+      case "map":
+        setMobileScreen("map");
         break;
       case "tracking":
         setMobileScreen("tracking");
@@ -486,6 +496,10 @@
       $("mobileInstallBanner")?.classList.remove("show");
     });
 
+
+    window.addEventListener("sitc:open-mobile-map", () => {
+      if (mobileQuery.matches) setMobileScreen("map");
+    });
 
     window.addEventListener("hashchange", () => {
       if (!mobileQuery.matches) return;

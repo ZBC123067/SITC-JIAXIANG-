@@ -153,7 +153,7 @@
       agreementLocked: "协议价已锁定",
       baseRate: "待商务报价 (P2/P3)",
       options: "个方案",
-      noScheduleData: "当前同步窗口内暂无该航线直达或一程中转航次",
+      noScheduleData: "当前同步窗口内暂无该航线直达、一程或二程中转航次",
       noScheduleAfterDate: "所选起始日期后暂无符合条件的真实航次",
       noScheduleAfterDateHint: "请选择更早日期、切换起运/目的港，或点击“刷新同步”获取最新航次。",
       apiUnavailableTitle: "SITC 官方船期数据暂不可用",
@@ -167,11 +167,10 @@
       transit: "次中转",
       refreshSync: "刷新同步",
       syncing: "同步中…",
+      simBanner: "计划航线模拟 · 数据来自 SITC V21 计划船期 · 非实时船位",
       capPlanned: "计划船期 ETA/ETD · 已接入",
-      capActual: "实际 ATA/ATD · V21 暂缺",
-      capAis: "实时 AIS 船位 · V21 暂缺",
       noRateYet: "待报价 (P3)",
-      ratePendingNote: "P1 阶段聚焦真实船期与港口网络；运价将于 P2/P3 接入商务报价引擎"
+      ratePendingNote: "当前聚焦 SITC 真实船期路由与计划航线模拟；正式报价将在后续阶段接入"
     },
     en: {
       scheduleTab: "Schedules & Network",
@@ -304,7 +303,7 @@
       agreementLocked: "Agreement locked",
       baseRate: "Quote pending (P2/P3)",
       options: "options",
-      noScheduleData: "No direct or 1-stop SITC voyages found for this corridor in the current sync window",
+      noScheduleData: "No direct, 1-stop or 2-stop SITC voyages found in the current sync window",
       noScheduleAfterDate: "No live voyages depart on or after the selected date",
       noScheduleAfterDateHint: "Choose an earlier date, switch ports, or click Refresh Sync.",
       apiUnavailableTitle: "SITC Official Schedule Data Unavailable",
@@ -318,11 +317,10 @@
       transit: "transshipment",
       refreshSync: "Refresh Sync",
       syncing: "Syncing…",
+      simBanner: "Planned Route Simulation · SITC V21 Schedule Data · Not Real-Time Position",
       capPlanned: "Planned ETA/ETD · Live",
-      capActual: "Actual ATA/ATD · Not in V21",
-      capAis: "AIS Position · Not in V21",
       noRateYet: "Quote pending (P3)",
-      ratePendingNote: "P1 focuses on live SITC schedules & port network; pricing engine connects in P2/P3"
+      ratePendingNote: "Showing live SITC multi-leg schedules and time-driven route simulation"
     }
   };
 
@@ -340,6 +338,10 @@
     routeSignature: "",
     scheduleSearchSequence: 0,
     schedulesList: [],
+    scheduleFilter: "all",
+    routingRules: null,
+    portSearchCache: new Map(),
+    portSuggestCtrl: {},
     syncMeta: { data_status: "loading", fetched_at: null, last_error: null },
     capabilities: { planned_schedules: true, actual_port_events: false, ais_realtime_position: false },
     stats: null,
@@ -353,7 +355,20 @@
     baseRates: {},
     toastTimer: null,
     tileLayer: null,
-    cartoFailed: false
+    cartoFailed: false,
+    sim: {
+      timeline: null,
+      scheduleId: null,
+      simTimeMs: 0,
+      playing: false,
+      wasPlayingBeforeHide: false,
+      speedHoursPerSec: 24,
+      rafId: null,
+      runToken: 0,
+      lastFrameAt: 0,
+      vesselMarker: null,
+      lastRenderState: null
+    }
   };
 
   function mapConfig() { return window.SITC_MAP_CONFIG || {}; }
@@ -536,6 +551,10 @@
     return !window.matchMedia("(max-width: 840px), (pointer: coarse) and (hover: none) and (max-width: 1180px)").matches;
   }
 
+  function mapVisible() {
+    return desktopMapEnabled() || document.body.dataset.mobileScreen === "map";
+  }
+
   function switchTheme() {
     state.theme = state.theme === "dark" ? "light" : "dark";
     localStorage.setItem("sitc-theme", state.theme);
@@ -588,7 +607,279 @@
       if (alt) destSel.value = alt;
     }
 
+    syncPortInputDisplay("origin");
+    syncPortInputDisplay("destination");
     renderRotationWidget();
+  }
+
+  function ensureSelectHasPortOption(role, candidate) {
+    const code = String(candidate?.port_code || candidate || "").trim().toUpperCase();
+    if (!code) return;
+    if (candidate && typeof candidate === "object" && !PORTS[code]) {
+      PORTS[code] = {
+        port_code: code,
+        port_name: candidate.port_name || code,
+        port_name_cn: candidate.port_name_cn || candidate.port_name || code,
+        country_code: candidate.country_code || code.slice(0, 2),
+        region: candidate.region || "OTHER",
+        subregion: candidate.subregion || candidate.country_code || "",
+        latitude: candidate.latitude ?? null,
+        longitude: candidate.longitude ?? null,
+        coordinate_verified: Boolean(candidate.coordinate_verified)
+      };
+    }
+    const sel = $(role === "origin" ? "originSelect" : "destinationSelect");
+    if (!sel) return;
+    const exists = [...sel.options].some((o) => o.value === code);
+    if (!exists) {
+      const opt = document.createElement("option");
+      opt.value = code;
+      opt.textContent = `${portName(code)} · ${code}`;
+      sel.appendChild(opt);
+    }
+  }
+
+  function syncPortInputDisplay(role) {
+    const sel = $(role === "origin" ? "originSelect" : "destinationSelect");
+    const input = $(role === "origin" ? "originSearchInput" : "destinationSearchInput");
+    if (!sel || !input) return;
+    const code = sel.value;
+    if (!code) {
+      input.value = "";
+      return;
+    }
+    input.value = `${portName(code)} · ${code}`;
+    input.dataset.portCode = code;
+  }
+
+  function setSelectedPortCode(role, candidate, { triggerSearch = true } = {}) {
+    const code = String(candidate?.port_code || candidate || "").trim().toUpperCase();
+    if (!code) return;
+    ensureSelectHasPortOption(role, candidate);
+    const sel = $(role === "origin" ? "originSelect" : "destinationSelect");
+    const otherSel = $(role === "origin" ? "destinationSelect" : "originSelect");
+    if (!sel) return;
+    if (otherSel && otherSel.value === code) {
+      if (role === "origin") {
+        const alt = destinationKeys().find((c) => c !== code);
+        if (alt) {
+          otherSel.value = alt;
+          syncPortInputDisplay("destination");
+        }
+      } else {
+        showToast(t("samePortNotice"));
+      }
+    }
+    sel.value = code;
+    syncPortInputDisplay(role);
+    closePortSuggest(role);
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+    if (triggerSearch) {
+      state.selectedSchedule = null;
+      searchSchedules();
+    }
+  }
+
+  function searchLocalPortsFallback(query, limit = 15) {
+    const q = String(query || "").trim();
+    const qLower = q.toLowerCase();
+    const qUpper = q.toUpperCase();
+    const items = [];
+    for (const p of Object.values(PORTS)) {
+      const code = String(p.port_code || "").toUpperCase();
+      const shortCode = code.length === 5 ? code.slice(2) : "";
+      const en = String(p.port_name || "").toUpperCase();
+      const cn = String(p.port_name_cn || "").toLowerCase();
+      let score = 0;
+      if (!q) score = p.coordinate_verified ? 200 : 100;
+      else if (code === qUpper) score = 1000;
+      else if (cn === qLower || en === qUpper) score = 900;
+      else if (qUpper.length === 3 && shortCode === qUpper) score = 820;
+      else if (code.startsWith(qUpper)) score = 720;
+      else if (cn.startsWith(qLower) || en.startsWith(qUpper)) score = 620;
+      else if (cn.includes(qLower) || en.includes(qUpper)) score = 500;
+      else if (code.includes(qUpper)) score = 320;
+      else continue;
+      if (p.coordinate_verified) score += 40;
+      items.push({ ...p, has_schedule: true, source: "local_fallback", _score: score });
+    }
+    items.sort((a, b) => b._score - a._score || a.port_code.localeCompare(b.port_code));
+    return items.slice(0, limit).map(({ _score, ...rest }) => rest);
+  }
+
+  function closePortSuggest(role) {
+    const field = $(role === "origin" ? "originField" : "destinationField");
+    const listEl = $(role === "origin" ? "originSuggestList" : "destinationSuggestList");
+    const input = $(role === "origin" ? "originSearchInput" : "destinationSearchInput");
+    field?.classList.remove("is-open");
+    listEl?.classList.add("hidden");
+    input?.setAttribute("aria-expanded", "false");
+    const ctrl = state.portSuggestCtrl[role];
+    if (ctrl) ctrl.activeIndex = -1;
+  }
+
+  function renderPortSuggestList(role, items, meta = {}) {
+    const field = $(role === "origin" ? "originField" : "destinationField");
+    const listEl = $(role === "origin" ? "originSuggestList" : "destinationSuggestList");
+    const input = $(role === "origin" ? "originSearchInput" : "destinationSearchInput");
+    const currentCode = $(role === "origin" ? "originSelect" : "destinationSelect")?.value || "";
+    if (!field || !listEl || !input) return;
+
+    const ctrl = state.portSuggestCtrl[role] || { items: [], activeIndex: -1 };
+    ctrl.items = items;
+    ctrl.activeIndex = items.length ? 0 : -1;
+    state.portSuggestCtrl[role] = ctrl;
+
+    if (!items.length) {
+      listEl.innerHTML = `<div class="port-suggest-empty">${escapeHtml(state.lang === "zh" ? "未找到匹配的 SITC 港口" : "No matching SITC port found")}</div>`;
+    } else {
+      const rowsHtml = items.map((p, idx) => {
+        const cn = p.port_name_cn && p.port_name_cn !== p.port_name ? p.port_name_cn : p.port_name;
+        const en = p.port_name || p.port_code;
+        const liveLabel = p.has_schedule ? (state.lang === "zh" ? "有航次" : "Active") : (p.country_code || "");
+        return `
+          <button type="button" class="port-suggest-item ${idx === 0 ? "active" : ""} ${p.port_code === currentCode ? "selected" : ""}" role="option" data-role="${role}" data-port-idx="${idx}">
+            <span class="port-suggest-names">
+              <strong>${escapeHtml(cn)} · ${escapeHtml(p.country_code || "")}</strong>
+              <small>${escapeHtml(en)}</small>
+            </span>
+            <span class="port-suggest-meta">
+              ${p.has_schedule ? `<span class="port-suggest-live">${escapeHtml(liveLabel)}</span>` : ""}
+              <span class="port-suggest-code">${escapeHtml(p.port_code)}</span>
+            </span>
+          </button>`;
+      }).join("");
+      const sourceText = meta.api_status === "error_fallback"
+        ? (state.lang === "zh" ? "API 异常·使用本地真实港口索引" : "API err · Local real port index")
+        : (state.lang === "zh" ? "SITC 真实港口库 · 键盘 ↑↓ 选择 / Enter 确认" : "SITC Port Index · ↑↓ Enter");
+      listEl.innerHTML = `${rowsHtml}<div class="port-suggest-foot"><span>${escapeHtml(sourceText)}</span><span>${items.length}</span></div>`;
+    }
+
+    field.classList.add("is-open");
+    listEl.classList.remove("hidden");
+    input.setAttribute("aria-expanded", "true");
+  }
+
+  async function queryPortSuggestions(role, keyword, { showAllIfEmpty = false } = {}) {
+    const q = String(keyword || "").trim();
+    const ctrl = state.portSuggestCtrl[role] || (state.portSuggestCtrl[role] = { seq: 0, timer: null, abort: null, items: [], activeIndex: -1 });
+    const seq = ++ctrl.seq;
+
+    if (!q && !showAllIfEmpty) {
+      closePortSuggest(role);
+      return;
+    }
+
+    const cacheKey = `${q.toUpperCase()}|${showAllIfEmpty ? 30 : 15}`;
+    const cached = state.portSearchCache.get(cacheKey);
+    if (cached && (Date.now() - cached.at) < 60_000) {
+      renderPortSuggestList(role, cached.items, cached.meta);
+      return;
+    }
+
+    if (ctrl.abort) ctrl.abort.abort();
+    const abort = new AbortController();
+    ctrl.abort = abort;
+
+    try {
+      const limit = q ? 15 : 28;
+      const resp = await fetch(`./api/sitc/ports/search?q=${encodeURIComponent(q)}&limit=${limit}`, {
+        cache: "no-store",
+        signal: abort.signal
+      });
+      if (seq !== ctrl.seq) return;
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      const items = Array.isArray(data.items) ? data.items : [];
+      state.portSearchCache.set(cacheKey, { at: Date.now(), items, meta: data });
+      renderPortSuggestList(role, items, data);
+    } catch (err) {
+      if (err?.name === "AbortError" || seq !== ctrl.seq) return;
+      const fallbackItems = searchLocalPortsFallback(q, q ? 15 : 28);
+      renderPortSuggestList(role, fallbackItems, { api_status: "error_fallback" });
+    }
+  }
+
+  function setupPortAutocomplete(role) {
+    const input = $(role === "origin" ? "originSearchInput" : "destinationSearchInput");
+    const listEl = $(role === "origin" ? "originSuggestList" : "destinationSuggestList");
+    const btn = $(role === "origin" ? "originDropdownButton" : "destinationDropdownButton");
+    const otherRole = role === "origin" ? "destination" : "origin";
+    if (!input || !listEl) return;
+
+    const ctrl = state.portSuggestCtrl[role] || (state.portSuggestCtrl[role] = { seq: 0, timer: null, abort: null, items: [], activeIndex: -1 });
+
+    input.addEventListener("focus", () => {
+      closePortSuggest(otherRole);
+      input.select();
+    });
+
+    input.addEventListener("input", () => {
+      closePortSuggest(otherRole);
+      clearTimeout(ctrl.timer);
+      const q = input.value.trim();
+      ctrl.timer = setTimeout(() => {
+        queryPortSuggestions(role, q, { showAllIfEmpty: true });
+      }, 240);
+    });
+
+    btn?.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      closePortSuggest(otherRole);
+      if (!listEl.classList.contains("hidden")) {
+        closePortSuggest(role);
+      } else {
+        queryPortSuggestions(role, "", { showAllIfEmpty: true });
+        input.focus();
+      }
+    });
+
+    listEl.addEventListener("click", (e) => {
+      const opt = e.target.closest(".port-suggest-item[data-port-idx]");
+      if (!opt) return;
+      const item = ctrl.items[Number(opt.dataset.portIdx)];
+      if (item) setSelectedPortCode(role, item);
+    });
+
+    input.addEventListener("keydown", (e) => {
+      const isOpen = !listEl.classList.contains("hidden");
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (!isOpen) {
+          queryPortSuggestions(role, "", { showAllIfEmpty: true });
+          return;
+        }
+        if (ctrl.items.length) {
+          ctrl.activeIndex = (ctrl.activeIndex + 1) % ctrl.items.length;
+          updateActiveSuggestItem(listEl, ctrl.activeIndex);
+        }
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        if (isOpen && ctrl.items.length) {
+          ctrl.activeIndex = (ctrl.activeIndex - 1 + ctrl.items.length) % ctrl.items.length;
+          updateActiveSuggestItem(listEl, ctrl.activeIndex);
+        }
+      } else if (e.key === "Enter") {
+        if (isOpen && ctrl.items.length) {
+          e.preventDefault();
+          const chosen = ctrl.items[Math.max(0, ctrl.activeIndex)] || ctrl.items[0];
+          if (chosen) setSelectedPortCode(role, chosen);
+        }
+      } else if (e.key === "Escape") {
+        closePortSuggest(role);
+        syncPortInputDisplay(role);
+      }
+    });
+  }
+
+  function updateActiveSuggestItem(listEl, activeIndex) {
+    const btns = listEl.querySelectorAll(".port-suggest-item");
+    btns.forEach((b, idx) => {
+      const active = idx === activeIndex;
+      b.classList.toggle("active", active);
+      if (active) b.scrollIntoView({ block: "nearest" });
+    });
   }
 
   async function loadLiveNetwork() {
@@ -798,7 +1089,9 @@
     }
   }
 
-  // Map Rendering Helpers (preserving exact visual style; NO fake animated GPS ship!)
+  // Map Rendering & Time-Driven Planned Schedule Simulation
+  const LEG_COLORS = ["#087cff", "#16a34a", "#f59e0b"];
+
   function clearTransientRouteMarkers() {
     state.markers.forEach((m) => map.removeLayer(m));
     state.markers = [];
@@ -807,24 +1100,62 @@
     state.permanentMarkers.forEach((m) => map.removeLayer(m));
     state.permanentMarkers = [];
   }
+  function stopSimulation({ clearMarker = true } = {}) {
+    state.sim.runToken += 1;
+    state.sim.playing = false;
+    if (state.sim.rafId) {
+      cancelAnimationFrame(state.sim.rafId);
+      state.sim.rafId = null;
+    }
+    if (clearMarker && state.sim.vesselMarker) {
+      map.removeLayer(state.sim.vesselMarker);
+      state.sim.vesselMarker = null;
+      state.sim.timeline = null;
+      state.sim.scheduleId = null;
+      state.sim.lastRenderState = null;
+      updateSimDockUi();
+    } else {
+      updateSimDockUi();
+    }
+  }
   function clearMapRoute() {
+    stopSimulation({ clearMarker: true });
     clearTransientRouteMarkers();
     state.lineLayers.forEach((l) => map.removeLayer(l));
     state.lineLayers = [];
     state.routePoints = [];
     state.routeSignature = "";
   }
-  function updateRoutePath(points) {
-    if (state.lineLayers.length === 2 && state.lineLayers.every((l) => map.hasLayer(l))) {
-      state.lineLayers[0].setLatLngs(points);
-      state.lineLayers[1].setLatLngs(points);
-    } else {
-      state.lineLayers.forEach((l) => map.removeLayer(l));
-      const glow = L.polyline(points, { color: "#67b3ff", weight: 14, opacity: 0.22, lineCap: "round", lineJoin: "round", interactive: false }).addTo(map);
-      const line = L.polyline(points, { color: "#087cff", weight: 4, opacity: 0.97, dashArray: "10 12", lineCap: "round", lineJoin: "round", className: "route-shadow", interactive: false }).addTo(map);
-      state.lineLayers = [glow, line];
-    }
-    state.routePoints = points;
+  function drawMultiLegPaths(legSegments) {
+    state.lineLayers.forEach((l) => map.removeLayer(l));
+    state.lineLayers = [];
+    const combinedPoints = [];
+    legSegments.forEach((seg, idx) => {
+      const pts = seg.points || [];
+      if (pts.length < 2) return;
+      combinedPoints.push(...pts);
+      const color = LEG_COLORS[idx % LEG_COLORS.length];
+      const glow = L.polyline(pts, {
+        color,
+        weight: 12,
+        opacity: 0.18,
+        lineCap: "round",
+        lineJoin: "round",
+        interactive: false
+      }).addTo(map);
+      const line = L.polyline(pts, {
+        color,
+        weight: 4,
+        opacity: 0.96,
+        dashArray: idx === 0 ? "10 11" : "6 8",
+        lineCap: "round",
+        lineJoin: "round",
+        className: "route-shadow",
+        interactive: false
+      }).addTo(map);
+      state.lineLayers.push(glow, line);
+    });
+    state.routePoints = combinedPoints;
   }
   function portIcon(code, role = "transit") {
     const label = portName(code);
@@ -835,17 +1166,30 @@
       html: `<div class="port-marker ${role}" data-port="${escapeHtml(code)}" role="button" tabindex="0" aria-label="${escapeHtml(label)}"><div class="port-marker-core"></div><div class="port-marker-label" data-port="${escapeHtml(code)}">${escapeHtml(label)}</div></div>`
     });
   }
-  function addRouteStopMarker(call, role) {
+  function addRouteStopMarker(call, role, roleText = "") {
     const p = PORTS[call.portCode];
     if (!p || !p.coordinate_verified) return;
+    const resolvedRoleText = roleText || (
+      role === "origin" ? (state.lang === "zh" ? "起运港" : "Origin")
+        : role === "destination" ? (state.lang === "zh" ? "目的港" : "Destination")
+        : role === "transfer-hub" ? (state.lang === "zh" ? "中转港（换船）" : "Transshipment Hub")
+        : (state.lang === "zh" ? "途中挂靠港" : "Intermediate Call")
+    );
+    const actualLine = (call.ata || call.atd)
+      ? `<br>ATA: ${escapeHtml(formatDateTimeShort(call.ata))} · ATD: ${escapeHtml(formatDateTimeShort(call.atd))}`
+      : "";
     const marker = L.marker([p.latitude, p.longitude], {
       icon: portIcon(call.portCode, role),
-      zIndexOffset: role === "destination" ? 550 : role === "origin" ? 500 : 420
+      zIndexOffset: role === "destination" ? 560 : role === "transfer-hub" ? 540 : role === "origin" ? 520 : 420
     }).addTo(map);
     marker.bindPopup(`
       <div class="port-popup-box">
         <div class="port-popup-head"><strong>${escapeHtml(portBilingual(call.portCode))}</strong><span class="port-popup-code">#${escapeHtml(call.itemNo)} · ${escapeHtml(call.portCode)}</span></div>
-        <div class="port-popup-meta">ETA: ${escapeHtml(formatDateTimeShort(call.eta))}<br>ETD: ${escapeHtml(formatDateTimeShort(call.etd))}<br>ATA/ATD: ${state.lang === "zh" ? "V21 接口暂未提供" : "Not in V21 API"}</div>
+        <div class="port-popup-meta">
+          <b>${escapeHtml(resolvedRoleText)}</b><br>
+          ${state.lang === "zh" ? "计划" : "Planned"} ETA: ${escapeHtml(formatDateTimeShort(call.eta))}<br>
+          ${state.lang === "zh" ? "计划" : "Planned"} ETD: ${escapeHtml(formatDateTimeShort(call.etd))}${actualLine}
+        </div>
       </div>
     `);
     state.markers.push(marker);
@@ -856,14 +1200,368 @@
     if (!force && map.getBounds().isValid() && map.getBounds().pad(-0.06).contains(bounds)) return;
     const isMobile = window.innerWidth < 840;
     const options = {
-      paddingTopLeft: isMobile ? [20, 235] : [490, 95],
-      paddingBottomRight: isMobile ? [20, 250] : [440, 90],
+      paddingTopLeft: isMobile ? [20, 60] : [490, 95],
+      paddingBottomRight: isMobile ? [20, 140] : [440, 100],
       maxZoom: 6.5,
       animate: animated,
       duration: animated ? 0.45 : 0
     };
     if (animated && typeof map.flyToBounds === "function") map.flyToBounds(bounds, options);
     else map.fitBounds(bounds, options);
+  }
+
+  function parseMsSafe(iso) {
+    if (!iso) return null;
+    const ms = Date.parse(iso);
+    return Number.isFinite(ms) ? ms : null;
+  }
+
+  function bearingDegrees(lat1, lng1, lat2, lng2) {
+    const dLng = lng2 - lng1;
+    const dLat = lat2 - lat1;
+    if (Math.abs(dLng) < 1e-6 && Math.abs(dLat) < 1e-6) return 90;
+    return (Math.atan2(dLng, dLat) * 180) / Math.PI;
+  }
+
+  function buildSimulationTimeline(schedule) {
+    const legs = Array.isArray(schedule?.legs) ? schedule.legs : [];
+    const phases = [];
+    let cursorMs = null;
+
+    for (let legIdx = 0; legIdx < legs.length; legIdx += 1) {
+      const leg = legs[legIdx];
+      const rawCalls = Array.isArray(leg.portCalls) ? leg.portCalls : [];
+      const stops = rawCalls
+        .map((c) => {
+          const p = PORTS[c.portCode];
+          if (!p || !p.coordinate_verified) return null;
+          const etaMs = parseMsSafe(c.eta) ?? parseMsSafe(c.etd);
+          const etdMs = parseMsSafe(c.etd) ?? parseMsSafe(c.eta);
+          return {
+            ...c,
+            lat: p.latitude,
+            lng: p.longitude,
+            etaMs,
+            etdMs
+          };
+        })
+        .filter(Boolean);
+
+      if (!stops.length) continue;
+
+      if (legIdx > 0 && phases.length) {
+        const prevPhase = phases[phases.length - 1];
+        const prevLeg = legs[legIdx - 1];
+        const tsStart = prevPhase.endMs;
+        const nextDepart = stops[0].etdMs ?? parseMsSafe(leg.depart) ?? (tsStart + 6 * 3_600_000);
+        const tsEnd = Math.max(tsStart + 60_000, nextDepart);
+        phases.push({
+          kind: "dwell_transfer",
+          legIndex: legIdx - 1,
+          nextLegIndex: legIdx,
+          vessel: prevLeg.vessel,
+          voyage: prevLeg.voyage,
+          nextVessel: leg.vessel,
+          nextVoyage: leg.voyage,
+          fromPort: stops[0].portCode,
+          toPort: leg.to || stops[stops.length - 1]?.portCode || stops[0].portCode,
+          fromEtd: prevLeg.arrive,
+          nextEta: stops[0].etd || leg.depart,
+          startLat: stops[0].lat,
+          startLng: stops[0].lng,
+          endLat: stops[0].lat,
+          endLng: stops[0].lng,
+          bearingDeg: 0,
+          waitHours: Math.round(((tsEnd - tsStart) / 3_600_000) * 10) / 10,
+          startMs: tsStart,
+          endMs: tsEnd
+        });
+        cursorMs = tsEnd;
+      }
+
+      for (let i = 0; i < stops.length - 1; i += 1) {
+        const curr = stops[i];
+        const next = stops[i + 1];
+
+        // Intermediate port dwell before continuing on the same vessel
+        if (i > 0 && curr.etaMs && curr.etdMs && curr.etdMs > curr.etaMs) {
+          const dwellStart = Math.max(cursorMs ?? curr.etaMs, curr.etaMs);
+          const dwellEnd = Math.max(dwellStart + 60_000, curr.etdMs);
+          phases.push({
+            kind: "dwell_port",
+            legIndex: legIdx,
+            vessel: leg.vessel,
+            voyage: leg.voyage,
+            fromPort: curr.portCode,
+            toPort: next.portCode,
+            fromEtd: curr.etd,
+            nextEta: curr.etd,
+            startLat: curr.lat,
+            startLng: curr.lng,
+            endLat: curr.lat,
+            endLng: curr.lng,
+            bearingDeg: bearingDegrees(curr.lat, curr.lng, next.lat, next.lng),
+            startMs: dwellStart,
+            endMs: dwellEnd
+          });
+          cursorMs = dwellEnd;
+        }
+
+        const depMs = Math.max(cursorMs ?? (curr.etdMs ?? Date.now()), curr.etdMs ?? (cursorMs ?? Date.now()));
+        const arrMs = Math.max(depMs + 3_600_000, next.etaMs ?? (depMs + 12 * 3_600_000));
+        phases.push({
+          kind: "move",
+          legIndex: legIdx,
+          vessel: leg.vessel,
+          voyage: leg.voyage,
+          fromPort: curr.portCode,
+          toPort: next.portCode,
+          fromEtd: curr.etd || curr.eta,
+          nextEta: next.eta || next.etd,
+          startLat: curr.lat,
+          startLng: curr.lng,
+          endLat: next.lat,
+          endLng: next.lng,
+          bearingDeg: bearingDegrees(curr.lat, curr.lng, next.lat, next.lng),
+          startMs: depMs,
+          endMs: arrMs
+        });
+        cursorMs = arrMs;
+      }
+    }
+
+    if (!phases.length) return null;
+    const startMs = phases[0].startMs;
+    const endMs = phases[phases.length - 1].endMs;
+    return {
+      scheduleId: schedule.id,
+      routeLabel: `${portName(schedule.origin)} → ${portName(schedule.destination)}`,
+      totalLegs: legs.length,
+      startMs,
+      endMs: Math.max(startMs + 60_000, endMs),
+      phases
+    };
+  }
+
+  function evaluateSimulationAt(timeline, simTimeMs) {
+    if (!timeline || !timeline.phases.length) return null;
+    const clamped = Math.min(Math.max(simTimeMs, timeline.startMs), timeline.endMs);
+    const totalSpan = Math.max(1, timeline.endMs - timeline.startMs);
+    const progress = (clamped - timeline.startMs) / totalSpan;
+
+    let phase = timeline.phases[timeline.phases.length - 1];
+    for (const p of timeline.phases) {
+      if (clamped >= p.startMs && clamped <= p.endMs) {
+        phase = p;
+        break;
+      }
+      if (clamped < p.startMs) {
+        phase = p;
+        break;
+      }
+    }
+
+    const arrived = clamped >= timeline.endMs;
+    const span = Math.max(1, phase.endMs - phase.startMs);
+    const ratio = phase.kind === "move" ? Math.min(1, Math.max(0, (clamped - phase.startMs) / span)) : 0;
+    const lat = phase.startLat + (phase.endLat - phase.startLat) * ratio;
+    const lng = phase.startLng + (phase.endLng - phase.startLng) * ratio;
+
+    return {
+      simTimeMs: clamped,
+      progress,
+      arrived,
+      phase,
+      lat,
+      lng
+    };
+  }
+
+  function formatSimClock(ms) {
+    if (!Number.isFinite(ms)) return "—";
+    const d = new Date(ms);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:00`;
+  }
+
+  function createSimVesselIcon(vessel, voyage, legIndex, bearingDeg, isDwell) {
+    const color = LEG_COLORS[legIndex % LEG_COLORS.length];
+    const tag = `${vessel || "SITC"} · ${voyage || ""}`.trim();
+    return L.divIcon({
+      className: "",
+      iconSize: [38, 38],
+      iconAnchor: [19, 19],
+      html: `
+        <div class="sim-ship-wrap">
+          <div class="sim-ship-tag" style="border:1px solid ${color}">${escapeHtml(tag)}</div>
+          <div class="ship-marker" style="background:${isDwell ? "#f59e0b" : color};transform:rotate(${Math.round(bearingDeg)}deg)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 19 20l-7-3.5L5 20 12 2Z"/></svg>
+          </div>
+        </div>`
+    });
+  }
+
+  function buildVesselPopupHtml(evalState, schedule) {
+    const ph = evalState.phase;
+    const zh = state.lang === "zh";
+    const stateLabel = evalState.arrived
+      ? (zh ? "已抵达目的港（模拟完成）" : "Arrived at Destination")
+      : ph.kind === "dwell_transfer"
+      ? (zh ? `靠港换船中 (${portName(ph.fromPort)} · 等候 ${ph.waitHours}h)` : `Transferring at ${portName(ph.fromPort)}`)
+      : ph.kind === "dwell_port"
+      ? (zh ? `途中靠泊作业 (${portName(ph.fromPort)})` : `Berthed at ${portName(ph.fromPort)}`)
+      : (zh ? "计划航行中" : "Sailing (Planned)");
+
+    const timingHtml = ph.kind === "dwell_transfer"
+      ? `${zh ? "当前中转港" : "T/S Hub"}: ${escapeHtml(portName(ph.fromPort))} (${escapeHtml(ph.fromPort)})<br>
+         ${zh ? "换乘下程船名" : "Next Vessel"}: ${escapeHtml(ph.nextVessel)} · ${escapeHtml(ph.nextVoyage)} (${escapeHtml(portName(ph.toPort))})<br>
+         ${zh ? "前船抵港 ETA" : "Arrived ETA"}: ${escapeHtml(formatDateTimeShort(ph.fromEtd))}<br>
+         ${zh ? "下程开航 ETD" : "Next ETD"}: ${escapeHtml(formatDateTimeShort(ph.nextEta))}<br>`
+      : `${zh ? "出发港" : "From"}: ${escapeHtml(portName(ph.fromPort))} (${escapeHtml(ph.fromPort)})<br>
+         ${zh ? "下一挂靠" : "Next Stop"}: ${escapeHtml(portName(ph.toPort))} (${escapeHtml(ph.toPort)})<br>
+         ${zh ? "计划 ETD" : "Planned ETD"}: ${escapeHtml(formatDateTimeShort(ph.fromEtd))}<br>
+         ${zh ? "计划 ETA" : "Planned ETA"}: ${escapeHtml(formatDateTimeShort(ph.nextEta))}<br>`;
+
+    return `
+      <div class="port-popup-box">
+        <div class="port-popup-head"><strong>${escapeHtml(ph.vessel)} · ${escapeHtml(ph.voyage)}</strong><span class="port-popup-code">${zh ? `第 ${ph.legIndex + 1}/${evalState.totalLegs} 程` : `Leg ${ph.legIndex + 1}/${evalState.totalLegs}`}</span></div>
+        <div class="port-popup-meta">
+          <b>${escapeHtml(stateLabel)}</b><br>
+          ${timingHtml}${zh ? "所属方案" : "Route"}: ${escapeHtml(portName(schedule.origin))} → ${escapeHtml(portName(schedule.destination))} (${schedule.transfers} ${t("transit")})<br>
+          <em>${escapeHtml(t("simBanner"))}</em>
+        </div>
+      </div>`;
+  }
+
+  function updateSimDockUi() {
+    const dock = $("simDock");
+    if (!dock) return;
+    const timeline = state.sim.timeline;
+    const evalState = state.sim.lastRenderState;
+    if (!timeline || !evalState || !mapVisible()) {
+      dock.classList.remove("show");
+      return;
+    }
+    dock.classList.add("show");
+    const zh = state.lang === "zh";
+    const ph = evalState.phase;
+    const badge = $("simPhaseBadge");
+    const statusEl = $("simStatusText");
+    const clockEl = $("simClockText");
+    const scrubber = $("simScrubber");
+    const playBtn = $("simPlayPauseBtn");
+    const detailEl = $("simLegDetailText");
+
+    if (badge) {
+      badge.className = "sim-badge";
+      if (evalState.arrived) {
+        badge.classList.add("arrived");
+        badge.textContent = zh ? "已抵达" : "Arrived";
+      } else if (ph.kind === "dwell_transfer") {
+        badge.classList.add("dwell");
+        badge.textContent = zh ? "中转换船" : "T/S Switch";
+      } else if (ph.kind === "dwell_port") {
+        badge.classList.add("dwell");
+        badge.textContent = zh ? "靠港停留" : "In Port";
+      } else {
+        badge.textContent = zh ? "航行中" : "Sailing";
+      }
+    }
+
+    if (statusEl) {
+      statusEl.textContent = ph.kind === "dwell_transfer"
+        ? `${portName(ph.fromPort)} · ${ph.vessel} → ${ph.nextVessel} (${ph.nextVoyage})`
+        : `${ph.vessel} ${ph.voyage} · ${portName(ph.fromPort)} → ${portName(ph.toPort)}`;
+    }
+    if (clockEl) clockEl.textContent = formatSimClock(evalState.simTimeMs);
+    if (scrubber) scrubber.value = String(Math.round(evalState.progress * 1000));
+    if (playBtn) playBtn.textContent = state.sim.playing ? (zh ? "暂停" : "Pause") : (evalState.arrived ? (zh ? "重播" : "Replay") : (zh ? "播放" : "Play"));
+    if (detailEl) {
+      detailEl.textContent = `${zh ? "程" : "Leg"} ${ph.legIndex + 1}/${timeline.totalLegs} · ${Math.round(evalState.progress * 100)}%`;
+    }
+  }
+
+  function renderSimulationFrame(schedule) {
+    const timeline = state.sim.timeline;
+    if (!timeline || !mapVisible()) return;
+    const evalState = evaluateSimulationAt(timeline, state.sim.simTimeMs);
+    if (!evalState) return;
+    evalState.totalLegs = timeline.totalLegs;
+    state.sim.lastRenderState = evalState;
+
+    const ph = evalState.phase;
+    const isDwell = ph.kind === "dwell_port" || ph.kind === "dwell_transfer";
+    const markerSignature = `${ph.vessel}|${ph.voyage}|${ph.legIndex}|${Math.round(ph.bearingDeg / 10)}|${isDwell ? 1 : 0}`;
+
+    if (!state.sim.vesselMarker) {
+      state.sim.vesselMarker = L.marker([evalState.lat, evalState.lng], {
+        icon: createSimVesselIcon(ph.vessel, ph.voyage, ph.legIndex, ph.bearingDeg, isDwell),
+        zIndexOffset: 900
+      }).addTo(map);
+      state.sim.vesselMarker._sig = markerSignature;
+      state.sim.vesselMarker.on("click", () => {
+        if (state.sim.lastRenderState && state.selectedSchedule) {
+          state.sim.vesselMarker.bindPopup(buildVesselPopupHtml(state.sim.lastRenderState, state.selectedSchedule), { maxWidth: 320 }).openPopup();
+        }
+      });
+    } else {
+      state.sim.vesselMarker.setLatLng([evalState.lat, evalState.lng]);
+      if (state.sim.vesselMarker._sig !== markerSignature) {
+        state.sim.vesselMarker.setIcon(createSimVesselIcon(ph.vessel, ph.voyage, ph.legIndex, ph.bearingDeg, isDwell));
+        state.sim.vesselMarker._sig = markerSignature;
+      }
+      if (state.sim.vesselMarker.isPopupOpen() && state.selectedSchedule) {
+        state.sim.vesselMarker.setPopupContent(buildVesselPopupHtml(evalState, state.selectedSchedule));
+      }
+    }
+
+    updateSimDockUi();
+  }
+
+  function startSimulationLoop(schedule) {
+    const token = ++state.sim.runToken;
+    state.sim.playing = true;
+    state.sim.lastFrameAt = performance.now();
+    updateSimDockUi();
+
+    const step = (now) => {
+      if (token !== state.sim.runToken || !state.sim.playing) return;
+      const dtSec = Math.min(0.1, Math.max(0, (now - state.sim.lastFrameAt) / 1000));
+      state.sim.lastFrameAt = now;
+      const simAdvanceMs = dtSec * state.sim.speedHoursPerSec * 3_600_000;
+      state.sim.simTimeMs += simAdvanceMs;
+
+      if (state.sim.timeline && state.sim.simTimeMs >= state.sim.timeline.endMs) {
+        state.sim.simTimeMs = state.sim.timeline.endMs;
+        state.sim.playing = false;
+        renderSimulationFrame(schedule);
+        return;
+      }
+      renderSimulationFrame(schedule);
+      state.sim.rafId = requestAnimationFrame(step);
+    };
+
+    state.sim.rafId = requestAnimationFrame(step);
+  }
+
+  function initAndPlaySimulation(schedule, { autoPlay = true } = {}) {
+    stopSimulation({ clearMarker: true });
+    if (!schedule || !mapVisible()) return;
+    const timeline = buildSimulationTimeline(schedule);
+    if (!timeline) return;
+    state.sim.timeline = timeline;
+    state.sim.scheduleId = schedule.id;
+    state.sim.simTimeMs = timeline.startMs;
+    renderSimulationFrame(schedule);
+    if (autoPlay) startSimulationLoop(schedule);
+  }
+
+  function seekSimulationRatio(ratio) {
+    const timeline = state.sim.timeline;
+    if (!timeline) return;
+    const r = Math.min(1, Math.max(0, Number(ratio) || 0));
+    state.sim.simTimeMs = timeline.startMs + (timeline.endMs - timeline.startMs) * r;
+    if (state.selectedSchedule) renderSimulationFrame(state.selectedSchedule);
   }
 
   function portColor(code) {
@@ -888,7 +1586,7 @@
 
   function renderAllPortMarkers() {
     clearPermanentPortMarkers();
-    if (!desktopMapEnabled()) return;
+    if (!mapVisible()) return;
     const orig = $("originSelect")?.value;
     const dest = $("destinationSelect")?.value;
 
@@ -963,7 +1661,7 @@
           <b>${escapeHtml(c.vessel_name)} · ${escapeHtml(c.voyage_number)} (#${escapeHtml(c.item_no)})</b>
           <span>ETA: ${escapeHtml(formatDateTimeShort(c.eta))} · ETD: ${escapeHtml(formatDateTimeShort(c.etd))}</span>
           <span>${state.lang === "zh" ? "下一港" : "Next"}: ${escapeHtml(c.next_port ? `${portName(c.next_port.portCode)} (${c.next_port.portCode})` : "— (终点)")}</span>
-          <span>${state.lang === "zh" ? "ATA/ATD: V21 暂未提供 · 点击绘制航次路线" : "ATA/ATD: N/A in V21 · Click to show rotation"}</span>
+          <span>${escapeHtml(state.lang === "zh" ? "点击查看计划航次挂靠顺序" : "Click to inspect planned rotation")}</span>
         </div>
       `).join("") || `<div class="port-popup-meta">${state.lang === "zh" ? "当前同步窗口暂无航次" : "No voyages in current window"}</div>`;
 
@@ -994,10 +1692,10 @@
       showToast(state.lang === "zh" ? "该航次港口坐标未核验" : "Voyage ports lack verified coordinates");
       return;
     }
-    if (!desktopMapEnabled()) return;
+    if (!mapVisible()) return;
     clearMapRoute();
     const points = calls.map((c) => [PORTS[c.portCode].latitude, PORTS[c.portCode].longitude]);
-    updateRoutePath(points);
+    drawMultiLegPaths([{ points }]);
     calls.forEach((c, idx) => {
       const role = idx === 0 ? "origin" : idx === calls.length - 1 ? "destination" : "transit";
       addRouteStopMarker(c, role);
@@ -1012,44 +1710,60 @@
 
   function drawScheduleRoute(schedule, { fit = true, force = false } = {}) {
     const signature = `schedule:${schedule.id}`;
-    if (!desktopMapEnabled()) {
+    if (!mapVisible()) {
       clearMapRoute();
       state.routeSignature = signature;
       return;
     }
-    if (!force && state.routeSignature === signature) {
+    if (!force && state.routeSignature === signature && state.lineLayers.length) {
       if (fit) fitRoute(false);
       return;
     }
     clearMapRoute();
 
-    const allPoints = [];
+    const transferHubs = new Set(schedule.transshipment_ports || (schedule.via ? [schedule.via] : []));
+    const legSegments = [];
     const displayCalls = [];
+    const seenStopMarkers = new Set();
+
     (schedule.legs || []).forEach((leg, legIndex) => {
       const legCalls = Array.isArray(leg.portCalls) && leg.portCalls.length ? leg.portCalls : [];
+      const legPoints = [];
       legCalls.forEach((c, idx) => {
         const p = PORTS[c.portCode];
         if (p && p.coordinate_verified) {
-          allPoints.push([p.latitude, p.longitude]);
-          const role =
-            legIndex === 0 && idx === 0 ? "origin" :
-            legIndex === schedule.legs.length - 1 && idx === legCalls.length - 1 ? "destination" :
-            "transit";
-          addRouteStopMarker(c, role);
+          legPoints.push([p.latitude, p.longitude]);
+          const isOrig = legIndex === 0 && idx === 0;
+          const isDest = legIndex === schedule.legs.length - 1 && idx === legCalls.length - 1;
+          const isTransferHub = !isOrig && !isDest && ((idx === legCalls.length - 1 && legIndex < schedule.legs.length - 1) || (idx === 0 && legIndex > 0) || transferHubs.has(c.portCode));
+          const role = isOrig ? "origin" : isDest ? "destination" : isTransferHub ? "transfer-hub" : "transit";
+          const markerKey = `${c.portCode}|${role}`;
+          if (!seenStopMarkers.has(markerKey)) {
+            seenStopMarkers.add(markerKey);
+            const hubOrder = (schedule.transshipment_ports || []).indexOf(c.portCode);
+            const roleText = isOrig
+              ? (state.lang === "zh" ? "起运港" : "Origin")
+              : isDest
+              ? (state.lang === "zh" ? "目的港" : "Destination")
+              : isTransferHub
+              ? (state.lang === "zh" ? `第 ${hubOrder >= 0 ? hubOrder + 1 : 1} 次中转港（换船）` : `Transshipment Hub #${hubOrder >= 0 ? hubOrder + 1 : 1}`)
+              : (state.lang === "zh" ? "途中挂靠港" : "Intermediate Call");
+            addRouteStopMarker(c, role, roleText);
+          }
         }
         if (!(displayCalls.length && displayCalls[displayCalls.length - 1].portCode === c.portCode)) {
           displayCalls.push(c);
         }
       });
+      if (legPoints.length >= 2) legSegments.push({ points: legPoints, leg });
     });
 
-    if (allPoints.length >= 2) {
-      updateRoutePath(allPoints);
+    const totalPts = legSegments.reduce((n, s) => n + s.points.length, 0);
+    if (totalPts >= 2) {
+      drawMultiLegPaths(legSegments);
       state.routeSignature = signature;
       if (fit) fitRoute(true, true);
-    } else if (allPoints.length === 1) {
-      state.routePoints = allPoints;
-      map.flyTo(allPoints[0], 6, { animate: true, duration: 0.45 });
+      initAndPlaySimulation(schedule, { autoPlay: true });
     }
     const firstLeg = schedule.legs?.[0];
     renderRotationWidget(displayCalls, firstLeg ? `${firstLeg.vessel} ${firstLeg.voyage}` : "SITC");
@@ -1103,18 +1817,19 @@
     };
   }
 
-  function renderVesselDynamicsGrid({ vesselName, voyageNo, carrierName, prevPort, nextPort }) {
+  function renderVesselDynamicsGrid({ vesselName, voyageNo, carrierName, prevPort, nextPort, totalHours, totalWaitHours }) {
     const grid = $("floatVesselDynamicsGrid");
     if (!grid) return;
     const vesselObj = VESSELS.find((v) => v.vessel_name.toUpperCase() === String(vesselName || "").toUpperCase());
-    const imoText = vesselObj?.imo_number || (state.lang === "zh" ? "API 未提供" : "Not provided");
+    const imoText = vesselObj?.imo_number || (state.lang === "zh" ? "未提供" : "N/A");
+    const zh = state.lang === "zh";
     grid.innerHTML = `
-      <div><small>${state.lang === "zh" ? "船名 / IMO" : "Vessel / IMO"}</small><b>${escapeHtml(vesselName || "—")} · ${escapeHtml(imoText)}</b></div>
-      <div><small>${state.lang === "zh" ? "航次 / 承运人" : "Voyage / Carrier"}</small><b>${escapeHtml(voyageNo || "—")} · ${escapeHtml(carrierName || "SITC")}</b></div>
-      <div><small>${state.lang === "zh" ? "上一港 (计划推算)" : "Prev Port (Planned)"}</small><b>${escapeHtml(prevPort)}</b></div>
-      <div><small>${state.lang === "zh" ? "下一港 (计划推算)" : "Next Port (Planned)"}</small><b>${escapeHtml(nextPort)}</b></div>
-      <div><small>${state.lang === "zh" ? "实际到离港 (ATA/ATD)" : "Actual ATA / ATD"}</small><b>${state.lang === "zh" ? "V21 接口暂未提供" : "Not in V21 API"}</b></div>
-      <div><small>${state.lang === "zh" ? "实时 AIS 定位 & 更新" : "AIS GPS & Updated"}</small><b>${state.lang === "zh" ? "V21 暂缺" : "No AIS"} · ${escapeHtml(formatSyncTimestamp(state.syncMeta.fetched_at))}</b></div>
+      <div><small>${zh ? "船名 / IMO" : "Vessel / IMO"}</small><b>${escapeHtml(vesselName || "—")} · ${escapeHtml(imoText)}</b></div>
+      <div><small>${zh ? "航次 / 承运人" : "Voyage / Carrier"}</small><b>${escapeHtml(voyageNo || "—")} · ${escapeHtml(carrierName || "SITC")}</b></div>
+      <div><small>${zh ? "上一港 (计划)" : "Prev Stop (Planned)"}</small><b>${escapeHtml(prevPort)}</b></div>
+      <div><small>${zh ? "下一港 (计划)" : "Next Stop (Planned)"}</small><b>${escapeHtml(nextPort)}</b></div>
+      <div><small>${zh ? "预计总航程 / 等待" : "Transit / T/S Wait"}</small><b>${totalHours ? `${totalHours}h` : "—"} · ${totalWaitHours ? `${zh ? "等" : "wait"} ${totalWaitHours}h` : (zh ? "直达无换船" : "Direct")}</b></div>
+      <div><small>${zh ? "数据来源与更新时间" : "Source & Synced"}</small><b>SITC V21 · ${escapeHtml(formatSyncTimestamp(state.syncMeta.fetched_at))}</b></div>
     `;
   }
 
@@ -1162,7 +1877,9 @@
       voyageNo: firstLeg.voyage,
       carrierName: schedule.carrier_name || "SITC",
       prevPort: neighbors.prev,
-      nextPort: neighbors.next
+      nextPort: neighbors.next,
+      totalHours: schedule.total_transit_hours,
+      totalWaitHours: schedule.total_wait_hours
     });
   }
 
@@ -1193,12 +1910,44 @@
     setStatus(`${portName(schedule.origin)} → ${portName(schedule.destination)} · ${t("routeShown")}`, state.syncMeta.is_stale ? "warn" : "ok");
   }
 
+  function renderScheduleFilterBar() {
+    const bar = $("scheduleFilterBar");
+    if (!bar) return;
+    const all = state.schedulesList || [];
+    if (!all.length) {
+      bar.innerHTML = "";
+      return;
+    }
+    const c0 = all.filter((s) => s.transfers === 0).length;
+    const c1 = all.filter((s) => s.transfers === 1).length;
+    const c2 = all.filter((s) => s.transfers === 2).length;
+    const zh = state.lang === "zh";
+    const tabs = [
+      { key: "all", label: `${zh ? "全部" : "All"} (${all.length})` },
+      { key: "0", label: `${zh ? "直达" : "Direct"} (${c0})` },
+      { key: "1", label: `${zh ? "1次中转" : "1 T/S"} (${c1})` },
+      { key: "2", label: `${zh ? "2次中转" : "2 T/S"} (${c2})` }
+    ];
+    const ruleText = state.routingRules?.note || "";
+    bar.innerHTML = `${tabs.map((tab) =>
+      `<button type="button" class="schedule-filter-pill ${state.scheduleFilter === tab.key ? "active" : ""}" data-schedule-filter="${tab.key}">${escapeHtml(tab.label)}</button>`
+    ).join("")}${ruleText ? `<div class="routing-rule-note">${escapeHtml(ruleText)}</div>` : ""}`;
+  }
+
+  function filteredSchedulesList() {
+    if (state.scheduleFilter === "all") return state.schedulesList;
+    const target = Number(state.scheduleFilter);
+    return (state.schedulesList || []).filter((s) => s.transfers === target);
+  }
+
   function renderSchedules() {
     const destination = $("destinationSelect")?.value || "";
-    const list = state.schedulesList;
+    const allList = state.schedulesList;
+    const list = filteredSchedulesList();
     const rate = destination ? selectedRate(destination) : { hasRate: false };
     $("scheduleCount").textContent = `${list.length} ${t("options")}`;
     updateAgreementState(rate);
+    renderScheduleFilterBar();
 
     if (!Object.keys(PORTS).length) {
       $("scheduleList").innerHTML = `
@@ -1209,7 +1958,7 @@
       return;
     }
 
-    if (!list.length) {
+    if (!allList.length) {
       $("scheduleList").innerHTML = `
         <div class="empty-schedule-card">
           <strong>${escapeHtml(portName($("originSelect").value))} → ${escapeHtml(portName(destination))} · ${escapeHtml(t("noScheduleData"))}</strong>
@@ -1218,36 +1967,66 @@
       return;
     }
 
+    if (!list.length) {
+      $("scheduleList").innerHTML = `
+        <div class="empty-schedule-card">
+          <strong>${escapeHtml(state.lang === "zh" ? "该中转层级暂无可用方案，请切换“全部”查看" : "No options in this transfer tier")}</strong>
+        </div>`;
+      return;
+    }
+
+    const zh = state.lang === "zh";
     $("scheduleList").innerHTML = list.map((s) => {
       const stopsHtml = (s.legs || []).map((leg, legIdx) => {
         const calls = leg.portCalls || [];
-        return calls.map((c, idx) => {
+        const handoffNotice = (legIdx > 0 && Number.isFinite(leg.waitBeforeHours))
+          ? `<div class="leg-box"><div><b>${escapeHtml(zh ? `在 ${portName(leg.from)} 换船中转` : `Transshipment at ${portName(leg.from)}`)}</b><small>${escapeHtml(zh ? `衔接等待 ${leg.waitBeforeHours} 小时 · 系统估算` : `Wait ${leg.waitBeforeHours}h`)}</small></div><div class="leg-service"><small>${escapeHtml(zh ? "换乘二程/三程" : "Next Vessel")}</small><b>${escapeHtml(leg.vessel)} ${escapeHtml(leg.voyage)}</b></div></div>`
+          : "";
+        return `${handoffNotice}${calls.map((c, idx) => {
           const isFirst = legIdx === 0 && idx === 0;
           const isLast = legIdx === s.legs.length - 1 && idx === calls.length - 1;
+          const isTransferStop = !isFirst && !isLast && (idx === calls.length - 1 || idx === 0);
           const role = isFirst ? "origin" : isLast ? "destination" : "transit";
           const showLegBox = idx < calls.length - 1;
+          const actualLine = (c.ata || c.atd)
+            ? `<p>${escapeHtml(`ATA ${formatDateTimeShort(c.ata)} · ATD ${formatDateTimeShort(c.atd)}`)}</p>`
+            : `<p>${escapeHtml(isTransferStop ? (zh ? "中转挂靠点（计划 ETA/ETD）" : "Transshipment stop") : (zh ? "计划挂靠（SITC V21）" : "Planned call"))}</p>`;
           return `
             <div class="timeline-stop ${role}">
               <time>#${escapeHtml(c.itemNo)} · ETA ${escapeHtml(formatDateTimeShort(c.eta))} / ETD ${escapeHtml(formatDateTimeShort(c.etd))}</time>
               <strong>${escapeHtml(portName(c.portCode))} · ${escapeHtml(c.portCode)}</strong>
-              <p>${state.lang === "zh" ? "实际 ATA/ATD：V21 暂未提供" : "Actual ATA/ATD: Not in V21"}</p>
-              ${showLegBox ? `<div class="leg-box"><div><b>${escapeHtml(leg.vessel)} ${escapeHtml(leg.voyage)}</b><small>${escapeHtml(s.carrier_name || "SITC")}</small></div><div class="leg-service"><small>${state.lang === "zh" ? "挂靠段" : "Segment"}</small><b>#${escapeHtml(c.itemNo)} → #${escapeHtml(calls[idx + 1].itemNo)}</b></div></div>` : ""}
+              ${actualLine}
+              ${showLegBox ? `<div class="leg-box"><div><b>${escapeHtml(leg.vessel)} ${escapeHtml(leg.voyage)}</b><small>${escapeHtml(leg.carrier_name || s.carrier_name || "SITC")}</small></div><div class="leg-service"><small>${zh ? "挂靠段" : "Segment"}</small><b>#${escapeHtml(c.itemNo)} → #${escapeHtml(calls[idx + 1].itemNo)}</b></div></div>` : ""}
             </div>`;
-        }).join("");
+        }).join("")}`;
       }).join("");
 
       const vesselsTag = (s.legs || []).map((l) => `${l.vessel} ${l.voyage}`).join(" → ");
-      const viaTag = s.transfers > 0 && s.via ? ` · T/S ${portName(s.via)}` : ` · ${t("direct")}`;
+      const hubs = s.transshipment_ports || (s.via ? [s.via] : []);
+      const viaTag = s.transfers > 0 && hubs.length
+        ? ` · ${zh ? "经" : "Via"} ${hubs.map(portName).join(" → ")}`
+        : ` · ${t("direct")}`;
+      const waitTag = s.total_wait_hours > 0
+        ? ` · ${zh ? `等待 ${s.total_wait_hours}h` : `Wait ${s.total_wait_hours}h`}`
+        : "";
+      const hoursLabel = s.total_transit_hours ? `${s.total_transit_hours}h` : "";
+      const transferClass = `transfer-${Math.min(2, s.transfers || 0)}`;
+      const transferBadge = s.transfers === 0 ? t("direct") : `${s.transfers} ${t("transit")}`;
+
       return `
         <article class="schedule-card ${state.selectedSchedule?.id === s.id ? "active open" : ""}" data-id="${escapeHtml(s.id)}">
           <div class="schedule-top">
             <div class="port-block"><small>${escapeHtml(portName(s.origin))}</small><strong>${escapeHtml(formatDateShort(s.etd))}</strong></div>
             <div class="mini-ship"><svg viewBox="0 0 48 48"><path d="M7 29h34l-6 9H13l-6-9Z"/><path d="M15 15h7v12h-7zM24 9h7v18h-7zM33 17h5v10h-5z"/></svg></div>
             <div class="port-block"><small>${escapeHtml(portName(s.destination))}</small><strong>${escapeHtml(formatDateShort(s.eta))}</strong></div>
-            <div class="duration"><strong>${s.days ?? "—"} ${state.lang === "zh" ? "天" : "d"}</strong><small>${s.transfers} ${t("transit")}</small></div>
+            <div class="duration"><strong>${s.days ?? "—"} ${zh ? "天" : "d"}</strong><small>${escapeHtml(transferBadge)}${hoursLabel ? ` · ${hoursLabel}` : ""}</small></div>
           </div>
           <div class="schedule-meta">
+            <span class="tag ${transferClass}">${escapeHtml(transferBadge)}${escapeHtml(waitTag)}</span>
             <span class="tag route-tag">${escapeHtml(vesselsTag)}${escapeHtml(viaTag)}</span>
+          </div>
+          <div class="schedule-card-footer-tools">
+            <button type="button" class="schedule-map-btn" data-sim-schedule="${escapeHtml(s.id)}">🗺️ ${escapeHtml(zh ? "地图模拟航线" : "Simulate on Map")}</button>
           </div>
           <div class="route-detail"><div class="timeline">${stopsHtml}</div></div>
         </article>`;
@@ -1255,6 +2034,19 @@
 
     document.querySelectorAll(".schedule-card").forEach((card) => {
       card.addEventListener("click", () => selectSchedule(card.dataset.id, true));
+      const simBtn = card.querySelector("[data-sim-schedule]");
+      simBtn?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const id = simBtn.dataset.simSchedule;
+        selectSchedule(id, !desktopMapEnabled() ? false : true, { fit: true });
+        if (!desktopMapEnabled()) {
+          window.dispatchEvent(new CustomEvent("sitc:open-mobile-map"));
+        } else {
+          const sched = findSchedule(id);
+          if (sched) initAndPlaySimulation(sched, { autoPlay: true });
+        }
+      });
+
       const schedule = findSchedule(card.dataset.id);
       if (!schedule) return;
       const scheduleRate = selectedRate(schedule.destination, schedule.etd);
@@ -1297,6 +2089,7 @@
     if (!origin || !destination || origin === destination) {
       state.schedulesList = [];
       state.selectedSchedule = null;
+      state.routingRules = null;
       setBookingButtonState();
       renderSchedules();
       clearMapRoute();
@@ -1306,21 +2099,27 @@
     }
 
     try {
-      const qs = new URLSearchParams({ origin, destination, date });
+      const qs = new URLSearchParams({ origin, destination, date, maxTransfers: "2" });
       const resp = await fetch(`./api/sitc/schedules?${qs.toString()}`, { cache: "no-store" });
       if (seq !== state.scheduleSearchSequence) return;
       if (!resp.ok) {
         state.schedulesList = [];
         state.selectedSchedule = null;
+        state.routingRules = null;
         renderSchedules();
         clearMapRoute();
         return;
       }
       const data = await resp.json();
       state.syncMeta = data.meta || state.syncMeta;
+      state.routingRules = data.routing_rules || null;
+      state.scheduleFilter = "all";
       updateSyncStatusUi();
 
-      state.schedulesList = [...(data.direct || []), ...(data.transshipment || [])];
+      const transList = Array.isArray(data.transshipment)
+        ? data.transshipment
+        : [...(data.transshipment1 || []), ...(data.transshipment2 || [])];
+      state.schedulesList = [...(data.direct || []), ...transList];
       renderAllPortMarkers();
       renderSchedules();
 
@@ -1607,27 +2406,30 @@ OF 20GP/40HC: ${rate.hasRate ? `USD ${rate.rate20} / ${rate.rate40}` : t("noRate
     renderAllPortMarkers();
     renderSchedules();
     if (state.selectedSchedule) renderFloatingSchedule(state.selectedSchedule);
+    updateSimDockUi();
     setBookingButtonState();
     updateCustomerAccountUi();
   }
 
   // Event Bindings
+  setupPortAutocomplete("origin");
+  setupPortAutocomplete("destination");
   $("sitcRefreshButton")?.addEventListener("click", triggerManualSync);
-  $("originSelect")?.addEventListener("change", () => {
-    if ($("originSelect").value === $("destinationSelect").value) {
-      const alt = destinationKeys().find((c) => c !== $("originSelect").value);
-      if (alt) $("destinationSelect").value = alt;
+  $("scheduleFilterBar")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-schedule-filter]");
+    if (!btn) return;
+    state.scheduleFilter = btn.dataset.scheduleFilter || "all";
+    renderSchedules();
+    const visible = filteredSchedulesList();
+    if (visible.length && (!state.selectedSchedule || !visible.some((s) => s.id === state.selectedSchedule.id))) {
+      selectSchedule(visible[0].id, desktopMapEnabled(), { fit: true });
     }
-    state.selectedSchedule = null;
-    searchSchedules();
+  });
+  $("originSelect")?.addEventListener("change", () => {
+    syncPortInputDisplay("origin");
   });
   $("destinationSelect")?.addEventListener("change", () => {
-    if ($("originSelect").value === $("destinationSelect").value) {
-      showToast(t("samePortNotice"));
-      return;
-    }
-    state.selectedSchedule = null;
-    searchSchedules();
+    syncPortInputDisplay("destination");
   });
   $("departureDate")?.addEventListener("change", () => {
     state.selectedSchedule = null;
@@ -1635,42 +2437,88 @@ OF 20GP/40HC: ${rate.hasRate ? `USD ${rate.rate20} / ${rate.rate40}` : t("noRate
   });
   $("scheduleForm")?.addEventListener("submit", async (e) => { e.preventDefault(); await searchSchedules(); });
 
+  $("simPlayPauseBtn")?.addEventListener("click", () => {
+    const sched = state.selectedSchedule;
+    if (!sched || !state.sim.timeline) return;
+    if (state.sim.playing) {
+      stopSimulation({ clearMarker: false });
+    } else {
+      if (state.sim.simTimeMs >= state.sim.timeline.endMs) {
+        state.sim.simTimeMs = state.sim.timeline.startMs;
+      }
+      startSimulationLoop(sched);
+    }
+  });
+  $("simReplayBtn")?.addEventListener("click", () => {
+    if (state.selectedSchedule) initAndPlaySimulation(state.selectedSchedule, { autoPlay: true });
+  });
+  $("simScrubber")?.addEventListener("input", (e) => {
+    const val = Number(e.target.value) / 1000;
+    if (state.sim.playing) stopSimulation({ clearMarker: false });
+    seekSimulationRatio(val);
+  });
+  $("simSpeedSelect")?.addEventListener("change", (e) => {
+    const spd = Number(e.target.value);
+    if (Number.isFinite(spd) && spd > 0) state.sim.speedHoursPerSec = spd;
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      state.sim.wasPlayingBeforeHide = state.sim.playing;
+      if (state.sim.playing) stopSimulation({ clearMarker: false });
+    } else if (state.sim.wasPlayingBeforeHide && state.selectedSchedule && mapVisible()) {
+      state.sim.wasPlayingBeforeHide = false;
+      startSimulationLoop(state.selectedSchedule);
+    }
+  });
+
+  window.addEventListener("sitc:mobile-screen", (e) => {
+    const screen = e?.detail?.screen;
+    if (screen === "map") {
+      setTimeout(() => {
+        map.invalidateSize();
+        renderAllPortMarkers();
+        if (state.selectedSchedule) {
+          drawScheduleRoute(state.selectedSchedule, { fit: true, force: true });
+        } else {
+          updateSimDockUi();
+        }
+      }, 90);
+    } else {
+      if (state.sim.playing) stopSimulation({ clearMarker: false });
+      updateSimDockUi();
+    }
+  });
+
   $("cvmRouteLinks")?.addEventListener("click", (e) => {
     const btn = e.target.closest(".cvm-route-port-link[data-rot-port]");
     if (!btn) return;
     state.selectedRotationStopIndex = Number(btn.dataset.rotIdx);
     const code = btn.dataset.rotPort;
     const p = PORTS[code];
-    if (p && p.coordinate_verified && desktopMapEnabled()) {
+    if (p && p.coordinate_verified && mapVisible()) {
       map.flyTo([p.latitude, p.longitude], Math.max(map.getZoom(), 5.5), { animate: true, duration: 0.45 });
     }
     document.querySelectorAll(".cvm-route-port-link").forEach((b) => b.classList.toggle("active", b === btn));
   });
 
   document.addEventListener("click", (e) => {
+    if (!e.target.closest("#originField")) closePortSuggest("origin");
+    if (!e.target.closest("#destinationField")) closePortSuggest("destination");
+
     const setOrig = e.target.closest("[data-set-origin]");
     if (setOrig) {
       const code = setOrig.dataset.setOrigin;
-      if ($("destinationSelect").value === code) {
-        const alt = destinationKeys().find((c) => c !== code);
-        if (alt) $("destinationSelect").value = alt;
-      }
-      $("originSelect").value = code;
       map.closePopup();
-      searchSchedules();
+      setSelectedPortCode("origin", PORTS[code] || code, { triggerSearch: true });
       showToast(`${portName(code)} · ${t("originSelected")}`);
       return;
     }
     const setDest = e.target.closest("[data-set-dest]");
     if (setDest) {
       const code = setDest.dataset.setDest;
-      if ($("originSelect").value === code) {
-        showToast(t("samePortNotice"));
-        return;
-      }
-      $("destinationSelect").value = code;
       map.closePopup();
-      searchSchedules();
+      setSelectedPortCode("destination", PORTS[code] || code, { triggerSearch: true });
       showToast(`${portName(code)} · ${t("portSelected")}`);
       return;
     }
@@ -1737,7 +2585,15 @@ OF 20GP/40HC: ${rate.hasRate ? `USD ${rate.rate20} / ${rate.rate40}` : t("noRate
   $("closeCustomerAccountButton")?.addEventListener("click", closeCustomerAccount);
   $("adminButton")?.addEventListener("click", () => { location.href = ((cloudConfig().adminPath || "./admin.html") + "").trim() || "./admin.html"; });
 
-  window.addEventListener("resize", () => { if (desktopMapEnabled()) setTimeout(() => map.invalidateSize(), 120); });
+  window.addEventListener("resize", () => {
+    if (mapVisible()) {
+      setTimeout(() => {
+        map.invalidateSize();
+        renderAllPortMarkers();
+        if (state.selectedSchedule && state.sim.timeline) renderSimulationFrame(state.selectedSchedule);
+      }, 120);
+    }
+  });
 
   // Boot: set default departure date to today (never hardcoded 2026-07-31)
   if ($("departureDate")) $("departureDate").value = new Date().toISOString().slice(0, 10);
