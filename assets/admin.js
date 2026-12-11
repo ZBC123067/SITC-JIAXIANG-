@@ -6,13 +6,7 @@
     !String(config.supabaseUrl).includes("YOUR_PROJECT") &&
     !String(config.supabasePublishableKey).includes("YOUR_PUBLISHABLE")
   );
-  /* The current handoff is explicitly a test console: it opens directly and
-     stores changes on this device. Add ?mode=cloud only when cloud auth is
-     deliberately being tested. */
-  const testMode = new URLSearchParams(location.search).get("mode") !== "cloud";
-  const TEST_DATASET_KEY = "sitc-jiaxiang-test-dataset-v12";
-  const TEST_AGREEMENT_KEY = "sitc-jiaxiang-test-agreements-v12";
-  const TEST_SETTINGS_KEY = "sitc-jiaxiang-test-settings-v12";
+  const testMode = false;
 
   let client = null;
   let user = null;
@@ -64,15 +58,16 @@
     if (error || !data) throw new Error("该账号没有管理员权限");
   }
   async function boot() {
-    if (testMode) {
-      await enterTestAdmin();
+    if (!setupClient()) {
+      await loadLiveProxyPreview();
       return;
     }
-    if (!setupClient()) return;
     const { data } = await client.auth.getSession();
     if (data.session) {
       user = data.session.user;
       await enterAdmin();
+    } else {
+      showLogin();
     }
     client.auth.onAuthStateChange(async (_, session) => {
       if (session && !user) {
@@ -84,6 +79,38 @@
         showLogin();
       }
     });
+  }
+  async function loadLiveProxyPreview() {
+    try {
+      const resp = await fetch("./api/sitc/network", { cache: "no-store" });
+      if (!resp.ok) return;
+      const net = await resp.json();
+      if (!net || !net.ok) return;
+      const ports = net.ports || {};
+      const byRegion = { SEA: [], CN: [], JP: [], KR: [] };
+      Object.values(ports).forEach((p) => {
+        if (byRegion[p.region]) byRegion[p.region].push(p.port_code);
+      });
+      draft = {
+        origin: "MYKCH",
+        ports: Object.fromEntries(Object.entries(ports).map(([k, p]) => [k, { zh: p.port_name_cn || p.port_name, en: p.port_name, code: p.port_code }])),
+        destination_groups: [
+          { key: "SEA", zh: "东南亚", en: "Southeast Asia", ports: byRegion.SEA },
+          { key: "CN", zh: "中国", en: "China", ports: byRegion.CN },
+          { key: "JP", zh: "日本", en: "Japan", ports: byRegion.JP },
+          { key: "KR", zh: "韩国", en: "South Korea", ports: byRegion.KR }
+        ],
+        base_rates: {},
+        base_rate_periods: [],
+        schedules: {}
+      };
+      published = { version: "SITC-V21-LIVE", published_at: net.meta?.fetched_at || null };
+      $("workspaceStatus").textContent = `仅只读预览 SITC iLog V21 实时基础数据（更新时间：${formatDate(net.meta?.fetched_at)}）· 云端管理与订舱写入需先配置 Supabase。`;
+      $("adminView").classList.remove("hidden");
+      renderAll();
+    } catch {
+      // Proxy unavailable; keep setup banner visible
+    }
   }
   function showLogin() {
     $("loginView").classList.remove("hidden");
@@ -102,71 +129,10 @@
     }
   }
 
-  function readTestValue(key, fallback) {
-    try {
-      const value = JSON.parse(localStorage.getItem(key) || "null");
-      return value ?? fallback;
-    } catch { return fallback; }
-  }
-  function defaultTestAgreement() {
-    return {
-      id: "test-demo-agreement", code: "DEMO-SH-001", customer_name: "SITC JIAXIANG Demo",
-      customer: "SITC JIAXIANG Demo", active: true, valid_from: null, valid_to: null,
-      rates: deep(draft?.base_rates || {}), draft_rates: deep(draft?.base_rates || {}), published_rates: deep(draft?.base_rates || {})
-    };
-  }
-  function persistTestWorkspace() {
-    localStorage.setItem(TEST_DATASET_KEY, JSON.stringify(draft));
-    localStorage.setItem(TEST_AGREEMENT_KEY, JSON.stringify(agreements.map((item) => ({
-      ...item, customer: item.customer || item.customer_name, customer_name: item.customer_name || item.customer
-    }))));
-    localStorage.setItem(TEST_SETTINGS_KEY, JSON.stringify(settings));
-  }
-  async function enterTestAdmin() {
-    user = { id: "test-admin", email: "test@sitc-jiaxiang.local" };
-    try {
-      draft = readTestValue(TEST_DATASET_KEY, null);
-      if (!draft) {
-        const response = await fetch("./data/fallback-public.json", { cache: "no-store" });
-        if (!response.ok) throw new Error("Unable to load test dataset");
-        draft = await response.json();
-      }
-      draft.base_rates = draft.base_rates || {};
-      draft.base_rate_periods = Array.isArray(draft.base_rate_periods) ? draft.base_rate_periods : [];
-      draft.schedules = draft.schedules || {};
-      const storedAgreements = readTestValue(TEST_AGREEMENT_KEY, []);
-      agreements = (storedAgreements.length ? storedAgreements : [defaultTestAgreement()]).map((item) => ({
-        ...item, customer_name: item.customer_name || item.customer || "Test customer", customer: item.customer || item.customer_name || "Test customer",
-        draft_rates: item.draft_rates || item.rates || {}, published_rates: item.published_rates || item.rates || {}, rates: item.rates || item.draft_rates || {}
-      }));
-      history = readTestValue("sitc-jiaxiang-test-history-v12", []);
-      bookings = readTestValue("sitc-jiaxiang-test-bookings-v12", []);
-      settings = readTestValue(TEST_SETTINGS_KEY, {});
-      published = { version: "TEST", published_at: null };
-      $("setupBanner").classList.add("hidden");
-      $("loginView").classList.add("hidden");
-      $("adminView").classList.remove("hidden");
-      renderAll();
-      const eyebrow = document.querySelector(".eyebrow");
-      if (eyebrow) eyebrow.textContent = "SITC JIAXIANG · TEST CONSOLE";
-      $("workspaceStatus").textContent = "测试版已直接进入维护界面；数据保存在本机浏览器。";
-      $("logoutButton").hidden = true;
-      document.querySelectorAll("nav button").forEach((button) => button.classList.toggle("active", button.dataset.tab === "settings"));
-      document.querySelectorAll(".tab").forEach((section) => section.classList.toggle("active", section.id === "tab-settings"));
-      const rateTab = document.querySelector('[data-tab="rates"]');
-      if (rateTab) rateTab.textContent = "市场价";
-      const rateHeading = document.querySelector("#tab-rates h2");
-      const rateHint = document.querySelector("#tab-rates .panel-head p");
-      if (rateHeading) rateHeading.textContent = "市场价";
-      if (rateHint) rateHint.textContent = "不输入协议号时显示的市场价格。";
-    } catch (error) {
-      $("adminView").classList.remove("hidden");
-      toast(error.message);
-    }
-  }
+  // Removed legacy localStorage demo dataset (fallback-public.json / DEMO-SH-001 / test-dataset-v12).
 
   async function loadAll() {
-    if (testMode) { await enterTestAdmin(); return; }
+    if (!client) return;
     const [snapshotResult, agreementResult, historyResult, bookingResult, settingsResult] = await Promise.all([
       client.from("dataset_snapshots").select("*").order("created_at", { ascending: false }).limit(20),
       client.from("customer_agreements").select("*").order("customer_name"),
@@ -325,18 +291,8 @@
   }
   async function saveAgreement(index, publishAgreement = false) {
     try {
+      if (!client) throw new Error("Supabase 尚未配置，只读预览模式下无法写入。");
       const agreement = agreementFromCard(index);
-      if (testMode) {
-        agreements[index] = {
-          ...agreements[index], ...agreement, id: agreement.id || agreements[index]?.id || `test-agreement-${Date.now()}`,
-          customer: agreement.customer_name, customer_name: agreement.customer_name,
-          draft_rates: deep(agreement.rates), published_rates: publishAgreement ? deep(agreement.rates) : (agreements[index]?.published_rates || {})
-        };
-        persistTestWorkspace();
-        toast(publishAgreement ? "协议价格已发布到本机测试数据" : "协议草稿已保存");
-        renderAll();
-        return;
-      }
       const { data, error } = await client.rpc("save_agreement_draft", {
         p_id: agreement.id, p_code: agreement.code, p_customer_name: agreement.customer_name,
         p_active: agreement.active, p_valid_from: agreement.valid_from, p_valid_to: agreement.valid_to, p_rates: agreement.rates
@@ -429,15 +385,9 @@
   }
   async function updateBookingStatus(id) {
     try {
+      if (!client) throw new Error("Supabase 尚未配置，无法更新云端订舱状态。");
       const status = $("detailBookingStatus").value;
       const notes = $("detailBookingNotes").value.trim();
-      if (testMode) {
-        bookings = bookings.map((item) => item.id === id ? { ...item, status, status_notes: notes, updated_at: new Date().toISOString() } : item);
-        localStorage.setItem("sitc-jiaxiang-test-bookings-v12", JSON.stringify(bookings));
-        toast("订舱状态已更新");
-        renderBookings();
-        return;
-      }
       const { error } = await client.from("booking_requests").update({ status, status_notes: notes, updated_by: user.id, updated_at: new Date().toISOString() }).eq("id", id);
       if (error) throw error;
       await client.from("audit_logs").insert({ actor_id: user.id, actor_email: user.email, action: "update_status", entity_type: "booking", entity_id: id, notes: `${status}: ${notes}` });
@@ -479,13 +429,7 @@
         { key: "booking_recipient_email", value: { email: toEmails[0] }, description: "Legacy fallback recipient", updated_by: user.id, updated_at: now },
         { key: "booking_email_enabled", value: { enabled }, description: "Enable or disable booking email delivery", updated_by: user.id, updated_at: now }
       ];
-      if (testMode) {
-        settings = Object.fromEntries(rows.map((item) => [item.key, item]));
-        persistTestWorkspace();
-        msg("settingsMessage", "测试版设置已保存到本机。", "ok");
-        toast("设置已保存");
-        return;
-      }
+      if (!client) throw new Error("Supabase 尚未配置，无法保存系统设置。");
       const { error } = await client.from("system_settings").upsert(rows, { onConflict: "key" });
       if (error) throw error;
       await client.from("audit_logs").insert({ actor_id: user.id, actor_email: user.email, action: "update", entity_type: "system_settings", entity_id: "booking_email", notes: `TO ${toEmails.join(", ")} / CC ${ccEmails.join(", ")} / ${enabled ? "enabled" : "disabled"}` });
@@ -499,17 +443,9 @@
   function renderHistory() { $("historyBody").innerHTML = history.map((item) => `<tr><td>${formatDate(item.created_at)}</td><td>${esc(item.actor_email || "")}</td><td>${esc(item.action)}</td><td>${esc(item.entity_type)}</td><td>${esc(item.notes || "")}</td></tr>`).join(""); }
   async function saveDraft() {
     try {
+      if (!client) throw new Error("Supabase 尚未配置，无法保存云端草稿。");
       collectRates(); collectRatePeriods(); collectSchedules();
       const notes = $("publishNotes").value.trim();
-      if (testMode) {
-        persistTestWorkspace();
-        history.unshift({ created_at: new Date().toISOString(), actor_email: user.email, action: "save_draft", entity_type: "dataset", notes: notes || "Test draft saved" });
-        localStorage.setItem("sitc-jiaxiang-test-history-v12", JSON.stringify(history.slice(0, 100)));
-        msg("publishMessage", "测试草稿已保存到本机。", "ok");
-        toast("草稿已保存");
-        renderHistory();
-        return;
-      }
       const { error } = await client.rpc("save_dataset_draft", { p_data: draft, p_notes: notes });
       if (error) throw error;
       msg("publishMessage", "草稿已保存，客户前台尚未改变。", "ok"); toast("草稿已保存"); await loadAll();
@@ -517,17 +453,9 @@
   }
   async function publish() {
     try {
+      if (!client) throw new Error("Supabase 尚未配置，无法发布到云端。");
       collectRates(); collectRatePeriods(); collectSchedules();
       const notes = $("publishNotes").value.trim();
-      if (testMode) {
-        persistTestWorkspace();
-        history.unshift({ created_at: new Date().toISOString(), actor_email: user.email, action: "publish_test", entity_type: "dataset", notes: notes || "Test data published on this device" });
-        localStorage.setItem("sitc-jiaxiang-test-history-v12", JSON.stringify(history.slice(0, 100)));
-        msg("publishMessage", "测试数据已发布到本机首页；刷新前台即可读取。", "ok");
-        toast("测试数据已发布");
-        renderHistory();
-        return;
-      }
       const { error } = await client.rpc("publish_dataset", { p_data: draft, p_notes: notes });
       if (error) throw error;
       msg("publishMessage", "已发布，客户刷新后会读取最新数据。", "ok"); toast("发布成功"); await loadAll();

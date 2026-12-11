@@ -1,4 +1,4 @@
-SITC JIAXIANG Booking V18
-Build date: 2026-11-17
-Deployment target: GitHub Pages project root
-Required URL: https://zbc123067.github.io/SITC-JIAXIANG-/
+SITC JIAXIANG Live Schedule & Vessel Network V21
+Build date: 2026-12-11
+Deployment target: Node proxy + static frontend
+API integration: SITC iLog MCP API V21 (Read-only schedule, ship, city sync)

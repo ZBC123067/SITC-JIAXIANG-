@@ -1,0 +1,18 @@
+# Environment & secrets (NEVER commit real API credentials)
+.env
+.env.*
+!.env.example
+
+# Server runtime cache & logs
+server/.cache/
+*.log
+
+# OS / Editor
+.DS_Store
+node_modules/
+
+# Private agreement sources, transient writes and exports
+server/data/agreements-table.json*
+SITC_Agreements_current*.xlsx
+内部协议原表*.xlsx
+.local-data/
