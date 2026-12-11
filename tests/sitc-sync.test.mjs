@@ -295,3 +295,92 @@ test("buildSchedulesQuery covers all 12 routing scenarios including true 2-trans
   const badTimes = sync.buildSchedulesQuery(snap, { origin: "VNHPH", destination: "JPTYO", date: "2026-12-01" });
   assert.equal(badTimes.direct.length, 0);
 });
+
+test("buildSchedulesQuery sorts by ETD ascending within tier, enforces 8-sailing default cap, and queryExtendedSchedules segments >90d windows", async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "sitc-p4-"));
+  const requestedWindows = [];
+  const mockClient = {
+    isConfigured: () => true,
+    async getAuthMeta() { return { configured: true, tokenValid: true }; },
+    async getVoyages({ portId, etdFrom, etdTo } = {}) {
+      requestedWindows.push({ portId, etdFrom, etdTo });
+      // Assert every request chunk obeys <= 85 days (below V21 90-day ceiling)
+      const diff = (Date.parse(`${etdTo}T00:00:00Z`) - Date.parse(`${etdFrom}T00:00:00Z`)) / 86_400_000;
+      assert.ok(diff <= 85, `Expected chunk <= 85d, got ${diff}d (${etdFrom}..${etdTo})`);
+
+      if (portId === "MYKCH" && etdFrom <= "2027-03-15" && etdTo >= "2027-03-15") {
+        return {
+          items: [
+            // Sails earlier (Mar 02), takes LONGER (10 days) -> must rank BEFORE Mar 05 faster vessel!
+            {
+              shipName: "SITC EARLY SLOWER",
+              shipCode: "SES",
+              voyNo: "2702N",
+              carrierName: "SITC",
+              ports: [
+                { itemNo: 1, portId: "MYKCH", portName: "KUCHING", eta: "2027-03-02T04:00:00", etd: "2027-03-02T10:00:00" },
+                { itemNo: 2, portId: "CNSHK", portName: "SHEKOU", eta: "2027-03-12T10:00:00", etd: "2027-03-12T18:00:00" }
+              ]
+            },
+            // Sails later (Mar 05), takes SHORTER (4 days)
+            {
+              shipName: "SITC LATER FASTER",
+              shipCode: "SLF",
+              voyNo: "2705N",
+              carrierName: "SITC",
+              ports: [
+                { itemNo: 1, portId: "MYKCH", portName: "KUCHING", eta: "2027-03-05T04:00:00", etd: "2027-03-05T10:00:00" },
+                { itemNo: 2, portId: "CNSHK", portName: "SHEKOU", eta: "2027-03-09T10:00:00", etd: "2027-03-09T18:00:00" }
+              ]
+            }
+          ],
+          hasMore: false
+        };
+      }
+      return { items: [], hasMore: false };
+    }
+  };
+
+  try {
+    const sync = createSitcSyncService({ client: mockClient, dataDir: tmp });
+    // Build snapshot with 12 direct voyages to verify max 8 cap and ETD sorting
+    const twelveVoyages = Array.from({ length: 12 }, (_, idx) => {
+      const day = String(10 + idx).padStart(2, "0");
+      const arrDay = String(24 + Math.floor((11 - idx) / 2)).padStart(2, "0");
+      return {
+        voyage_id: `V_${idx}`,
+        vessel_key: `SITC_CAP_${idx}`,
+        vessel_name: `SITC CAP ${idx}`,
+        voyage_number: `26${day}N`,
+        carrier_name: "SITC",
+        port_calls: [
+          { itemNo: 1, portCode: "MYKCH", portName: "KUCHING", eta: `2026-12-${day}T06:00:00`, etd: `2026-12-${day}T12:00:00` },
+          { itemNo: 2, portCode: "CNSHK", portName: "SHEKOU", eta: `2026-12-${arrDay}T08:00:00`, etd: `2026-12-${arrDay}T14:00:00` }
+        ]
+      };
+    });
+    const capRes = sync.buildSchedulesQuery(
+      { fetched_at: "2026-12-01T00:00:00Z", voyages: twelveVoyages },
+      { origin: "MYKCH", destination: "CNSHK", dateFrom: "2026-12-01", dateTo: "2026-12-31" }
+    );
+    assert.equal(capRes.total_found.direct, 12);
+    assert.equal(capRes.direct.length, 8);
+    assert.equal(capRes.auto_tier, "direct");
+    assert.equal(capRes.direct[0].legs[0].voyage, "2610N");
+    assert.equal(capRes.direct[7].legs[0].voyage, "2617N");
+
+    // Extended 180-day live segmented fetch + ETD sort priority check
+    const ext = await sync.queryExtendedSchedules(
+      { fetched_at: "2026-12-01T00:00:00Z", window: { from: "2026-12-01", to: "2026-12-20" }, voyages: [] },
+      { origin: "MYKCH", destination: "CNSHK", dateFrom: "2027-01-01", dateTo: "2027-06-30" }
+    );
+    assert.equal(ext.query_window.mode, "live_segmented_merged");
+    assert.ok(ext.query_window.chunks_queried >= 4, "180-day POL+POD window should be segmented");
+    assert.equal(ext.direct.length, 2);
+    // Earlier sailing Mar 02 (10d transit) MUST appear before Mar 05 (4d transit)!
+    assert.equal(ext.direct[0].legs[0].vessel, "SITC EARLY SLOWER");
+    assert.equal(ext.direct[1].legs[0].vessel, "SITC LATER FASTER");
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});

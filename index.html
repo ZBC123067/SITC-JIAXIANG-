@@ -775,8 +775,9 @@
       .map-tools{right:10px;bottom:82px}
       .leaflet-control-zoom{margin-right:10px!important;margin-bottom:82px!important}
       .leaflet-control-attribution{display:none}
-      .progress-step small{display:none}
-      .progress-rail{margin-bottom:2px}
+      .progress-step small{display:block;font-size:7px;white-space:nowrap}
+      .progress-rail{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 2px;margin-bottom:4px}
+      .progress-step:nth-child(4n)::after{display:none}
     }
     @media(max-width:560px){
       .brand strong{font-size:13px}
@@ -1310,6 +1311,74 @@
     .port-marker.transfer-hub .port-marker-core{
       width:20px;height:20px;background:var(--orange);border:3px solid #fff;box-shadow:0 0 0 4px color-mix(in srgb,var(--orange) 26%,transparent)
     }
+
+    /* P4/P5/P6/P7 UI Styles: Extended Date Span, Vessel Movement, Cargo & Batch Tracking */
+    .date-range-presets{display:flex;flex-wrap:wrap;gap:5px;grid-column:1/-1;margin-top:-2px}
+    .date-preset-btn{
+      padding:3px 9px;border:1px solid var(--line);border-radius:999px;color:var(--muted);
+      background:color-mix(in srgb,var(--surface) 88%,var(--bg));font-size:9px;font-weight:800;cursor:pointer
+    }
+    .date-preset-btn.active{border-color:color-mix(in srgb,var(--blue) 45%,var(--line));color:var(--blue);background:color-mix(in srgb,var(--blue) 10%,var(--surface))}
+    .query-window-badge{
+      grid-column:1/-1;padding:6px 9px;border-radius:11px;font-size:9px;line-height:1.45;
+      color:var(--muted);background:color-mix(in srgb,var(--blue) 5%,var(--surface));border:1px solid color-mix(in srgb,var(--blue) 12%,var(--line))
+    }
+    .vm-head-card,.batch-summary-card{
+      margin-top:11px;padding:12px;border:1px solid var(--line);border-radius:16px;
+      background:color-mix(in srgb,var(--surface) 92%,var(--bg));font-size:10px
+    }
+    .vm-cycle-row{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:8px}
+    .vm-cycle-btn{
+      min-height:30px;padding:0 10px;border:1px solid var(--line);border-radius:10px;
+      background:var(--surface);color:var(--text);font-size:9px;font-weight:800;cursor:pointer
+    }
+    .vm-disclaimer{
+      display:inline-flex;align-items:center;gap:5px;margin-top:6px;padding:4px 8px;border-radius:999px;
+      color:var(--orange);background:color-mix(in srgb,var(--orange) 11%,transparent);font-size:8px;font-weight:850
+    }
+    .vm-voyage-pills{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+    .vm-timeline-list{display:grid;gap:8px;margin-top:10px}
+    .vm-stop-card{
+      padding:10px 11px;border:1px solid var(--line);border-radius:14px;
+      background:color-mix(in srgb,var(--glass-strong) 84%,transparent);cursor:pointer;transition:.16s ease
+    }
+    .vm-stop-card:hover{border-color:color-mix(in srgb,var(--blue) 45%,var(--line))}
+    .vm-stop-card.is-current{border-color:var(--blue);box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 12%,transparent)}
+    .vm-stop-card.is-actual{border-left:4px solid var(--green)}
+    .vm-stop-card.is-planned{border-left:4px solid color-mix(in srgb,var(--blue) 50%,var(--line))}
+    .vm-stop-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .vm-stop-top strong{font-size:12px}
+    .vm-phase-badge{
+      padding:2px 7px;border-radius:999px;font-size:8px;font-weight:850
+    }
+    .vm-phase-badge.actual{color:#b91c1c;background:rgba(239,68,68,.12)}
+    .vm-phase-badge.berth{color:#0f766e;background:rgba(20,184,166,.15)}
+    .vm-phase-badge.planned{color:var(--blue);background:color-mix(in srgb,var(--blue) 10%,transparent)}
+    .vm-time-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;margin-top:7px}
+    .vm-time-box{padding:5px 7px;border-radius:9px;background:color-mix(in srgb,var(--bg) 68%,var(--surface));font-size:8px}
+    .vm-time-box small{display:block;color:var(--muted)}
+    .vm-time-box b{display:block;margin-top:2px;font-size:9px}
+    .vm-time-box b.is-actual-val{color:#dc2626}
+    .vm-time-box b.is-agent-val{color:var(--blue)}
+    .vm-remark{margin-top:5px;font-size:9px;color:var(--orange);font-weight:750}
+
+    .track-mode-row{display:flex;gap:6px;margin-bottom:7px}
+    .tracking-batch-btn-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    .batch-result-row{
+      display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px;
+      padding:8px 9px;border:1px solid var(--line);border-radius:12px;background:var(--surface);margin-top:6px;cursor:pointer
+    }
+    .batch-result-row:hover{border-color:color-mix(in srgb,var(--blue) 42%,var(--line))}
+    .batch-status-pill{padding:2px 7px;border-radius:999px;font-size:8px;font-weight:850}
+    .batch-status-pill.found{color:var(--green);background:color-mix(in srgb,var(--green) 12%,transparent)}
+    .batch-status-pill.not_found{color:var(--orange);background:color-mix(in srgb,var(--orange) 12%,transparent)}
+    .batch-status-pill.error{color:var(--red);background:color-mix(in srgb,var(--red) 12%,transparent)}
+    .track-event-badge{
+      display:inline-block;padding:1px 6px;border-radius:999px;font-size:8px;font-weight:800;margin-right:4px
+    }
+    .track-event-badge.actual{color:#b91c1c;background:rgba(239,68,68,.12)}
+    .track-event-badge.planned{color:var(--blue);background:color-mix(in srgb,var(--blue) 12%,transparent)}
+    .sim-vessel-real-wrap{display:grid;place-items:center;position:relative}
   </style>
 
   <style id="sitc-booking-inline-styles">
@@ -1644,7 +1713,7 @@
 }
 
   </style>
-  <link rel="stylesheet" href="./assets/mobile-v2.css?v=22" />
+  <link rel="stylesheet" href="./assets/mobile-v2.css?v=23" />
   <style id="mobileEmergencyLayout">
     /* Built-in mobile fallback: prevents the desktop map layout appearing when an old CSS/JS file is cached. */
     @media (max-width:900px), (pointer:coarse) and (hover:none) and (max-width:1180px){
@@ -1704,7 +1773,7 @@
     @media (max-width:430px){
       html:not(.sitc-v2-ready) .brand-mark{display:none!important}
       html:not(.sitc-v2-ready) .topbar{gap:6px!important;padding-inline:8px!important}
-      .workspace{top:calc(60px + env(safe-area-inset-top))!important}
+      html:not(.sitc-v2-ready) .workspace{top:calc(60px + env(safe-area-inset-top))!important}
       .workspace-body{padding-inline:10px!important}
     }
   </style>
@@ -1730,6 +1799,7 @@
 
       <nav class="nav-tabs" aria-label="功能切换">
         <button class="nav-tab active" type="button" data-view="schedule" data-i18n="scheduleTab">船期与运价</button>
+        <button class="nav-tab" type="button" data-view="vessel" data-i18n="vesselTab">船舶动态</button>
         <button class="nav-tab" type="button" data-view="tracking" data-i18n="trackingTab">提单跟踪</button>
       </nav>
 
@@ -1891,6 +1961,22 @@
                 </div>
 
                 <div class="compact-field">
+                  <label for="departureDateTo">
+                    <svg viewBox="0 0 24 24"><path d="M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v14H4V6a1 1 0 0 1 1-1Z"/></svg>
+                    <span data-i18n="departureDateTo">截止日期</span>
+                  </label>
+                  <div class="compact-shell">
+                    <input id="departureDateTo" type="date" />
+                  </div>
+                </div>
+
+                <div class="date-range-presets" id="dateRangePresets">
+                  <button type="button" class="date-preset-btn active" data-range-days="45">未来 45 天</button>
+                  <button type="button" class="date-preset-btn" data-range-days="90">未来 90 天</button>
+                  <button type="button" class="date-preset-btn" data-range-days="180">未来 180 天 (跨月分段)</button>
+                </div>
+
+                <div class="compact-field" style="grid-column:1/-1">
                   <label for="agreementInput">
                     <svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"/></svg>
                     <span data-i18n="agreementNo">协议号（选填）</span>
@@ -1905,9 +1991,11 @@
                   </div>
                 </div>
 
+                <div class="query-window-badge" id="queryWindowBadge">查询区间：正在初始化…</div>
+
                 <div class="agreement-help agreement-inline-help agreement-input-help">
                   <strong data-i18n="viewAgreementExamples">协议价与报价说明</strong>
-                  <p data-i18n="agreementHelp">当前 P1 阶段展示 SITC 官方真实船期与港口挂靠顺序；正式运价与客户协议将在 P2/P3 接入商务报价引擎及云端协议库。</p>
+                  <p data-i18n="agreementHelp">当前重点展示 SITC 真实多月船期（直达优先）、官网船舶动态及提单跟踪；价格与报价引擎后续接入。</p>
                 </div>
               </div>
 
@@ -1960,20 +2048,54 @@
           <div class="schedule-list" id="scheduleList"></div>
         </section>
 
+        <section class="view" id="vesselView">
+          <div class="query-card">
+            <form id="vesselForm">
+              <div class="field">
+                <label for="vesselSearchInput" data-i18n="vesselQueryLabel">船名查询 Vessel Movement</label>
+                <div class="track-search" style="position:relative" id="vesselFieldWrap">
+                  <div class="field-shell">
+                    <svg class="field-icon" viewBox="0 0 24 24"><path d="M3 17h18l-2 4H5l-2-4ZM6 8h12v7H6zM10 4h4v4h-4z"/></svg>
+                    <input id="vesselSearchInput" autocomplete="off" spellcheck="false" placeholder="输入船名或代码，如 SITC HAKATA / STHT" />
+                  </div>
+                  <button class="primary" type="submit" data-i18n="track">查询</button>
+                  <div class="port-suggest-list hidden" id="vesselSuggestList" role="listbox" style="left:0;right:68px;top:calc(100% + 6px)"></div>
+                </div>
+              </div>
+              <p class="helper" data-i18n="vesselMovementIntro">直连 SITC 官网 Vessel Movement 接口，区分实际 ATA/ATB/ATD 与计划预报，并在地图标注推算动态方位。</p>
+            </form>
+
+            <div class="vm-cycle-row" id="vesselCycleRow">
+              <button type="button" class="vm-cycle-btn" id="vmPrevCycleBtn">← 上一周期 (-28天)</button>
+              <button type="button" class="vm-cycle-btn" id="vmResetCycleBtn">当前周期</button>
+              <button type="button" class="vm-cycle-btn" id="vmNextCycleBtn">下一周期 (+28天) →</button>
+            </div>
+          </div>
+
+          <div id="vesselMovementResult" class="hidden">
+            <div class="vm-head-card" id="vesselSummaryCard"></div>
+            <div class="vm-voyage-pills" id="vesselVoyageFilterPills"></div>
+            <div class="vm-timeline-list" id="vesselTimelineList"></div>
+          </div>
+        </section>
+
         <section class="view" id="trackingView">
           <div class="query-card">
             <form id="trackingForm">
               <div class="field">
-                <label for="blInput" data-i18n="blNo">提单号 B/L No.</label>
+                <div class="track-mode-row">
+                  <button type="button" class="schedule-filter-pill active" id="trackModeBlBtn" data-track-mode="bl">提单号 B/L No.</button>
+                  <button type="button" class="schedule-filter-pill" id="trackModeCntrBtn" data-track-mode="container">箱号 Container No.</button>
+                </div>
                 <div class="track-search">
                   <div class="field-shell">
                     <svg class="field-icon" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"/></svg>
-                    <input id="blInput" value="" placeholder="输入提单号 / B/L No." autocomplete="off" />
+                    <input id="blInput" value="" placeholder="输入提单号 (如 SITBBNGG261003)" autocomplete="off" />
                   </div>
                   <button class="primary" type="submit" data-i18n="track">查询</button>
                 </div>
               </div>
-              <p class="helper" data-i18n="blExamples">已清理旧演示提单数据；正式提单跟踪将于 P5 接入 iLog 订舱与提单状态接口。</p>
+              <p class="helper" data-i18n="blExamples">直连 SITC 官网 Cargo Tracking 接口，返回真实船期节点、实际 ATD/ATA、箱动态与地图事件路线。</p>
             </form>
 
             <div class="tracking-batch-card">
@@ -1983,21 +2105,28 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5zM15 3v5h5M8 12h8M8 16h8"/><path d="M12 9v10"/></svg>
                   </span>
                   <span class="tracking-batch-copy">
-                    <strong data-i18n="batchBlTitle">批量提单查询导出</strong>
-                    <small data-i18n="batchBlHint">每行一个提单号，也支持空格、逗号或分号分隔；最多 50 个。</small>
+                    <strong data-i18n="batchBlTitle">批量提单查询与导出</strong>
+                    <small data-i18n="batchBlHint">每行一个提单号，支持空格/逗号/分号分隔；自动去重并限流并发查询（最多 50 票）。</small>
                   </span>
                 </div>
                 <span class="tracking-batch-count" id="batchBlCount">0 / 50</span>
               </div>
-              <textarea class="tracking-batch-input" id="batchBlInput" rows="5" spellcheck="false" autocomplete="off" data-i18n-placeholder="batchBlPlaceholder" placeholder="每行输入一个正式提单号"></textarea>
-              <div class="tracking-batch-actions">
+              <textarea class="tracking-batch-input" id="batchBlInput" rows="4" spellcheck="false" autocomplete="off" data-i18n-placeholder="batchBlPlaceholder" placeholder="例如：&#10;SITBBNGG261003"></textarea>
+              <div class="tracking-batch-actions tracking-batch-btn-row">
+                <button class="data-export-button" id="batchTrackQueryButton" type="button">
+                  <span class="data-export-icon">
+                    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
+                  </span>
+                  <span class="data-export-copy"><strong data-i18n="batchBlQueryBtn">批量查询结果</strong><small>保留顺序与失败重试</small></span>
+                </button>
                 <button class="data-export-button tracking-batch-export" id="exportBatchTrackingExcelButton" type="button">
                   <span class="data-export-icon">
                     <svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM15 3v5h5M8 12h8M8 16h8"/><path d="M12 9v10"/></svg>
                   </span>
-                  <span class="data-export-copy"><strong data-i18n="batchBlExport">批量查询并导出 Excel</strong><small data-i18n="batchBlExportHint">不在网页展开结果，直接生成跟踪明细表</small></span>
+                  <span class="data-export-copy"><strong data-i18n="batchBlExport">导出批量 Excel</strong><small data-i18n="batchBlExportHint">沿用 19 列合并表与集装箱明细</small></span>
                 </button>
               </div>
+              <div id="batchTrackingResults" class="hidden"></div>
             </div>
           </div>
 
@@ -2013,16 +2142,16 @@
             <div class="track-summary" id="trackSummary"></div>
 
             <div class="track-section">
-              <strong data-i18n="routeNodes">运输节点</strong>
+              <strong data-i18n="routeNodes">运输节点 (按真实时间排序)</strong>
               <div class="track-route-list" id="trackRouteList"></div>
             </div>
 
             <div class="track-section">
-              <strong data-i18n="sailingInfo">船期信息</strong>
+              <strong data-i18n="sailingInfo">船期信息 (ETA/ETD 与 ATA/ATD)</strong>
               <div class="table-wrap">
                 <table class="sailing-table">
                   <thead><tr>
-                    <th>Vessel</th><th>Voyage</th><th>POL</th><th>ETD</th><th>ATD</th><th>POD</th><th>ETA</th><th>ATA / ETB</th>
+                    <th>Vessel</th><th>Voyage</th><th>POL</th><th>ETD</th><th>ATD (实际)</th><th>POD</th><th>ETA</th><th>ATA / ATB (实际)</th>
                   </tr></thead>
                   <tbody id="sailingBody"></tbody>
                 </table>
@@ -2030,11 +2159,11 @@
             </div>
 
             <div class="track-section">
-              <strong data-i18n="containerInfo">集装箱信息</strong>
+              <strong data-i18n="containerInfo">集装箱信息 (点击行查看箱事件)</strong>
               <div class="table-wrap">
                 <table class="container-table">
                   <thead><tr>
-                    <th>#</th><th>Container No</th><th>Seal No</th><th>Voyage</th><th>Type</th><th>Qty</th><th>Measurement</th><th>Gross Weight</th><th>Current Status</th>
+                    <th>#</th><th>Container No</th><th>Seal No</th><th>Voyage</th><th>Type</th><th>Qty</th><th>CBM</th><th>Weight</th><th>Current Status</th>
                   </tr></thead>
                   <tbody id="containerBody"></tbody>
                 </table>
@@ -2267,7 +2396,7 @@
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="./assets/sitc-live-app.js?v=22"></script>
-  <script src="./assets/mobile-v2.js?v=22"></script>
+  <script src="./assets/sitc-live-app.js?v=23"></script>
+  <script src="./assets/mobile-v2.js?v=23"></script>
 </body>
 </html>
