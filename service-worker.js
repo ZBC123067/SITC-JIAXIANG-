@@ -1,4 +1,4 @@
-const CACHE_NAME = "sitc-jiaxiang-mobile-shell-v18";
+const CACHE_NAME = "sitc-jiaxiang-mobile-shell-v21";
 const CORE_ASSETS = [
   "./",
   "./index.html",
@@ -8,6 +8,7 @@ const CORE_ASSETS = [
   "./manifest.webmanifest",
   "./assets/mobile-v2.css",
   "./assets/mobile-v2.js",
+  "./assets/sitc-live-app.js",
   "./assets/booking.css",
   "./assets/customer-account.css",
   "./assets/config.js",
@@ -16,8 +17,7 @@ const CORE_ASSETS = [
   "./assets/admin-price-periods.css",
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png",
-  "./assets/icons/apple-touch-icon.png",
-  "./data/fallback-public.json"
+  "./assets/icons/apple-touch-icon.png"
 ];
 
 self.addEventListener("install", (event) => {
@@ -46,8 +46,6 @@ async function cacheResponse(request, response) {
 
 async function networkFirst(request, fallback) {
   try {
-    // Shell files must never be satisfied by an old HTTP cache entry. Query
-    // versioning in index.html plus this policy makes a deployment self-heal.
     const response = await fetch(request, { cache: "no-store" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return await cacheResponse(request, response);
@@ -62,6 +60,11 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
   const sameOrigin = url.origin === self.location.origin;
+
+  // Live API endpoints must never be satisfied by offline shell cache
+  if (sameOrigin && url.pathname.startsWith("/api/")) {
+    return;
+  }
 
   if (request.mode === "navigate") {
     event.respondWith(networkFirst(request, "./index.html"));
