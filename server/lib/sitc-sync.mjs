@@ -553,9 +553,12 @@ export function createSitcSyncService({
       origin,
       destination,
       date,
+      dateFrom,
+      dateTo,
       minTransferHours = DEFAULT_MIN_TRANSFER_HOURS,
       maxTransferHours = DEFAULT_MAX_TRANSFER_HOURS,
-      maxTransfers = 2
+      maxTransfers = 2,
+      limit = 8
     } = {}
   ) {
     const minWaitH = Number.isFinite(Number(minTransferHours)) && Number(minTransferHours) >= 0
@@ -567,26 +570,35 @@ export function createSitcSyncService({
     const transferCap = Number.isFinite(Number(maxTransfers))
       ? Math.max(0, Math.min(2, Math.trunc(Number(maxTransfers))))
       : 2;
+    const resultLimit = Number.isFinite(Number(limit)) && Number(limit) > 0
+      ? Math.max(1, Math.min(50, Math.trunc(Number(limit))))
+      : 8;
+
+    const minDate = String(dateFrom || date || "").slice(0, 10);
+    const maxDate = String(dateTo || "").slice(0, 10);
 
     const routingRules = {
       min_transfer_hours: minWaitH,
       max_transfer_hours: maxWaitH,
       max_transfers: transferCap,
+      max_results: resultLimit,
+      sort_by: "transfers_asc_etd_asc",
+      date_from: minDate || null,
+      date_to: maxDate || null,
       is_system_estimate: true,
       time_basis: "SITC V21 nominal port-local planned ETA/ETD timestamps",
-      note: `最小中转衔接 ${minWaitH}h（系统默认估算值，非 SITC 官方固定标准），最大中转等待 ${maxWaitH}h`
+      note: `直达优先 · 按开船时间(ETD)排序 · 最多显示 ${resultLimit} 条近期船期（中转衔接 ${minWaitH}h–${maxWaitH}h，系统估算）`
     };
 
     if (!snap || !Array.isArray(snap.voyages)) {
-      return { direct: [], transshipment1: [], transshipment2: [], transshipment: [], routingRules };
+      return { direct: [], transshipment1: [], transshipment2: [], transshipment: [], auto_tier: "none", total_found: { direct: 0, transshipment1: 0, transshipment2: 0 }, routingRules };
     }
 
     const orig = String(origin || "").trim().toUpperCase();
     const dest = String(destination || "").trim().toUpperCase();
-    const minDate = String(date || "").slice(0, 10);
 
     if (!orig || !dest || orig === dest) {
-      return { direct: [], transshipment1: [], transshipment2: [], transshipment: [], routingRules };
+      return { direct: [], transshipment1: [], transshipment2: [], transshipment: [], auto_tier: "none", total_found: { direct: 0, transshipment1: 0, transshipment2: 0 }, routingRules };
     }
 
     // Filter to SITC-operated voyages only and build valid directed sailing edges
@@ -648,7 +660,8 @@ export function createSitcSyncService({
           if (!edgesByFrom.has(fromCode)) edgesByFrom.set(fromCode, []);
           edgesByFrom.get(fromCode).push(edge);
 
-          if (fromCode === orig && (!minDate || depart.slice(0, 10) >= minDate)) {
+          const depDate = depart.slice(0, 10);
+          if (fromCode === orig && (!minDate || depDate >= minDate) && (!maxDate || depDate <= maxDate)) {
             if (toCode === dest) {
               direct.push({
                 id: `${v.voyage_id}:${orig}-${dest}#${fromCall.itemNo}-${toCall.itemNo}`,
@@ -789,12 +802,12 @@ export function createSitcSyncService({
 
     const compareSchedules = (a, b) => {
       if (a.transfers !== b.transfers) return a.transfers - b.transfers;
+      if (a.etdMs !== b.etdMs) return a.etdMs - b.etdMs;
+      if (a.etaMs !== b.etaMs) return a.etaMs - b.etaMs;
       const ta = a.total_transit_hours ?? Infinity;
       const tb = b.total_transit_hours ?? Infinity;
       if (ta !== tb) return ta - tb;
-      if (a.total_wait_hours !== b.total_wait_hours) return a.total_wait_hours - b.total_wait_hours;
-      if (a.etaMs !== b.etaMs) return a.etaMs - b.etaMs;
-      return a.etdMs - b.etdMs;
+      return a.total_wait_hours - b.total_wait_hours;
     };
 
     const stripSortMeta = ({ etdMs, etaMs, legs, ...rest }) => ({
@@ -806,17 +819,279 @@ export function createSitcSyncService({
     transshipment1.sort(compareSchedules);
     transshipment2.sort(compareSchedules);
 
-    const directOut = direct.map(stripSortMeta);
-    const trans1Out = transshipment1.slice(0, 30).map(stripSortMeta);
-    const trans2Out = transshipment2.slice(0, 30).map(stripSortMeta);
+    const directOut = direct.slice(0, resultLimit).map(stripSortMeta);
+    const trans1Out = transshipment1.slice(0, resultLimit).map(stripSortMeta);
+    const trans2Out = transshipment2.slice(0, resultLimit).map(stripSortMeta);
+    const autoTier = directOut.length > 0
+      ? "direct"
+      : trans1Out.length > 0
+        ? "transshipment1"
+        : trans2Out.length > 0
+          ? "transshipment2"
+          : "none";
 
     return {
       direct: directOut,
       transshipment1: trans1Out,
       transshipment2: trans2Out,
       transshipment: [...trans1Out, ...trans2Out],
+      auto_tier: autoTier,
+      total_found: {
+        direct: direct.length,
+        transshipment1: transshipment1.length,
+        transshipment2: transshipment2.length
+      },
       routingRules
     };
+  }
+
+  const extendedRangeCache = new Map();
+  const extendedPortChunkCache = new Map();
+  const RANGE_CACHE_TTL_MS = 5 * 60 * 1000;
+
+  function addIsoDays(isoDate, deltaDays) {
+    const ms = Date.parse(`${String(isoDate).slice(0, 10)}T00:00:00Z`);
+    if (!Number.isFinite(ms)) return isoDate;
+    return new Date(ms + deltaDays * 86_400_000).toISOString().slice(0, 10);
+  }
+
+  function diffIsoDays(fromIso, toIso) {
+    const a = Date.parse(`${String(fromIso).slice(0, 10)}T00:00:00Z`);
+    const b = Date.parse(`${String(toIso).slice(0, 10)}T00:00:00Z`);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return 0;
+    return Math.round((b - a) / 86_400_000);
+  }
+
+  async function fetchPortVoyagesSegmented(portCode, rangeFrom, rangeTo, statsObj, budgetRef) {
+    const cleanPort = String(portCode || "").trim().toUpperCase();
+    const collected = [];
+    const MAX_CHUNK_DAYS = 84; // V21 enforces hard 90-day ceiling per request
+
+    async function fetchSlice(sFrom, sTo, depth = 0) {
+      if (budgetRef.used >= budgetRef.max) return;
+      const cacheKey = `${cleanPort}|${sFrom}|${sTo}`;
+      const cached = extendedPortChunkCache.get(cacheKey);
+      let res;
+      if (cached && (Date.now() - cached.at) < RANGE_CACHE_TTL_MS) {
+        res = cached.data;
+        statsObj.cache_hits += 1;
+      } else {
+        budgetRef.used += 1;
+        statsObj.chunks_queried += 1;
+        try {
+          res = await client.getVoyages({
+            etdFrom: sFrom,
+            etdTo: sTo,
+            portId: cleanPort,
+            page: 1,
+            pageSize: 100
+          });
+          if (extendedPortChunkCache.size >= 250) {
+            const k0 = extendedPortChunkCache.keys().next().value;
+            if (k0 !== undefined) extendedPortChunkCache.delete(k0);
+          }
+          extendedPortChunkCache.set(cacheKey, { at: Date.now(), data: res });
+        } catch (err) {
+          statsObj.chunks_failed += 1;
+          statsObj.warnings.push(`${cleanPort} (${sFrom}..${sTo}): ${err.message}`);
+          return;
+        }
+      }
+
+      const items = Array.isArray(res?.items) ? res.items : [];
+      collected.push(...items);
+
+      // Work around V21 fixed page-1 cap by adaptively splitting saturated windows
+      const span = diffIsoDays(sFrom, sTo);
+      if (res?.hasMore && span > 6 && depth < 3 && budgetRef.used < budgetRef.max) {
+        const mid = addIsoDays(sFrom, Math.floor(span / 2));
+        const nextDay = addIsoDays(mid, 1);
+        await fetchSlice(sFrom, mid, depth + 1);
+        if (nextDay <= sTo) await fetchSlice(nextDay, sTo, depth + 1);
+      }
+    }
+
+    let cursor = rangeFrom;
+    while (cursor <= rangeTo && budgetRef.used < budgetRef.max) {
+      const endCandidate = addIsoDays(cursor, MAX_CHUNK_DAYS);
+      const chunkTo = endCandidate < rangeTo ? endCandidate : rangeTo;
+      await fetchSlice(cursor, chunkTo, 0);
+      cursor = addIsoDays(chunkTo, 1);
+    }
+
+    return collected;
+  }
+
+  /**
+   * P4 Extended-range schedule query: supports future ranges beyond V21's 90-day single-call cap
+   * via segmented chunks, deduplication, merge with active snapshot, and partial-failure resilience.
+   */
+  async function queryExtendedSchedules(
+    snap,
+    {
+      origin,
+      destination,
+      date,
+      dateFrom,
+      dateTo,
+      minTransferHours,
+      maxTransferHours,
+      maxTransfers = 2,
+      limit = 8
+    } = {}
+  ) {
+    const orig = String(origin || "").trim().toUpperCase();
+    const dest = String(destination || "").trim().toUpperCase();
+    const effFrom = String(dateFrom || date || isoDateOffset(0)).slice(0, 10);
+    const effTo = String(dateTo || addIsoDays(effFrom, 45)).slice(0, 10);
+    const spanDays = Math.max(0, diffIsoDays(effFrom, effTo));
+    const clampedTo = spanDays > 365 ? addIsoDays(effFrom, 365) : effTo;
+    const resultLimit = Number.isFinite(Number(limit)) && Number(limit) > 0
+      ? Math.max(1, Math.min(50, Math.trunc(Number(limit))))
+      : 8;
+
+    const snapFrom = snap?.window?.from || "9999-12-31";
+    const snapTo = snap?.window?.to || "0000-01-01";
+    const needsLiveFetch = Boolean(
+      client &&
+      typeof client.isConfigured === "function" &&
+      client.isConfigured() &&
+      orig && dest && orig !== dest &&
+      (!snap || effFrom < snapFrom || clampedTo > snapTo)
+    );
+
+    const cacheKey = `${orig}|${dest}|${effFrom}|${clampedTo}|${maxTransfers}|${resultLimit}`;
+    if (!needsLiveFetch) {
+      const baseRes = buildSchedulesQuery(snap, {
+        origin: orig,
+        destination: dest,
+        dateFrom: effFrom,
+        dateTo: clampedTo,
+        minTransferHours,
+        maxTransferHours,
+        maxTransfers,
+        limit: resultLimit
+      });
+      return {
+        ...baseRes,
+        query_window: {
+          date_from: effFrom,
+          date_to: clampedTo,
+          span_days: Math.max(1, diffIsoDays(effFrom, clampedTo) + 1),
+          mode: "snapshot_covered",
+          chunks_queried: 0,
+          chunks_failed: 0,
+          partial_failure: false,
+          merged_voyages_count: snap?.voyages?.length || 0,
+          warnings: []
+        }
+      };
+    }
+
+    const cachedQuery = extendedRangeCache.get(cacheKey);
+    if (cachedQuery && (Date.now() - cachedQuery.at) < RANGE_CACHE_TTL_MS) {
+      return cachedQuery.result;
+    }
+
+    const coords = await loadCoordRegistry();
+    const queryStats = { chunks_queried: 0, chunks_failed: 0, cache_hits: 0, warnings: [] };
+    const budgetRef = { used: 0, max: 18 };
+    const canReuseSnapPrefix = Boolean(
+      snap && Array.isArray(snap.voyages) && snap.voyages.length > 0 &&
+      effFrom >= snapFrom && snapTo >= effFrom && clampedTo > snapTo
+    );
+    const fetchFrom = canReuseSnapPrefix ? addIsoDays(snapTo, -7) : addIsoDays(effFrom, -7);
+    const fetchTo = clampedTo;
+
+    const [origRaw, destRaw] = await Promise.all([
+      fetchPortVoyagesSegmented(orig, fetchFrom, fetchTo, queryStats, budgetRef),
+      fetchPortVoyagesSegmented(dest, fetchFrom, addIsoDays(fetchTo, 21), queryStats, budgetRef)
+    ]);
+
+    const mergedByVoyageId = new Map();
+    for (const v of snap?.voyages || []) {
+      mergedByVoyageId.set(v.voyage_id, v);
+    }
+
+    const knownShips = new Set(Object.values(snap?.vessels || []).map((v) => v.vessel_key));
+    for (const item of [...origRaw, ...destRaw]) {
+      if (!isSitcOperatedVoyage(item, knownShips)) continue;
+      const shipName = String(item.shipName || "").trim();
+      const voyNo = String(item.voyNo || "").trim();
+      if (!shipName || !voyNo) continue;
+      const portCalls = normalizePortCalls(item.ports || []).map((pc) => {
+        const reg = coords[pc.portCode] || null;
+        return {
+          ...pc,
+          portNameCn: reg?.port_name_cn || snap?.ports?.[pc.portCode]?.port_name_cn || pc.portName,
+          countryCode: reg?.country_code || pc.portCode.slice(0, 2),
+          region: reg?.region || "OTHER"
+        };
+      });
+      if (!portCalls.length) continue;
+
+      const voyageId = `${shipName.toUpperCase()}|${voyNo.toUpperCase()}`;
+      const candidate = {
+        voyage_id: voyageId,
+        vessel_key: shipName.toUpperCase(),
+        vessel_code: item.shipCode ? String(item.shipCode).trim() : null,
+        vessel_name: shipName,
+        voyage_number: voyNo,
+        carrier_name: item.carrierName ? String(item.carrierName).trim() : "SITC",
+        etd: portCalls[0]?.etd || normalizeDateTime(item.etd),
+        eta: portCalls[portCalls.length - 1]?.eta || normalizeDateTime(item.eta),
+        port_calls: portCalls,
+        status: "planned",
+        source: "sitc_ilog_voyages_extended"
+      };
+
+      const existing = mergedByVoyageId.get(voyageId);
+      if (!existing || candidate.port_calls.length > (existing.port_calls?.length || 0)) {
+        mergedByVoyageId.set(voyageId, candidate);
+      }
+    }
+
+    const mergedSnap = {
+      ...(snap || {}),
+      fetched_at: snap?.fetched_at || new Date().toISOString(),
+      voyages: [...mergedByVoyageId.values()]
+    };
+
+    const computed = buildSchedulesQuery(mergedSnap, {
+      origin: orig,
+      destination: dest,
+      dateFrom: effFrom,
+      dateTo: clampedTo,
+      minTransferHours,
+      maxTransferHours,
+      maxTransfers,
+      limit: resultLimit
+    });
+
+    const result = {
+      ...computed,
+      query_window: {
+        date_from: effFrom,
+        date_to: clampedTo,
+        span_days: Math.max(1, diffIsoDays(effFrom, clampedTo) + 1),
+        mode: "live_segmented_merged",
+        chunks_queried: queryStats.chunks_queried,
+        chunks_failed: queryStats.chunks_failed,
+        cache_hits: queryStats.cache_hits,
+        partial_failure: queryStats.chunks_failed > 0,
+        merged_voyages_count: mergedSnap.voyages.length,
+        warnings: queryStats.warnings
+      }
+    };
+
+    if (queryStats.chunks_failed === 0) {
+      if (extendedRangeCache.size >= 120) {
+        const oldestKey = extendedRangeCache.keys().next().value;
+        if (oldestKey !== undefined) extendedRangeCache.delete(oldestKey);
+      }
+      extendedRangeCache.set(cacheKey, { at: Date.now(), result });
+    }
+    return result;
   }
 
   return {
@@ -824,6 +1099,7 @@ export function createSitcSyncService({
     loadCoordRegistry,
     getNetworkSnapshot,
     syncNow,
-    buildSchedulesQuery
+    buildSchedulesQuery,
+    queryExtendedSchedules
   };
 }

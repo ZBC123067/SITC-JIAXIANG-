@@ -5,6 +5,8 @@ import path from "node:path";
 import { createSitcClient } from "./lib/sitc-client.mjs";
 import { createSitcSyncService } from "./lib/sitc-sync.mjs";
 import { createPortSearchService } from "./lib/port-search.mjs";
+import { createEbusinessClient } from "./lib/ebusiness-client.mjs";
+import { buildScheduleExcelXml, buildBatchTrackingExcelXml } from "./lib/excel-export.mjs";
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -52,6 +54,33 @@ function sendJson(res, status, payload) {
   res.end(body);
 }
 
+function sendExcel(res, filename, xml) {
+  const safeName = String(filename || "SITC_Export.xls").replace(/[^A-Za-z0-9_.\-() ]+/g, "_");
+  const bomBuffer = Buffer.concat([Buffer.from("\ufeff", "utf8"), Buffer.from(xml, "utf8")]);
+  res.writeHead(200, {
+    "Content-Type": "application/vnd.ms-excel; charset=utf-8",
+    "Content-Disposition": `attachment; filename="${safeName}"`,
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff"
+  });
+  res.end(bomBuffer);
+}
+
+async function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > maxBytes) {
+      throw new Error("Request body too large");
+    }
+    chunks.push(chunk);
+  }
+  const raw = Buffer.concat(chunks).toString("utf8").trim();
+  if (!raw) return {};
+  return JSON.parse(raw);
+}
+
 function isBlockedStaticPath(relPath) {
   const norm = relPath.replace(/\\/g, "/").replace(/^\/+/, "");
   if (!norm) return false;
@@ -66,7 +95,8 @@ export function createAppServer({
   rootDir = process.cwd(),
   syncService = null,
   client = null,
-  portSearchService = null
+  portSearchService = null,
+  ebusinessClient = null
 } = {}) {
   const sitcClient = client || createSitcClient({
     cacheDir: path.join(rootDir, "server/.cache")
@@ -81,6 +111,7 @@ export function createAppServer({
     getNetworkSnapshot: () => sitcSync.getNetworkSnapshot(),
     getCoordRegistry: () => (typeof sitcSync.loadCoordRegistry === "function" ? sitcSync.loadCoordRegistry() : {})
   });
+  const ebusClient = ebusinessClient || createEbusinessClient({});
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -146,7 +177,18 @@ export function createAppServer({
 
       if (pathname === "/api/sitc/schedules" && req.method === "GET") {
         const { snapshot, meta } = await sitcSync.getNetworkSnapshot();
-        if (!snapshot) {
+        const origin = url.searchParams.get("origin") || "";
+        const destination = url.searchParams.get("destination") || "";
+        const date = url.searchParams.get("date") || "";
+        const dateFrom = url.searchParams.get("dateFrom") || date;
+        const dateTo = url.searchParams.get("dateTo") || "";
+        const maxTransfers = url.searchParams.has("maxTransfers") ? Number(url.searchParams.get("maxTransfers")) : 2;
+        const limit = url.searchParams.has("limit") ? Number(url.searchParams.get("limit")) : 8;
+        const minTransferHours = url.searchParams.has("minTransferHours") ? Number(url.searchParams.get("minTransferHours")) : undefined;
+        const maxTransferHours = url.searchParams.has("maxTransferHours") ? Number(url.searchParams.get("maxTransferHours")) : undefined;
+
+        const useExtended = url.searchParams.get("extended") !== "0" && typeof sitcSync.queryExtendedSchedules === "function";
+        if (!snapshot && (!useExtended || !origin || !destination)) {
           sendJson(res, 503, {
             ok: false,
             code: "DATA_UNAVAILABLE",
@@ -155,32 +197,191 @@ export function createAppServer({
           });
           return;
         }
-        const origin = url.searchParams.get("origin") || "";
-        const destination = url.searchParams.get("destination") || "";
-        const date = url.searchParams.get("date") || "";
-        const maxTransfers = url.searchParams.has("maxTransfers") ? Number(url.searchParams.get("maxTransfers")) : 2;
-        const minTransferHours = url.searchParams.has("minTransferHours") ? Number(url.searchParams.get("minTransferHours")) : undefined;
-        const maxTransferHours = url.searchParams.has("maxTransferHours") ? Number(url.searchParams.get("maxTransferHours")) : undefined;
-        const result = sitcSync.buildSchedulesQuery(snapshot, {
-          origin,
-          destination,
-          date,
-          maxTransfers,
-          minTransferHours,
-          maxTransferHours
-        });
+
+        const result = useExtended
+          ? await sitcSync.queryExtendedSchedules(snapshot, {
+              origin,
+              destination,
+              date,
+              dateFrom,
+              dateTo,
+              maxTransfers,
+              limit,
+              minTransferHours,
+              maxTransferHours
+            })
+          : sitcSync.buildSchedulesQuery(snapshot, {
+              origin,
+              destination,
+              date,
+              dateFrom,
+              dateTo,
+              maxTransfers,
+              limit,
+              minTransferHours,
+              maxTransferHours
+            });
+
         sendJson(res, 200, {
           ok: true,
           meta,
           origin: origin.toUpperCase(),
           destination: destination.toUpperCase(),
-          date,
+          date: dateFrom,
+          dateFrom,
+          dateTo,
+          auto_tier: result.auto_tier || (result.direct.length ? "direct" : (result.transshipment1?.length ? "transshipment1" : (result.transshipment2?.length ? "transshipment2" : "none"))),
+          total_found: result.total_found || null,
           direct: result.direct,
           transshipment1: result.transshipment1 || [],
           transshipment2: result.transshipment2 || [],
           transshipment: result.transshipment,
-          routing_rules: result.routingRules || null
+          routing_rules: result.routingRules || null,
+          query_window: result.query_window || null
         });
+        return;
+      }
+
+      if (pathname === "/api/sitc/vessels/search" && req.method === "GET") {
+        const q = (url.searchParams.get("q") ?? url.searchParams.get("keyword") ?? "").trim();
+        const { snapshot } = await sitcSync.getNetworkSnapshot();
+        const itemsMap = new Map();
+
+        try {
+          const ebusItems = await ebusClient.searchVessels(q);
+          for (const v of ebusItems) {
+            const key = (v.vesselCode || v.vesselName).toUpperCase();
+            if (key) itemsMap.set(key, { ...v, source: "sitc_ebusiness_vessel_list" });
+          }
+        } catch {
+          // Fallback to local snapshot vessels on upstream transient error
+        }
+
+        const qUpper = q.toUpperCase();
+        for (const v of snapshot?.vessels || []) {
+          const name = String(v.vessel_name || "").toUpperCase();
+          const code = String(v.vessel_code || "").toUpperCase();
+          if (qUpper && !name.includes(qUpper) && !code.includes(qUpper)) continue;
+          const dup = [...itemsMap.values()].find((it) => it.vesselName.toUpperCase() === name);
+          if (!dup) {
+            itemsMap.set(code || name, {
+              vesselCode: v.vessel_code || "",
+              vesselName: v.vessel_name,
+              vesselNameCn: null,
+              source: "sitc_snapshot"
+            });
+          }
+        }
+
+        const items = [...itemsMap.values()].slice(0, 20);
+        sendJson(res, 200, { ok: true, query: q, count: items.length, items });
+        return;
+      }
+
+      if (pathname === "/api/sitc/vessel-movement" && req.method === "GET") {
+        const vesselCode = url.searchParams.get("vesselCode") || "";
+        const vesselName = url.searchParams.get("vesselName") || "";
+        const dateFrom = url.searchParams.get("dateFrom") || null;
+        const dateTo = url.searchParams.get("dateTo") || null;
+        if (!vesselCode && !vesselName) {
+          sendJson(res, 400, { ok: false, code: "MISSING_VESSEL", message: "请提供船名 (vesselName) 或船舶代码 (vesselCode)" });
+          return;
+        }
+        const coords = typeof sitcSync.loadCoordRegistry === "function" ? await sitcSync.loadCoordRegistry() : {};
+        try {
+          const data = await ebusClient.getVesselMovement({
+            vesselCode,
+            vesselName,
+            dateFrom,
+            dateTo,
+            coordRegistry: coords
+          });
+          sendJson(res, data.ok ? 200 : 404, data);
+        } catch (err) {
+          sendJson(res, 502, { ok: false, code: "VESSEL_MOVEMENT_ERROR", message: err.message });
+        }
+        return;
+      }
+
+      if (pathname === "/api/sitc/tracking" && req.method === "GET") {
+        const blNo = (url.searchParams.get("blNo") || "").trim().toUpperCase();
+        const containerNo = (url.searchParams.get("containerNo") || "").trim().toUpperCase();
+        if (!blNo && !containerNo) {
+          sendJson(res, 400, { ok: false, code: "MISSING_QUERY", message: "请输入提单号或箱号" });
+          return;
+        }
+        const coords = typeof sitcSync.loadCoordRegistry === "function" ? await sitcSync.loadCoordRegistry() : {};
+        try {
+          if (containerNo && !blNo) {
+            const data = await ebusClient.trackContainerHistory(containerNo);
+            sendJson(res, 200, { ok: true, mode: "container", ...data });
+          } else {
+            const data = await ebusClient.trackBillOfLading(blNo, { coordRegistry: coords, includeContainerDetails: true });
+            sendJson(res, 200, { mode: "bl", ...data });
+          }
+        } catch (err) {
+          sendJson(res, 502, { ok: false, code: "TRACKING_UPSTREAM_ERROR", message: err.message });
+        }
+        return;
+      }
+
+      if (pathname === "/api/sitc/tracking/batch" && req.method === "POST") {
+        const body = await readJsonBody(req);
+        const blNumbers = Array.isArray(body?.blNumbers) ? body.blNumbers : [];
+        if (!blNumbers.length) {
+          sendJson(res, 400, { ok: false, code: "EMPTY_BATCH", message: "请至少输入一个提单号" });
+          return;
+        }
+        if (blNumbers.length > 50) {
+          sendJson(res, 400, { ok: false, code: "BATCH_LIMIT_EXCEEDED", message: "单次批量最多查询 50 个提单号" });
+          return;
+        }
+        const coords = typeof sitcSync.loadCoordRegistry === "function" ? await sitcSync.loadCoordRegistry() : {};
+        const data = await ebusClient.batchTrackBills(blNumbers, { coordRegistry: coords, maxCount: 50 });
+        sendJson(res, 200, data);
+        return;
+      }
+
+      if (pathname === "/api/export/schedules" && req.method === "POST") {
+        const body = await readJsonBody(req);
+        const { snapshot } = await sitcSync.getNetworkSnapshot();
+        const originCode = String(body?.origin || "").trim().toUpperCase();
+        const destinationCode = String(body?.destination || "").trim().toUpperCase();
+        const schedules = Array.isArray(body?.schedules) ? body.schedules : [];
+        const portsMap = { ...(snapshot?.ports || {}), ...(body?.portsMap || {}) };
+        const xml = buildScheduleExcelXml({
+          originCode,
+          destinationCode,
+          originLabel: body?.originLabel || "",
+          destinationLabel: body?.destinationLabel || "",
+          dateFrom: body?.dateFrom || "",
+          dateTo: body?.dateTo || "",
+          autoTier: body?.autoTier || "direct",
+          schedules,
+          portsMap,
+          fetchedAt: body?.fetchedAt || snapshot?.fetched_at || ""
+        });
+        const today = new Date().toISOString().slice(0, 10);
+        const fileName = `SITC_JIAXIANG_Schedule_${originCode || "POL"}_${destinationCode || "POD"}_${today}.xls`;
+        sendExcel(res, fileName, xml);
+        return;
+      }
+
+      if (pathname === "/api/export/tracking-batch" && req.method === "POST") {
+        const body = await readJsonBody(req);
+        let items = Array.isArray(body?.items) ? body.items : null;
+        if (!items && Array.isArray(body?.blNumbers) && body.blNumbers.length) {
+          const coords = typeof sitcSync.loadCoordRegistry === "function" ? await sitcSync.loadCoordRegistry() : {};
+          const batchRes = await ebusClient.batchTrackBills(body.blNumbers, { coordRegistry: coords, maxCount: 50 });
+          items = batchRes.items;
+        }
+        if (!items || !items.length) {
+          sendJson(res, 400, { ok: false, code: "EMPTY_EXPORT", message: "没有可导出的提单查询结果" });
+          return;
+        }
+        const xml = buildBatchTrackingExcelXml({ items });
+        const today = new Date().toISOString().slice(0, 10);
+        sendExcel(res, `SITC_JIAXIANG_Batch_BL_Tracking_${today}.xls`, xml);
         return;
       }
 

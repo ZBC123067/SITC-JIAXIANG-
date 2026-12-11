@@ -5,7 +5,7 @@
 
 :root{
   --v2-tabbar-height:0px;
-  --v2-mobile-header-height:104px;
+  --v2-mobile-header-height:114px;
   --v2-map-peek-height:246px;
   --v2-ease:cubic-bezier(.22,.78,.28,1);
 }
@@ -224,8 +224,8 @@ textarea{
 
   .mobile-primary-nav{
     display:grid;
-    grid-template-columns:1fr 1fr 1fr;
-    gap:6px;
+    grid-template-columns:repeat(4,1fr);
+    gap:4px;
     margin-top:8px;
     padding:4px;
     border:1px solid color-mix(in srgb,var(--blue) 15%,var(--line));
@@ -239,13 +239,15 @@ textarea{
     display:flex;
     align-items:center;
     justify-content:center;
-    gap:6px;
+    gap:4px;
+    padding:0 4px;
     border:0;
     border-radius:11px;
     color:var(--muted);
     background:transparent;
-    font-size:11px;
+    font-size:10px;
     font-weight:820;
+    white-space:nowrap;
     transition:color .2s ease,background .2s ease,transform .16s ease;
   }
 
@@ -840,12 +842,15 @@ textarea{
   }
 
   .progress-rail{
-    overflow-x:auto;
-    grid-template-columns:repeat(8,minmax(70px,1fr))!important;
-    margin-right:-12px;
-    margin-left:-12px;
-    padding:0 12px 6px;
-    scrollbar-width:none;
+    display:grid!important;
+    grid-template-columns:repeat(4,minmax(0,1fr))!important;
+    gap:10px 2px!important;
+    overflow:visible!important;
+    padding:2px 0 4px!important;
+  }
+
+  .progress-step:nth-child(4n)::after{
+    display:none!important;
   }
 
   .progress-rail::-webkit-scrollbar{

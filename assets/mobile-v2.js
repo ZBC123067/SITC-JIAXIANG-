@@ -74,12 +74,14 @@
 
   // Keep the two core services explicit in the mobile tab bar. The underlying
   // page views stay shared with desktop, so no separate mobile data path exists.
-  I18N.zh.search = "\u8239\u671f\u4e0e\u8fd0\u4ef7";
-  I18N.zh.map = "\u822a\u7ebf\u5730\u56fe";
+  I18N.zh.search = "\u8239\u671f";
+  I18N.zh.vessel = "\u8239\u8236\u52a8\u6001";
+  I18N.zh.map = "\u5730\u56fe";
   I18N.zh.tracking = "\u63d0\u5355\u8ddf\u8e2a";
   I18N.en.search = "Schedules";
-  I18N.en.map = "Route Map";
-  I18N.en.tracking = "B/L Tracking";
+  I18N.en.vessel = "Vessels";
+  I18N.en.map = "Map";
+  I18N.en.tracking = "Tracking";
 
   function langKey() {
     return document.documentElement.lang.toLowerCase().startsWith("zh") ? "zh" : "en";
@@ -131,8 +133,9 @@
       </div>
       <nav class="mobile-primary-nav" id="mobilePrimaryNav" aria-label="Primary services">
         <button class="mobile-primary-tab active" type="button" data-mobile-action="search">${icon("search")}<span data-mobile-label="search"></span></button>
+        <button class="mobile-primary-tab" type="button" data-mobile-action="vessel">${icon("tracking")}<span data-mobile-label="vessel"></span></button>
         <button class="mobile-primary-tab" type="button" data-mobile-action="map">${icon("map")}<span data-mobile-label="map"></span></button>
-        <button class="mobile-primary-tab" type="button" data-mobile-action="tracking">${icon("tracking")}<span data-mobile-label="tracking"></span></button>
+        <button class="mobile-primary-tab" type="button" data-mobile-action="tracking">${icon("booking")}<span data-mobile-label="tracking"></span></button>
       </nav>`;
 
     const context = document.createElement("button");
@@ -262,8 +265,10 @@
     if (screen === "tracking") {
       switchLegacyView("tracking");
       setActiveTab("tracking");
+    } else if (screen === "vessel") {
+      switchLegacyView("vessel");
+      setActiveTab("vessel");
     } else if (screen === "map") {
-      switchLegacyView("schedule");
       setActiveTab("map");
     } else {
       switchLegacyView("schedule");
@@ -358,6 +363,10 @@
     switch (action) {
       case "search":
         setMobileScreen("search");
+        document.querySelector(".workspace-body")?.scrollTo({ top: 0, behavior: "smooth" });
+        break;
+      case "vessel":
+        setMobileScreen("vessel");
         document.querySelector(".workspace-body")?.scrollTo({ top: 0, behavior: "smooth" });
         break;
       case "map":
@@ -481,7 +490,7 @@
       button.addEventListener("click", () => {
         if (!mobileQuery.matches) return;
         const view = button.dataset.view;
-        setActiveTab(view === "tracking" ? "tracking" : "search");
+        setActiveTab(view === "tracking" ? "tracking" : view === "vessel" ? "vessel" : "search");
       });
     });
 
@@ -534,7 +543,7 @@
       const accountObserver = new MutationObserver(() => {
         if (!accountBackdrop.classList.contains("show") && mobileQuery.matches) {
           const legacyActive = document.querySelector(".nav-tab.active")?.dataset.view;
-          setActiveTab(legacyActive === "tracking" ? "tracking" : "search");
+          setActiveTab(legacyActive === "tracking" ? "tracking" : legacyActive === "vessel" ? "vessel" : "search");
         }
       });
       accountObserver.observe(accountBackdrop, { attributes: true, attributeFilter: ["class"] });
@@ -561,7 +570,7 @@
   function registerServiceWorker() {
     if (!("serviceWorker" in navigator) || location.protocol === "file:") return;
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("./service-worker.js?v=21", { updateViaCache: "none" }).catch((error) => {
+      navigator.serviceWorker.register("./service-worker.js?v=23", { updateViaCache: "none" }).catch((error) => {
         console.warn("SITC JIAXIANG Booking service worker registration failed", error);
       });
     });

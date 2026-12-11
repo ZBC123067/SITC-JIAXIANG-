@@ -24,31 +24,37 @@
   const TEXT = {
     zh: {
       scheduleTab: "船期与运价",
+      vesselTab: "船舶动态",
       trackingTab: "提单跟踪",
-      smart: "SITC 官方船期与港口网络",
+      smart: "SITC 官方船期、船舶动态与港口网络",
       route: "航线",
-      scheduleTitle: "真实船期、船舶动态与港口网络。",
-      scheduleIntro: "接入 SITC iLog V21 官方数据，展示真实航次、挂靠顺序与 ETA/ETD。",
-      trackingTitle: "输入提单号，查看真实运输状态。",
-      trackingIntro: "已清理早期截图演示数据；正式提单跟踪将于 P5 接入 iLog 订舱与提单状态接口。",
+      scheduleTitle: "真实船期、多段中转与港口网络。",
+      scheduleIntro: "接入 SITC iLog V21 官方数据：直达优先、按开船时间排序（最多显示 8 条近期船期）。",
+      vesselTitle: "官网船舶实时动态与推算方位。",
+      vesselIntro: "直连 SITC 官网 Vessel Movement 接口，区分实际 ATA/ATB/ATD 与代理预报/计划 ETA/ETD。",
+      vesselQueryLabel: "船名查询 Vessel Movement",
+      vesselMovementIntro: "直连 SITC 官网 Vessel Movement 接口，区分实际 ATA/ATB/ATD 与计划预报，并在地图标注推算动态方位。",
+      trackingTitle: "提单与集装箱实时跟踪。",
+      trackingIntro: "直连 SITC 官网 Cargo Tracking 接口，支持单票/批量 B/L 与箱号查询，并恢复原版 19 列 Excel 导出。",
       origin: "起运港",
       destination: "目的港",
       departureDate: "起始日期",
+      departureDateTo: "截止日期",
       agreementNo: "协议号（选填）",
       exportAgreementExcel: "运价导出 Excel",
       exportAgreementExcelShort: "运价导出 Excel",
       dataExport: "资料导出",
       rateExportHint: "云端或 P3 报价接入后支持导出",
       exportScheduleExcel: "船期表导出 Excel",
-      scheduleExportHint: "当前查询与真实挂靠明细",
+      scheduleExportHint: "按当前查询结果与挂靠明细导出",
       scheduleExcelDownloaded: "船期表 Excel 已下载",
       agreementExportInvalid: "协议号无效或尚未配置云端协议库",
       agreementExcelDownloaded: "协议价 Excel 已下载",
       publicTariffExcelDownloaded: "市场价 Excel 已下载",
       exportPublicTariff: "导出市场价 Excel",
-      rateNotConfigured: "当前 P1 阶段尚未配置公开表价，请先接入 P2/P3 商务报价或联系 SITC 嘉祥。",
+      rateNotConfigured: "当前阶段保留报价接口结构，公开运价表将在后续商业模块接入。",
       viewAgreementExamples: "协议价与报价说明",
-      agreementHelp: "当前 P1 阶段展示 SITC 官方真实船期与港口挂靠顺序；正式运价与客户协议将在 P2/P3 接入商务报价引擎及云端协议库。",
+      agreementHelp: "当前优先展示 SITC 官方真实船期、船舶动态与提单跟踪；正式运价与商务报价将在后续阶段接入。",
       availableSchedules: "可用船期",
       mapReady: "SITC 港口网络已就绪，点击港口可查看实时船期与动态",
       searching: "正在显示真实航次路线…",
@@ -56,15 +62,16 @@
       cvmRouteTitle: "真实航次挂靠顺序",
       blNo: "提单号 B/L No.",
       track: "查询",
-      blExamples: "已清理旧演示提单数据；正式提单跟踪将于 P5 接入 iLog 订舱与提单状态接口。",
-      batchBlTitle: "批量提单查询导出",
-      batchBlHint: "每行一个提单号，也支持空格、逗号或分号分隔；最多 50 个。",
-      batchBlPlaceholder: "每行输入一个正式提单号",
-      batchBlExport: "批量查询并导出 Excel",
-      batchBlExportHint: "P5 提单跟踪接口接入后开放正式批量查询",
+      blExamples: "直连 SITC 官网 Cargo Tracking 接口，返回真实船期节点、实际 ATD/ATA、箱动态与地图事件路线。",
+      batchBlTitle: "批量提单查询与导出",
+      batchBlHint: "每行一个提单号，支持空格/逗号/分号分隔；自动去重并限流并发查询（最多 50 票）。",
+      batchBlPlaceholder: "例如：\nSITBBNGG261003",
+      batchBlQueryBtn: "批量查询结果",
+      batchBlExport: "导出批量 Excel",
+      batchBlExportHint: "沿用 19 列合并表与集装箱明细",
       batchBlEmpty: "请先输入至少一个提单号",
       batchBlTooMany: "最多只能批量查询 50 个提单号",
-      batchBlPendingApi: "已移除旧演示 B/L 数据；正式提单跟踪需在 P5 接入 iLog 提单状态接口。",
+      batchBlPendingApi: "正在调用 SITC 官网提单接口…",
       cargoProgress: "货物进度",
       routeNodes: "运输节点",
       rateTerms: "运价包含与条款",
@@ -148,7 +155,7 @@
       newTemplate: "不使用模板",
       removeContainer: "删除",
       copied: "船期信息已复制",
-      notFound: "P5 正式提单跟踪接口尚未接入，已移除旧演示数据",
+      notFound: "未在 SITC 官网查到该提单/箱号记录",
       invalidAgreement: "协议号无效或云端协议库尚未配置",
       agreementLocked: "协议价已锁定",
       baseRate: "待商务报价 (P2/P3)",
@@ -174,31 +181,37 @@
     },
     en: {
       scheduleTab: "Schedules & Network",
+      vesselTab: "Vessel Movement",
       trackingTab: "B/L Tracking",
-      smart: "SITC Official Schedules & Port Network",
+      smart: "SITC Official Schedules, Vessel Movement & Port Network",
       route: "Route",
-      scheduleTitle: "Live schedules, vessel calls & port network.",
-      scheduleIntro: "Powered by SITC iLog V21 API: real voyages, itemNo port rotations and ETA/ETD.",
-      trackingTitle: "Enter a B/L number to inspect shipment status.",
-      trackingIntro: "Legacy demo B/L records removed; official B/L tracking connects in P5.",
+      scheduleTitle: "Live schedules, multi-leg routing & port network.",
+      scheduleIntro: "Powered by SITC iLog V21 API: Direct-first waterfall sorted by sailing ETD (max 8 upcoming sailings).",
+      vesselTitle: "Official Vessel Movement & deduced position.",
+      vesselIntro: "Connected to SITC ebusiness Vessel Movement API: actual ATA/ATB/ATD vs forecasts.",
+      vesselQueryLabel: "Vessel Query",
+      vesselMovementIntro: "Connected to SITC official Vessel Movement API with ATA/ATB/ATD vs planned forecasts and deduced map marker.",
+      trackingTitle: "Live B/L & container cargo tracking.",
+      trackingIntro: "Connected to SITC official Cargo Tracking API with single/batch B/L queries and legacy 19-col Excel export.",
       origin: "Origin",
       destination: "Destination",
       departureDate: "Start date",
+      departureDateTo: "End date",
       agreementNo: "Agreement No. (optional)",
       exportAgreementExcel: "Export rates to Excel",
       exportAgreementExcelShort: "Rate Excel",
       dataExport: "Data export",
       rateExportHint: "Available once cloud/P3 tariffs are connected",
       exportScheduleExcel: "Schedule Excel",
-      scheduleExportHint: "Live voyages & port rotation details",
+      scheduleExportHint: "Current search & port call details",
       scheduleExcelDownloaded: "Schedule Excel downloaded",
       agreementExportInvalid: "Agreement invalid or cloud tariff service not configured",
       agreementExcelDownloaded: "Agreement rate Excel downloaded",
       publicTariffExcelDownloaded: "Market rate Excel downloaded",
       exportPublicTariff: "Export market rates to Excel",
-      rateNotConfigured: "Public tariff matrix is not configured yet in P1 (connects in P2/P3).",
+      rateNotConfigured: "Rate management is reserved for later commercial phase.",
       viewAgreementExamples: "Quotation & agreement note",
-      agreementHelp: "P1 displays live SITC schedules & port call rotations. Commercial quotes & customer agreements connect in P2/P3.",
+      agreementHelp: "Displays live SITC schedules, vessel movements & B/L tracking. Commercial tariffs connect later.",
       availableSchedules: "Available sailings",
       mapReady: "SITC port network ready — click any port to inspect live vessel calls",
       searching: "Rendering planned voyage rotation…",
@@ -206,15 +219,16 @@
       cvmRouteTitle: "Live Voyage Port Rotation",
       blNo: "B/L No.",
       track: "Track",
-      blExamples: "Legacy demo B/Ls removed; live B/L tracking will connect to iLog booking/BL APIs in P5.",
-      batchBlTitle: "Batch B/L tracking export",
-      batchBlHint: "One B/L per line or separated by spaces, commas or semicolons (max 50).",
-      batchBlPlaceholder: "Enter one official B/L per line",
-      batchBlExport: "Query and export Excel",
-      batchBlExportHint: "Available after P5 official B/L tracking integration",
+      blExamples: "Connected to SITC official Cargo Tracking API for sailing legs, ATD/ATA, container events & map nodes.",
+      batchBlTitle: "Batch B/L tracking & export",
+      batchBlHint: "One B/L per line or separated by spaces/commas/semicolons; deduplicated with bounded concurrency (max 50).",
+      batchBlPlaceholder: "Example:\nSITBBNGG261003",
+      batchBlQueryBtn: "Run Batch Query",
+      batchBlExport: "Export Batch Excel",
+      batchBlExportHint: "Legacy 19-column merged layout + container milestones",
       batchBlEmpty: "Enter at least one B/L number",
       batchBlTooMany: "Maximum 50 B/L numbers per batch",
-      batchBlPendingApi: "Legacy demo B/Ls removed; live batch tracking connects in P5.",
+      batchBlPendingApi: "Querying official SITC Cargo Tracking API…",
       cargoProgress: "Cargo progress",
       routeNodes: "Transport nodes",
       rateTerms: "Rate inclusions & terms",
@@ -298,7 +312,7 @@
       newTemplate: "No template",
       removeContainer: "Remove",
       copied: "Schedule summary copied",
-      notFound: "Official B/L tracking (P5) not connected yet; demo data removed",
+      notFound: "No record found on SITC official tracking service",
       invalidAgreement: "Invalid agreement or cloud agreement service not configured",
       agreementLocked: "Agreement locked",
       baseRate: "Quote pending (P2/P3)",
@@ -338,10 +352,28 @@
     routeSignature: "",
     scheduleSearchSequence: 0,
     schedulesList: [],
+    directSchedules: [],
+    trans1Schedules: [],
+    trans2Schedules: [],
+    autoTier: "direct",
+    showAltTiers: false,
+    totalFound: null,
+    queryWindow: null,
     scheduleFilter: "all",
     routingRules: null,
     portSearchCache: new Map(),
     portSuggestCtrl: {},
+    vesselSuggestCache: new Map(),
+    vesselSuggestCtrl: { seq: 0, timer: null, abort: null, items: [], activeIndex: -1 },
+    vesselMovementData: null,
+    vesselCycleOffset: 0,
+    vesselSelectedVoyage: "all",
+    vesselSelectedCallIdx: null,
+    trackingMode: "bl",
+    singleTrackingData: null,
+    selectedContainerNo: null,
+    batchTrackingResults: null,
+    batchLoading: false,
     syncMeta: { data_status: "loading", fetched_at: null, last_error: null },
     capabilities: { planned_schedules: true, actual_port_events: false, ais_realtime_position: false },
     stats: null,
@@ -1200,7 +1232,7 @@
     if (!force && map.getBounds().isValid() && map.getBounds().pad(-0.06).contains(bounds)) return;
     const isMobile = window.innerWidth < 840;
     const options = {
-      paddingTopLeft: isMobile ? [20, 60] : [490, 95],
+      paddingTopLeft: isMobile ? [20, 110] : [490, 175],
       paddingBottomRight: isMobile ? [20, 140] : [440, 100],
       maxZoom: 6.5,
       animate: animated,
@@ -1438,7 +1470,7 @@
     if (!dock) return;
     const timeline = state.sim.timeline;
     const evalState = state.sim.lastRenderState;
-    if (!timeline || !evalState || !mapVisible()) {
+    if (state.view !== "schedule" || !timeline || !evalState || !mapVisible()) {
       dock.classList.remove("show");
       return;
     }
@@ -1902,47 +1934,121 @@
     state.selectedSchedule = schedule;
     setBookingButtonState();
     setStatus(t("searching"), "ok");
-    if (changed) drawScheduleRoute(schedule, { fit });
-    else if (fit) fitRoute(false);
+    if (state.view === "schedule") {
+      if (changed) drawScheduleRoute(schedule, { fit });
+      else if (fit) fitRoute(false);
+    }
     updateSelectedScheduleCard(schedule.id);
     renderFloatingSchedule(schedule);
-    if (showCard) $("floatingCard").classList.add("show");
+    if (showCard && state.view === "schedule") $("floatingCard").classList.add("show");
     setStatus(`${portName(schedule.origin)} → ${portName(schedule.destination)} · ${t("routeShown")}`, state.syncMeta.is_stale ? "warn" : "ok");
+  }
+
+  function addIsoDaysLocal(isoStr, deltaDays) {
+    const ms = Date.parse(`${String(isoStr || "").slice(0, 10)}T00:00:00Z`);
+    if (!Number.isFinite(ms)) return isoStr;
+    return new Date(ms + deltaDays * 86_400_000).toISOString().slice(0, 10);
+  }
+
+  function diffIsoDaysLocal(fromStr, toStr) {
+    const a = Date.parse(`${String(fromStr || "").slice(0, 10)}T00:00:00Z`);
+    const b = Date.parse(`${String(toStr || "").slice(0, 10)}T00:00:00Z`);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return 0;
+    return Math.round((b - a) / 86_400_000);
+  }
+
+  function updateDateRangePresetsUi(fromStr, toStr) {
+    const days = diffIsoDaysLocal(fromStr, toStr);
+    document.querySelectorAll("#dateRangePresets [data-range-days]").forEach((btn) => {
+      btn.classList.toggle("active", Number(btn.dataset.rangeDays) === days);
+    });
+  }
+
+  function updateQueryWindowBadge() {
+    const el = $("queryWindowBadge");
+    if (!el) return;
+    const from = $("departureDate")?.value || new Date().toISOString().slice(0, 10);
+    const to = $("departureDateTo")?.value || addIsoDaysLocal(from, 45);
+    const span = Math.max(1, diffIsoDaysLocal(from, to) + 1);
+    const qw = state.queryWindow;
+    const zh = state.lang === "zh";
+    if (!qw) {
+      el.textContent = zh
+        ? `查询区间：${from} ~ ${to}（共 ${span} 天）· 直达优先 · 按开船时间(ETD)排序 · 最多 8 条`
+        : `Window: ${from} ~ ${to} (${span}d) · Direct-first · Sorted by ETD · Max 8`;
+      return;
+    }
+    const modeLabel = qw.mode === "live_segmented_merged"
+      ? (zh ? `已分段拉取 ${qw.chunks_queried} 次合并` : `${qw.chunks_queried} live segments merged`)
+      : (zh ? "已命中实时快照窗口" : "Covered by synced window");
+    const warnPart = qw.partial_failure ? (zh ? ` · ⚠️ 部分分片失败 (${qw.chunks_failed})` : ` · Partial failure (${qw.chunks_failed})`) : "";
+    const upd = state.syncMeta?.fetched_at ? formatSyncTimestamp(state.syncMeta.fetched_at) : "—";
+    el.textContent = zh
+      ? `查询区间：${qw.date_from} ~ ${qw.date_to}（${qw.span_days} 天 · ${modeLabel}${warnPart}）· 更新于 ${upd}`
+      : `Window: ${qw.date_from} ~ ${qw.date_to} (${qw.span_days}d · ${modeLabel}${warnPart}) · Updated ${upd}`;
+  }
+
+  function activeTierSchedules() {
+    if (state.showAltTiers) {
+      return [...(state.directSchedules || []), ...(state.trans1Schedules || []), ...(state.trans2Schedules || [])];
+    }
+    if (state.autoTier === "direct") return state.directSchedules || [];
+    if (state.autoTier === "transshipment1") return state.trans1Schedules || [];
+    if (state.autoTier === "transshipment2") return state.trans2Schedules || [];
+    return state.schedulesList || [];
   }
 
   function renderScheduleFilterBar() {
     const bar = $("scheduleFilterBar");
     if (!bar) return;
-    const all = state.schedulesList || [];
-    if (!all.length) {
+    const d0 = (state.directSchedules || []).length;
+    const d1 = (state.trans1Schedules || []).length;
+    const d2 = (state.trans2Schedules || []).length;
+    if (!d0 && !d1 && !d2) {
       bar.innerHTML = "";
       return;
     }
-    const c0 = all.filter((s) => s.transfers === 0).length;
-    const c1 = all.filter((s) => s.transfers === 1).length;
-    const c2 = all.filter((s) => s.transfers === 2).length;
     const zh = state.lang === "zh";
-    const tabs = [
-      { key: "all", label: `${zh ? "全部" : "All"} (${all.length})` },
-      { key: "0", label: `${zh ? "直达" : "Direct"} (${c0})` },
-      { key: "1", label: `${zh ? "1次中转" : "1 T/S"} (${c1})` },
-      { key: "2", label: `${zh ? "2次中转" : "2 T/S"} (${c2})` }
-    ];
+    const visibleAll = activeTierSchedules();
+    const totalAlt = d1 + d2;
+    let tabsHtml = "";
+
+    if (!state.showAltTiers && d0 > 0) {
+      tabsHtml = `
+        <button type="button" class="schedule-filter-pill active" data-schedule-filter="all">${escapeHtml(zh ? `自动：直达优先 (${d0})` : `Auto: Direct (${d0})`)}</button>
+        ${totalAlt > 0 ? `<button type="button" class="schedule-filter-pill" data-toggle-alt-tiers="1">${escapeHtml(zh ? `查看中转备选 (+${totalAlt})` : `Show T/S Alts (+${totalAlt})`)}</button>` : ""}`;
+    } else if (!state.showAltTiers && d1 > 0) {
+      tabsHtml = `
+        <button type="button" class="schedule-filter-pill active" data-schedule-filter="all">${escapeHtml(zh ? `自动：1次中转 (${d1})` : `Auto: 1 T/S (${d1})`)}</button>
+        ${d2 > 0 ? `<button type="button" class="schedule-filter-pill" data-toggle-alt-tiers="1">${escapeHtml(zh ? `查看2次中转 (+${d2})` : `Show 2 T/S (+${d2})`)}</button>` : ""}`;
+    } else if (!state.showAltTiers && d2 > 0) {
+      tabsHtml = `<button type="button" class="schedule-filter-pill active" data-schedule-filter="all">${escapeHtml(zh ? `自动：2次中转 (${d2})` : `Auto: 2 T/S (${d2})`)}</button>`;
+    } else {
+      const tabs = [
+        { key: "all", label: `${zh ? "全部" : "All"} (${visibleAll.length})` },
+        { key: "0", label: `${zh ? "直达" : "Direct"} (${d0})` },
+        { key: "1", label: `${zh ? "1次中转" : "1 T/S"} (${d1})` },
+        { key: "2", label: `${zh ? "2次中转" : "2 T/S"} (${d2})` }
+      ];
+      tabsHtml = `${tabs.map((tab) =>
+        `<button type="button" class="schedule-filter-pill ${state.scheduleFilter === tab.key ? "active" : ""}" data-schedule-filter="${tab.key}">${escapeHtml(tab.label)}</button>`
+      ).join("")}${d0 > 0 || (d0 === 0 && d1 > 0 && d2 > 0) ? `<button type="button" class="schedule-filter-pill" data-toggle-alt-tiers="0">${escapeHtml(zh ? "恢复直达优先" : "Back to Auto-Tier")}</button>` : ""}`;
+    }
+
     const ruleText = state.routingRules?.note || "";
-    bar.innerHTML = `${tabs.map((tab) =>
-      `<button type="button" class="schedule-filter-pill ${state.scheduleFilter === tab.key ? "active" : ""}" data-schedule-filter="${tab.key}">${escapeHtml(tab.label)}</button>`
-    ).join("")}${ruleText ? `<div class="routing-rule-note">${escapeHtml(ruleText)}</div>` : ""}`;
+    bar.innerHTML = `${tabsHtml}${ruleText ? `<div class="routing-rule-note">${escapeHtml(ruleText)}</div>` : ""}`;
   }
 
   function filteredSchedulesList() {
-    if (state.scheduleFilter === "all") return state.schedulesList;
+    const base = activeTierSchedules();
+    if (state.scheduleFilter === "all") return base;
     const target = Number(state.scheduleFilter);
-    return (state.schedulesList || []).filter((s) => s.transfers === target);
+    return base.filter((s) => s.transfers === target);
   }
 
   function renderSchedules() {
     const destination = $("destinationSelect")?.value || "";
-    const allList = state.schedulesList;
+    const allList = activeTierSchedules();
     const list = filteredSchedulesList();
     const rate = destination ? selectedRate(destination) : { hasRate: false };
     $("scheduleCount").textContent = `${list.length} ${t("options")}`;
@@ -2084,12 +2190,20 @@
 
     const origin = $("originSelect")?.value || "";
     const destination = $("destinationSelect")?.value || "";
-    const date = $("departureDate")?.value || "";
+    const dateFrom = $("departureDate")?.value || new Date().toISOString().slice(0, 10);
+    const dateTo = $("departureDateTo")?.value || addIsoDaysLocal(dateFrom, 45);
+    updateDateRangePresetsUi(dateFrom, dateTo);
 
     if (!origin || !destination || origin === destination) {
       state.schedulesList = [];
+      state.directSchedules = [];
+      state.trans1Schedules = [];
+      state.trans2Schedules = [];
+      state.autoTier = "none";
+      state.queryWindow = null;
       state.selectedSchedule = null;
       state.routingRules = null;
+      updateQueryWindowBadge();
       setBookingButtonState();
       renderSchedules();
       clearMapRoute();
@@ -2099,13 +2213,24 @@
     }
 
     try {
-      const qs = new URLSearchParams({ origin, destination, date, maxTransfers: "2" });
+      const zh = state.lang === "zh";
+      if ($("scheduleCount")) $("scheduleCount").textContent = zh ? "查询中…" : "Searching…";
+      if ($("scheduleList")) {
+        $("scheduleList").innerHTML = `<div class="empty-schedule-card"><strong>${escapeHtml(zh ? `正在查询 ${portName(origin)} → ${portName(destination)} 真实船期…` : `Searching ${origin} → ${destination} live schedules…`)}</strong><p>${escapeHtml(zh ? "已按直达优先原则自动筛选直达、一次及二次中转方案" : "Applying direct-first waterfall across synced and live V21 windows")}</p></div>`;
+      }
+      const qs = new URLSearchParams({ origin, destination, date: dateFrom, dateFrom, dateTo, maxTransfers: "2", limit: "8" });
       const resp = await fetch(`./api/sitc/schedules?${qs.toString()}`, { cache: "no-store" });
       if (seq !== state.scheduleSearchSequence) return;
       if (!resp.ok) {
         state.schedulesList = [];
+        state.directSchedules = [];
+        state.trans1Schedules = [];
+        state.trans2Schedules = [];
+        state.autoTier = "none";
+        state.queryWindow = null;
         state.selectedSchedule = null;
         state.routingRules = null;
+        updateQueryWindowBadge();
         renderSchedules();
         clearMapRoute();
         return;
@@ -2113,28 +2238,39 @@
       const data = await resp.json();
       state.syncMeta = data.meta || state.syncMeta;
       state.routingRules = data.routing_rules || null;
+      state.queryWindow = data.query_window || null;
+      state.totalFound = data.total_found || null;
+      state.directSchedules = Array.isArray(data.direct) ? data.direct : [];
+      state.trans1Schedules = Array.isArray(data.transshipment1) ? data.transshipment1 : [];
+      state.trans2Schedules = Array.isArray(data.transshipment2) ? data.transshipment2 : [];
+      state.autoTier = data.auto_tier || (state.directSchedules.length ? "direct" : (state.trans1Schedules.length ? "transshipment1" : (state.trans2Schedules.length ? "transshipment2" : "none")));
+      state.showAltTiers = false;
       state.scheduleFilter = "all";
       updateSyncStatusUi();
+      updateQueryWindowBadge();
 
-      const transList = Array.isArray(data.transshipment)
-        ? data.transshipment
-        : [...(data.transshipment1 || []), ...(data.transshipment2 || [])];
-      state.schedulesList = [...(data.direct || []), ...transList];
+      state.schedulesList = activeTierSchedules();
       renderAllPortMarkers();
       renderSchedules();
 
       if (state.schedulesList.length) {
-        selectSchedule(state.schedulesList[0].id, true, { fit: true });
+        selectSchedule(state.schedulesList[0].id, state.view === "schedule" && desktopMapEnabled(), { fit: true });
       } else {
         state.selectedSchedule = null;
         setBookingButtonState();
-        clearMapRoute();
-        $("floatingCard").classList.remove("show");
+        if (state.view === "schedule") {
+          clearMapRoute();
+          $("floatingCard").classList.remove("show");
+        }
         setStatus(`${portName(origin)} → ${portName(destination)} · ${t("noScheduleData")}`, "warn");
       }
     } catch (err) {
       console.error("[sitc-live] Schedule query failed:", err);
       state.schedulesList = [];
+      state.directSchedules = [];
+      state.trans1Schedules = [];
+      state.trans2Schedules = [];
+      updateQueryWindowBadge();
       renderSchedules();
       setStatus(err.message, "error");
     }
@@ -2178,51 +2314,53 @@ OF 20GP/40HC: ${rate.hasRate ? `USD ${rate.rate20} / ${rate.rate40}` : t("noRate
     return `<Cell ss:StyleID="${style}"><Data ss:Type="${type}">${excelXmlEscape(value ?? "")}</Data></Cell>`;
   }
 
-  function exportScheduleExcel() {
-    if (!VOYAGES.length) {
-      showToast(t("apiUnavailableTitle"));
-      return;
-    }
-    const rowsXml = VOYAGES.flatMap((v) =>
-      (v.port_calls || []).map((c) => `<Row>
-        ${excelCell(v.vessel_name)}
-        ${excelCell(v.voyage_number)}
-        ${excelCell(v.carrier_name || "SITC")}
-        ${excelCell(c.itemNo, "Number")}
-        ${excelCell(c.portCode)}
-        ${excelCell(portBilingual(c.portCode))}
-        ${excelCell(c.region || "")}
-        ${excelCell(formatDateTimeShort(c.eta))}
-        ${excelCell(formatDateTimeShort(c.etd))}
-        ${excelCell("Not provided in V21")}
-        ${excelCell(state.syncMeta.fetched_at || "")}
-      </Row>`)
-    ).join("");
-
-    const headers = ["Vessel", "Voyage", "Carrier", "ItemNo", "PortCode", "PortName", "Region", "Planned ETA", "Planned ETD", "Actual ATA/ATD", "Synced At (UTC)"];
-    const xml = `<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?>
-<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
- <Styles>
-  <Style ss:ID="Header"><Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#1F4E78" ss:Pattern="Solid"/></Style>
-  <Style ss:ID="Data"><Alignment ss:Vertical="Center"/></Style>
- </Styles>
- <Worksheet ss:Name="SITC Live Voyages">
-  <Table>
-   <Row>${headers.map((h) => excelCell(h, "String", "Header")).join("")}</Row>
-   ${rowsXml}
-  </Table>
- </Worksheet>
-</Workbook>`;
-    const blob = new Blob(["\ufeff", xml], { type: "application/vnd.ms-excel;charset=utf-8" });
+  function triggerBlobDownload(blob, filename) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `SITC_JIAXIANG_Live_Voyages_${new Date().toISOString().slice(0, 10)}.xls`;
+    link.download = filename;
     document.body.appendChild(link);
     link.click();
     link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast(t("scheduleExcelDownloaded"));
+    setTimeout(() => URL.revokeObjectURL(url), 1200);
+  }
+
+  async function exportScheduleExcel() {
+    const list = filteredSchedulesList();
+    if (!list.length) {
+      showToast(state.lang === "zh" ? "当前没有可导出的船期方案，请先选择起运港与目的港" : "No schedule options to export yet");
+      return;
+    }
+    const origin = $("originSelect")?.value || "";
+    const destination = $("destinationSelect")?.value || "";
+    const dateFrom = $("departureDate")?.value || new Date().toISOString().slice(0, 10);
+    const dateTo = $("departureDateTo")?.value || addIsoDaysLocal(dateFrom, 45);
+    try {
+      const resp = await fetch("./api/export/schedules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          origin,
+          destination,
+          originLabel: portName(origin),
+          destinationLabel: portName(destination),
+          dateFrom,
+          dateTo,
+          autoTier: state.autoTier,
+          schedules: list,
+          portsMap: PORTS,
+          fetchedAt: state.syncMeta?.fetched_at || ""
+        })
+      });
+      if (!resp.ok) throw new Error(`Export HTTP ${resp.status}`);
+      const blob = await resp.blob();
+      const today = new Date().toISOString().slice(0, 10);
+      triggerBlobDownload(blob, `SITC_JIAXIANG_Schedule_${origin || "POL"}_${destination || "POD"}_${today}.xls`);
+      showToast(t("scheduleExcelDownloaded"));
+    } catch (err) {
+      console.error("[sitc-live] Schedule Excel export error:", err);
+      showToast(err.message || "导出失败");
+    }
   }
 
   async function exportCustomerAgreementExcel() {
@@ -2247,7 +2385,614 @@ OF 20GP/40HC: ${rate.hasRate ? `USD ${rate.rate20} / ${rate.rate40}` : t("noRate
     btn.classList.toggle("is-ready", ready);
   }
 
-  // Tracking view (honest P5 notice — all demo B/Ls deleted)
+  // ============================================================================
+  // P5: Official SITC Vessel Movement (ebusiness getSmiRateList + deduced map)
+  // ============================================================================
+  function closeVesselSuggest() {
+    const wrap = $("vesselFieldWrap");
+    const listEl = $("vesselSuggestList");
+    wrap?.classList.remove("is-open");
+    listEl?.classList.add("hidden");
+    state.vesselSuggestCtrl.activeIndex = -1;
+  }
+
+  function renderVesselSuggestList(items) {
+    const wrap = $("vesselFieldWrap");
+    const listEl = $("vesselSuggestList");
+    if (!wrap || !listEl) return;
+    state.vesselSuggestCtrl.items = items;
+    state.vesselSuggestCtrl.activeIndex = items.length ? 0 : -1;
+
+    if (!items.length) {
+      listEl.innerHTML = `<div class="port-suggest-empty">${escapeHtml(state.lang === "zh" ? "未找到匹配的 SITC 船舶" : "No matching SITC vessel")}</div>`;
+    } else {
+      listEl.innerHTML = items.map((v, idx) => `
+        <button type="button" class="port-suggest-item ${idx === 0 ? "active" : ""}" role="option" data-vessel-idx="${idx}">
+          <span class="port-suggest-names">
+            <strong>${escapeHtml(v.vesselName || v.vesselCode)}</strong>
+            <small>${escapeHtml(v.vesselNameCn || v.source || "SITC Vessel")}</small>
+          </span>
+          <span class="port-suggest-meta">
+            <span class="port-suggest-code">${escapeHtml(v.vesselCode || "—")}</span>
+          </span>
+        </button>`).join("");
+    }
+    wrap.classList.add("is-open");
+    listEl.classList.remove("hidden");
+  }
+
+  async function queryVesselSuggestions(keyword) {
+    const q = String(keyword || "").trim();
+    const ctrl = state.vesselSuggestCtrl;
+    const seq = ++ctrl.seq;
+    if (ctrl.abort) { try { ctrl.abort.abort(); } catch (_) {} }
+
+    const cacheKey = q.toUpperCase();
+    if (state.vesselSuggestCache.has(cacheKey)) {
+      renderVesselSuggestList(state.vesselSuggestCache.get(cacheKey));
+      return;
+    }
+
+    const abort = new AbortController();
+    ctrl.abort = abort;
+    try {
+      const resp = await fetch(`./api/sitc/vessels/search?q=${encodeURIComponent(q)}`, { signal: abort.signal });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      if (seq !== ctrl.seq) return;
+      const items = Array.isArray(data.items) ? data.items : [];
+      state.vesselSuggestCache.set(cacheKey, items);
+      renderVesselSuggestList(items);
+    } catch (err) {
+      if (err?.name === "AbortError" || seq !== ctrl.seq) return;
+      renderVesselSuggestList([]);
+    }
+  }
+
+  function setupVesselAutocomplete() {
+    const input = $("vesselSearchInput");
+    const listEl = $("vesselSuggestList");
+    if (!input || !listEl) return;
+
+    input.addEventListener("focus", () => {
+      if (input.value.trim().length >= 1) queryVesselSuggestions(input.value);
+    });
+    input.addEventListener("input", () => {
+      clearTimeout(state.vesselSuggestCtrl.timer);
+      const val = input.value;
+      if (!val.trim()) { closeVesselSuggest(); return; }
+      state.vesselSuggestCtrl.timer = setTimeout(() => queryVesselSuggestions(val), 200);
+    });
+    input.addEventListener("keydown", (e) => {
+      const items = state.vesselSuggestCtrl.items || [];
+      const open = !listEl.classList.contains("hidden");
+      if (!open || !items.length) return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        state.vesselSuggestCtrl.activeIndex = (state.vesselSuggestCtrl.activeIndex + 1) % items.length;
+        updateActiveSuggestItem(listEl, state.vesselSuggestCtrl.activeIndex);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        state.vesselSuggestCtrl.activeIndex = (state.vesselSuggestCtrl.activeIndex - 1 + items.length) % items.length;
+        updateActiveSuggestItem(listEl, state.vesselSuggestCtrl.activeIndex);
+      } else if (e.key === "Enter") {
+        const picked = items[state.vesselSuggestCtrl.activeIndex >= 0 ? state.vesselSuggestCtrl.activeIndex : 0];
+        if (picked) {
+          e.preventDefault();
+          closeVesselSuggest();
+          input.value = picked.vesselName || picked.vesselCode;
+          searchVesselMovement({ vesselCode: picked.vesselCode, vesselName: picked.vesselName });
+        }
+      } else if (e.key === "Escape") {
+        closeVesselSuggest();
+      }
+    });
+    const pickVesselItem = (btn) => {
+      const idx = Number(btn?.dataset?.vesselIdx);
+      const picked = state.vesselSuggestCtrl.items[idx];
+      if (!picked) return;
+      const now = Date.now();
+      if (state.vesselSuggestCtrl.lastPickedAt && now - state.vesselSuggestCtrl.lastPickedAt < 250) return;
+      state.vesselSuggestCtrl.lastPickedAt = now;
+      closeVesselSuggest();
+      input.value = picked.vesselName || picked.vesselCode;
+      searchVesselMovement({ vesselCode: picked.vesselCode, vesselName: picked.vesselName });
+    };
+    listEl.addEventListener("mousedown", (e) => {
+      const btn = e.target.closest("[data-vessel-idx]");
+      if (!btn) return;
+      e.preventDefault();
+      pickVesselItem(btn);
+    });
+    listEl.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-vessel-idx]");
+      if (btn) pickVesselItem(btn);
+    });
+  }
+
+  function updateMapModeBanner() {
+    const zh = state.lang === "zh";
+    let msg = t("simBanner");
+    if (state.view === "vessel") {
+      msg = zh ? "根据官网船舶动态推算 · 非 GPS/AIS 实时定位" : "Deduced from SITC Official Movement · Not Real-Time GPS/AIS";
+    } else if (state.view === "tracking") {
+      msg = zh ? "SITC 官网货物跟踪真实节点 · 仅定位至核验港口坐标" : "SITC Official Cargo Tracking Nodes · Verified Port Coordinates Only";
+    }
+    document.querySelectorAll('[data-i18n="simBanner"]').forEach((el) => {
+      el.textContent = msg;
+    });
+  }
+
+  function vesselStatusLabel(status) {
+    const zh = state.lang === "zh";
+    switch (status) {
+      case "berthed_in_port": return zh ? "当前在港靠泊作业 (已确认 ATB)" : "Berthed in Port (Confirmed ATB)";
+      case "arrived_in_port": return zh ? "已抵港锚泊/待靠 (已确认 ATA)" : "Arrived in Port (Confirmed ATA)";
+      case "underway_between_ports": return zh ? "航行途中 · 已推算航段方位" : "Underway Between Ports (Deduced)";
+      default: return zh ? "当前周期仅含计划挂靠节点" : "Planned Schedule Only in Window";
+    }
+  }
+
+  async function searchVesselMovement({ vesselCode = "", vesselName = "" } = {}) {
+    const raw = (vesselName || $("vesselSearchInput")?.value || "").trim();
+    if (!raw && !vesselCode) {
+      showToast(state.lang === "zh" ? "请输入船名或船舶代码" : "Enter vessel name or code");
+      return;
+    }
+    closeVesselSuggest();
+    const today = new Date().toISOString().slice(0, 10);
+    const offset = Number(state.vesselCycleOffset || 0) * 28;
+    const dateFrom = addIsoDaysLocal(today, -21 + offset);
+    const dateTo = addIsoDaysLocal(today, 35 + offset);
+
+    setStatus(state.lang === "zh" ? `正在查询 ${raw || vesselCode} 官网船舶动态…` : `Querying ${raw || vesselCode} movement…`, "ok");
+    const qs = new URLSearchParams({ dateFrom, dateTo });
+    if (vesselCode) qs.set("vesselCode", vesselCode);
+    if (raw) qs.set("vesselName", raw);
+
+    try {
+      const resp = await fetch(`./api/sitc/vessel-movement?${qs.toString()}`, { cache: "no-store" });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) {
+        state.vesselMovementData = null;
+        renderVesselMovement();
+        if (state.view === "vessel") clearMapRoute();
+        showToast(data.message || "未查询到该船舶动态");
+        setStatus(data.message || "Vessel movement not found", "warn");
+        return;
+      }
+      state.vesselMovementData = data;
+      state.vesselSelectedVoyage = "all";
+      state.vesselSelectedCallIdx = data.current_call_index >= 0 ? data.current_call_index : null;
+      if ($("vesselSearchInput") && data.vessel?.vesselName) {
+        $("vesselSearchInput").value = data.vessel.vesselName;
+      }
+      renderVesselMovement();
+      if (state.view === "vessel" && mapVisible()) {
+        drawVesselMovementOnMap(data, null, { fit: true });
+      }
+    } catch (err) {
+      console.error("[sitc-live] Vessel movement failed:", err);
+      showToast(err.message);
+      setStatus(err.message, "error");
+    }
+  }
+
+  function visibleVesselCalls(data) {
+    const calls = Array.isArray(data?.calls) ? data.calls : [];
+    if (state.vesselSelectedVoyage === "all") return calls;
+    return calls.filter((c) => c.voyageNo === state.vesselSelectedVoyage);
+  }
+
+  function renderVesselMovement() {
+    const resultEl = $("vesselMovementResult");
+    const summaryEl = $("vesselSummaryCard");
+    const pillsEl = $("vesselVoyageFilterPills");
+    const timelineEl = $("vesselTimelineList");
+    const data = state.vesselMovementData;
+    if (!resultEl || !summaryEl || !pillsEl || !timelineEl) return;
+
+    if (!data) {
+      resultEl.classList.add("hidden");
+      return;
+    }
+    resultEl.classList.remove("hidden");
+    const zh = state.lang === "zh";
+    const v = data.vessel || {};
+    const ded = data.deduced_position;
+    const updText = data.updated_at_official || formatSyncTimestamp(data.fetched_at);
+
+    summaryEl.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:start;gap:10px;flex-wrap:wrap">
+        <div>
+          <strong style="font-size:15px">${escapeHtml(v.vesselName || "—")} ${v.vesselCode ? `(${escapeHtml(v.vesselCode)})` : ""}</strong>
+          ${v.vesselNameCn ? `<div style="color:var(--muted);margin-top:2px">${escapeHtml(v.vesselNameCn)}</div>` : ""}
+        </div>
+        <span class="vm-phase-badge ${data.actual_events_available ? "actual" : "planned"}">${escapeHtml(vesselStatusLabel(data.operational_status))}</span>
+      </div>
+      <div style="margin-top:7px;color:var(--muted);line-height:1.5">
+        ${escapeHtml(zh ? "官网查询区间" : "Window")}: <b>${escapeHtml(data.window?.from || "—")} ~ ${escapeHtml(data.window?.to || "—")}</b> ·
+        ${escapeHtml(zh ? "最新官网动态更新" : "Official Update")}: <b>${escapeHtml(updText || "—")}</b>
+        ${data.stale_on_error ? `<br><span style="color:var(--orange)">${escapeHtml(zh ? "上游暂异常，当前显示缓存动态" : "Showing cached fallback")}</span>` : ""}
+        ${ded ? `<br>${escapeHtml(ded.mode === "deduced_underway" ? `下一挂靠港：${ded.nextPortName || ded.toPortName || ded.nextPortCode || ded.toPortCode || "—"} (预计 ${formatDateTimeShort(ded.nextEta)})` : `当前参考港：${ded.portName || ded.portCode || "—"}${(ded.nextPortName || ded.toPortName) ? ` → 下一港 ${ded.nextPortName || ded.toPortName}` : ""}`)}` : ""}
+      </div>
+      <div class="vm-disclaimer">⚠️ ${escapeHtml(ded?.disclaimer || (zh ? "根据官网船舶动态推算 · 非 GPS/AIS 实时定位" : "Deduced from Official Movement · Not Real-Time GPS/AIS"))}</div>`;
+
+    const voyages = data.voyages || [];
+    pillsEl.innerHTML = `
+      <button type="button" class="schedule-filter-pill ${state.vesselSelectedVoyage === "all" ? "active" : ""}" data-vm-voyage="all">${escapeHtml(zh ? `全部航次 (${data.calls?.length || 0})` : `All Voyages (${data.calls?.length || 0})`)}</button>
+      ${voyages.map((voy) => `<button type="button" class="schedule-filter-pill ${state.vesselSelectedVoyage === voy ? "active" : ""}" data-vm-voyage="${escapeHtml(voy)}">${escapeHtml(voy)}</button>`).join("")}`;
+
+    const calls = visibleVesselCalls(data);
+    timelineEl.innerHTML = calls.length ? calls.map((c, idx) => {
+      const isActual = Boolean(c.ata || c.atb || c.atd);
+      const isCurrent = c.index === state.vesselSelectedCallIdx || c.index === data.current_call_index;
+      const phaseBadge = c.callPhase === "departed"
+        ? { cls: "actual", txt: zh ? "已离泊 (ATD)" : "Departed (ATD)" }
+        : c.callPhase === "berthed"
+          ? { cls: "berth", txt: zh ? "当前靠泊 (ATB)" : "Berthed (ATB)" }
+          : c.callPhase === "arrived"
+            ? { cls: "actual", txt: zh ? "已抵港 (ATA)" : "Arrived (ATA)" }
+            : { cls: "planned", txt: zh ? "计划/代理预报" : "Forecast / Planned" };
+      const arrClass = c.arrivalResolved?.isActual ? "is-actual-val" : (c.agta || c.cta || c.ccta ? "is-agent-val" : "");
+      const berthClass = c.berthResolved?.isActual ? "is-actual-val" : (c.agtb || c.ctb || c.cctb ? "is-agent-val" : "");
+      const depClass = c.departureResolved?.isActual ? "is-actual-val" : (c.agtd || c.ctd || c.cctd ? "is-agent-val" : "");
+      const arrSrc = c.arrivalResolved?.label || "ETA";
+      const berthSrc = c.berthResolved?.label || "ETB";
+      const depSrc = c.departureResolved?.label || "ETD";
+
+      return `
+        <article class="vm-stop-card ${isActual ? "is-actual" : "is-planned"} ${isCurrent ? "is-current" : ""}" data-vm-call-idx="${c.index}">
+          <div class="vm-stop-top">
+            <div>
+              <strong>#${idx + 1} ${escapeHtml(c.portNameCn || c.portName || c.portCode)} · ${escapeHtml(c.portCode)}</strong>
+              <div style="font-size:9px;color:var(--muted);margin-top:2px">航次 <b>${escapeHtml(c.voyageNo || "—")}</b>${c.terminalCode ? ` · 码头 ${escapeHtml(c.terminalCode)}` : ""}</div>
+            </div>
+            <span class="vm-phase-badge ${phaseBadge.cls}">${escapeHtml(phaseBadge.txt)}</span>
+          </div>
+          <div class="vm-time-grid">
+            <div class="vm-time-box"><small>抵港 ${escapeHtml(arrSrc)}</small><b class="${arrClass}">${escapeHtml(formatDateTimeShort(c.arrivalResolved?.time))}</b></div>
+            <div class="vm-time-box"><small>靠泊 ${escapeHtml(berthSrc)}</small><b class="${berthClass}">${escapeHtml(formatDateTimeShort(c.berthResolved?.time))}</b></div>
+            <div class="vm-time-box"><small>离港 ${escapeHtml(depSrc)}</small><b class="${depClass}">${escapeHtml(formatDateTimeShort(c.departureResolved?.time))}</b></div>
+          </div>
+          ${c.remark ? `<div class="vm-remark">备注：${escapeHtml(c.remark)}</div>` : ""}
+          ${c.updatedDtmLoc ? `<div style="margin-top:4px;font-size:8px;color:var(--muted)">动态更新：${escapeHtml(c.updatedDtmLoc)}</div>` : ""}
+        </article>`;
+    }).join("") : `<div class="empty-schedule-card"><strong>${escapeHtml(zh ? "该日期周期内暂无挂靠记录，可点击上一/下一周期" : "No port calls in this cycle")}</strong></div>`;
+  }
+
+  function drawVesselMovementOnMap(data, focusIndex = null, { fit = true } = {}) {
+    if (!data || !mapVisible()) return;
+    clearMapRoute();
+    const calls = visibleVesselCalls(data);
+    const verified = calls.filter((c) => c.coordinate_verified && Number.isFinite(c.latitude) && Number.isFinite(c.longitude));
+    const allPts = [];
+
+    for (let i = 0; i < verified.length - 1; i += 1) {
+      const a = verified[i];
+      const b = verified[i + 1];
+      const segPts = [[a.latitude, a.longitude], [b.latitude, b.longitude]];
+      const legIsActual = Boolean(a.atd && b.ata);
+      const color = legIsActual ? "#16a34a" : (a.atd ? "#007aff" : "#f59e0b");
+      const glow = L.polyline(segPts, { color, weight: 10, opacity: 0.16, lineCap: "round", interactive: false }).addTo(map);
+      const line = L.polyline(segPts, {
+        color,
+        weight: 4,
+        opacity: 0.94,
+        dashArray: legIsActual ? null : "7 8",
+        lineCap: "round",
+        interactive: false
+      }).addTo(map);
+      state.lineLayers.push(glow, line);
+      allPts.push(...segPts);
+    }
+
+    let focusedMarker = null;
+    verified.forEach((c) => {
+      const isCurrent = c.index === data.current_call_index;
+      const role = c.callPhase === "departed" ? "origin" : isCurrent ? "transfer-hub" : "destination";
+      const marker = L.marker([c.latitude, c.longitude], {
+        icon: portIcon(c.portCode, role),
+        zIndexOffset: isCurrent ? 720 : 520
+      }).addTo(map);
+      marker.bindPopup(`
+        <div class="port-popup-box">
+          <div class="port-popup-head"><strong>${escapeHtml(c.portNameCn || c.portName)}</strong><span class="port-popup-code">${escapeHtml(c.voyageNo || "")} · ${escapeHtml(c.portCode)}</span></div>
+          <div class="port-popup-meta">
+            ${c.terminalCode ? `码头：<b>${escapeHtml(c.terminalCode)}</b><br>` : ""}
+            抵港 (${escapeHtml(c.arrivalResolved?.label || "ETA")})：<b>${escapeHtml(formatDateTimeShort(c.arrivalResolved?.time))}</b><br>
+            靠泊 (${escapeHtml(c.berthResolved?.label || "ETB")})：<b>${escapeHtml(formatDateTimeShort(c.berthResolved?.time))}</b><br>
+            离港 (${escapeHtml(c.departureResolved?.label || "ETD")})：<b>${escapeHtml(formatDateTimeShort(c.departureResolved?.time))}</b>
+            ${c.remark ? `<br><span style="color:#d97706">备注：${escapeHtml(c.remark)}</span>` : ""}
+          </div>
+        </div>`);
+      state.markers.push(marker);
+      allPts.push([c.latitude, c.longitude]);
+      if (focusIndex !== null && c.index === focusIndex) focusedMarker = marker;
+    });
+
+    let vesselPopupMarker = null;
+    const ded = data.deduced_position;
+    if (ded && Number.isFinite(ded.latitude) && Number.isFinite(ded.longitude)) {
+      let deg = 90;
+      if (ded.mode === "deduced_underway" && ded.fromPortCode && ded.toPortCode) {
+        const pFrom = PORTS[ded.fromPortCode];
+        const pTo = PORTS[ded.toPortCode];
+        if (pFrom && pTo) deg = bearingDegrees(pFrom.latitude, pFrom.longitude, pTo.latitude, pTo.longitude);
+      }
+      const icon = createSimVesselIcon(data.vessel?.vesselName || "SITC", ded.voyageNo || "", 0, deg, ded.mode !== "deduced_underway");
+      const vMarker = L.marker([ded.latitude, ded.longitude], { icon, zIndexOffset: 940 }).addTo(map);
+      vMarker.bindPopup(`
+        <div class="sim-popup">
+          <div class="sim-popup-head"><strong>${escapeHtml(data.vessel?.vesselName || "SITC")}</strong><span>${escapeHtml(ded.voyageNo || "")}</span></div>
+          <div class="sim-popup-row"><span>动态状态</span><b>${escapeHtml(vesselStatusLabel(data.operational_status))}</b></div>
+          <div class="sim-popup-row"><span>${ded.mode === "deduced_underway" ? "最近离泊" : "当前港口"}</span><b>${escapeHtml(ded.fromPortName || ded.portName || "—")}</b></div>
+          ${(ded.nextPortName || ded.toPortName) ? `<div class="sim-popup-row"><span>下一港</span><b>${escapeHtml(ded.nextPortName || ded.toPortName)}</b></div>` : ""}
+          ${ded.nextEta ? `<div class="sim-popup-row"><span>预计到港</span><b>${escapeHtml(formatDateTimeShort(ded.nextEta))}</b></div>` : ""}
+          <div class="sim-popup-disclaimer">⚠️ ${escapeHtml(ded.disclaimer || "根据官网船舶动态推算 · 非 GPS/AIS 实时定位")}</div>
+        </div>`, {
+        maxWidth: 320,
+        autoPanPaddingTopLeft: L.point(window.innerWidth < 840 ? 20 : 490, 145),
+        autoPanPaddingBottomRight: L.point(30, 60)
+      });
+      state.markers.push(vMarker);
+      allPts.push([ded.latitude, ded.longitude]);
+      if (focusIndex === null) vesselPopupMarker = vMarker;
+    }
+
+    state.routePoints = allPts;
+    state.routeSignature = `vessel:${data.vessel?.vesselCode || data.vessel?.vesselName}:${state.vesselSelectedVoyage}`;
+    if (focusedMarker) {
+      const ll = focusedMarker.getLatLng();
+      map.flyTo([ll.lat, ll.lng], Math.max(map.getZoom(), 5.8), { animate: true, duration: 0.45 });
+      focusedMarker.openPopup();
+    } else if (fit && allPts.length) {
+      fitRoute(false, true);
+    }
+    if (vesselPopupMarker) vesselPopupMarker.openPopup();
+    setStatus(`${data.vessel?.vesselName || ""} · ${vesselStatusLabel(data.operational_status)}`, "ok");
+  }
+
+  // ============================================================================
+  // P6 & P7: Real Cargo Tracking, Batch B/L Queries & Legacy Excel Exports
+  // ============================================================================
+  function switchTrackingMode(mode) {
+    state.trackingMode = mode === "container" ? "container" : "bl";
+    $("trackModeBlBtn")?.classList.toggle("active", state.trackingMode === "bl");
+    $("trackModeCntrBtn")?.classList.toggle("active", state.trackingMode === "container");
+    const input = $("blInput");
+    if (input) {
+      input.placeholder = state.trackingMode === "container"
+        ? (state.lang === "zh" ? "输入集装箱号 (如 TRHU8782271)" : "Enter Container No. (e.g. TRHU8782271)")
+        : (state.lang === "zh" ? "输入提单号 (如 SITBBNGG261003)" : "Enter B/L No. (e.g. SITBBNGG261003)");
+    }
+  }
+
+  function computeCargoMilestones(data) {
+    const events = Array.isArray(data?.events) ? data.events : [];
+    const sailing = Array.isArray(data?.sailing) ? data.sailing : [];
+    const codes = new Set(events.map((e) => String(e.movementCode || e.statusCode || "").toUpperCase()));
+    const anyAtd = sailing.some((s) => Boolean(s.atd));
+    const anyAta = sailing.some((s) => Boolean(s.ata));
+    const hasTs = sailing.length > 1 || codes.has("TS");
+
+    const steps = [
+      { key: "OP", zh: "提空", en: "Empty Out", done: codes.has("OP") || codes.has("OC") || anyAtd },
+      { key: "OC", zh: "进场", en: "Gate In", done: codes.has("OC") || codes.has("VL") || anyAtd },
+      { key: "VL", zh: "装船", en: "Loaded", done: codes.has("VL") || anyAtd },
+      { key: "ATD", zh: "开船", en: "Departed", done: anyAtd },
+      { key: "TS", zh: "在途/中转", en: "Transit", done: anyAtd && (hasTs || anyAta) },
+      { key: "ATA", zh: "到港", en: "Arrived", done: anyAta },
+      { key: "IC", zh: "卸船/清关", en: "Discharged", done: codes.has("IC") || codes.has("ID") || codes.has("MT") },
+      { key: "ID", zh: "提货还空", en: "Delivered", done: codes.has("ID") || codes.has("MT") }
+    ];
+    let currentIdx = -1;
+    steps.forEach((st, idx) => { if (st.done) currentIdx = idx; });
+    return steps.map((st, idx) => ({
+      ...st,
+      stateCls: idx === currentIdx ? "current" : (st.done ? "done" : "")
+    }));
+  }
+
+  function renderTrackingResult(data) {
+    const box = $("trackingResult");
+    if (!box) return;
+    if (!data || !data.found) {
+      box.classList.add("hidden");
+      return;
+    }
+    box.classList.remove("hidden");
+    const zh = state.lang === "zh";
+
+    if (data.mode === "container") {
+      $("trackUpdated").textContent = `${zh ? "箱动态更新" : "Updated"}：${formatSyncTimestamp(data.fetched_at)}`;
+      $("progressRail").innerHTML = "";
+      $("trackSummary").innerHTML = `
+        <div class="summary-box"><small>箱号 Container No.</small><strong>${escapeHtml(data.containerNo)}</strong></div>
+        <div class="summary-box"><small>当前状态</small><strong>${escapeHtml(data.currentStatus || "—")}</strong></div>
+        <div class="summary-box"><small>当前地点</small><strong>${escapeHtml(data.currentLocation || "—")}</strong></div>`;
+      const evs = data.events || [];
+      $("trackRouteList").innerHTML = evs.length ? evs.map((ev) => `
+        <div class="track-leg">
+          <div class="track-leg-head">
+            <strong><span class="track-event-badge actual">实际节点</span>${escapeHtml(ev.movementName || ev.statusName || ev.movementCode || ev.statusCode || "Event")}</strong>
+            <span>${escapeHtml(ev.eventDate || ev.eventTime || "—")}</span>
+          </div>
+          <p>${escapeHtml(ev.eventPort || ev.portName || "—")}${ev.facility ? ` · ${escapeHtml(ev.facility)}` : ""}${ev.vesselName ? ` · ${escapeHtml(ev.vesselName)} ${escapeHtml(ev.voyageNo || "")}` : ""}</p>
+        </div>`).join("") : `<div class="track-leg"><strong>暂无集装箱事件记录</strong></div>`;
+      $("sailingBody").innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--muted)">单箱号查询模式仅包含集装箱节点；请输入提单号查看完整船期段</td></tr>`;
+      $("containerBody").innerHTML = `<tr><td>1</td><td>${escapeHtml(data.containerNo)}</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td class="status">${escapeHtml(data.currentStatus || "—")}</td></tr>`;
+      return;
+    }
+
+    state.singleTrackingData = data;
+    const updNote = data.stale_on_error ? "（缓存兜底）" : "";
+    $("trackUpdated").textContent = `${zh ? "来源：SITC 官网 Cargo Track" : "SITC Official Cargo Track"} · ${formatSyncTimestamp(data.fetched_at)}${updNote}`;
+
+    const railSteps = computeCargoMilestones(data);
+    $("progressRail").innerHTML = railSteps.map((st) => `
+      <div class="progress-step ${st.stateCls}">
+        <div class="progress-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/></svg></div>
+        <small>${escapeHtml(zh ? st.zh : st.en)}</small>
+      </div>`).join("");
+
+    const sailing = Array.isArray(data.sailing) ? data.sailing : [];
+    const containers = Array.isArray(data.containers) ? data.containers : [];
+    const firstLeg = sailing[0] || {};
+    $("trackSummary").innerHTML = `
+      <div class="summary-box"><small>提单号 B/L No.</small><strong>${escapeHtml(data.blNo)} · ${escapeHtml(data.currentLabel || "—")}</strong></div>
+      <div class="summary-box"><small>起运港 POL → 目的港 POD</small><strong>${escapeHtml(data.polNameCn || data.polNameEn || data.pol || "—")} → ${escapeHtml(data.finalNameCn || data.finalNameEn || data.final || "—")}</strong></div>
+      <div class="summary-box"><small>箱量与首程船名航次</small><strong>${escapeHtml(data.volUnit || `${containers.length} CNTR`)} · ${escapeHtml(`${firstLeg.vessel || "—"} ${firstLeg.voyage || ""}`)}</strong></div>`;
+
+    const activeCno = state.selectedContainerNo && data.containerEventsByNo?.[state.selectedContainerNo]
+      ? state.selectedContainerNo
+      : (containers[0]?.no || "");
+    state.selectedContainerNo = activeCno;
+    const activeEvents = (activeCno && data.containerEventsByNo?.[activeCno]) ? data.containerEventsByNo[activeCno] : (data.events || []);
+
+    const timelineBlocks = [];
+    if (activeEvents.length) {
+      activeEvents.forEach((ev) => {
+        timelineBlocks.push(`
+          <div class="track-leg">
+            <div class="track-leg-head">
+              <strong><span class="track-event-badge actual">实际节点</span>[${escapeHtml(ev.containerNo || activeCno)}] ${escapeHtml(ev.movementName || ev.statusName || ev.movementCode || ev.statusCode || "Event")}</strong>
+              <span>${escapeHtml(ev.eventDate || ev.eventTime || "—")}</span>
+            </div>
+            <p>${escapeHtml(ev.portNameCn || ev.portName || ev.eventPort || "—")}${ev.facility ? ` · ${escapeHtml(ev.facility)}` : ""}${ev.vesselName ? ` · ${escapeHtml(ev.vesselName)} ${escapeHtml(ev.voyageNo || "")}` : ""}</p>
+          </div>`);
+      });
+    }
+    sailing.forEach((leg) => {
+      timelineBlocks.push(`
+        <div class="track-leg">
+          <div class="track-leg-head">
+            <strong><span class="track-event-badge ${leg.atd || leg.ata ? "actual" : "planned"}">第 ${leg.legIndex} 程</span>${escapeHtml(leg.vessel || "—")} ${escapeHtml(leg.voyage || "")}</strong>
+            <span>${escapeHtml(leg.polNameCn || leg.pol)} → ${escapeHtml(leg.podNameCn || leg.pod)}</span>
+          </div>
+          <p>
+            开船：${leg.atd ? `<b style="color:#dc2626">实际 ATD ${escapeHtml(formatDateTimeShort(leg.atd))}</b>` : `计划 ETD ${escapeHtml(formatDateTimeShort(leg.scheduleETD))}`} ·
+            抵港：${leg.ata ? `<b style="color:#dc2626">实际 ATA ${escapeHtml(formatDateTimeShort(leg.ata))}</b>` : `计划 ETA ${escapeHtml(formatDateTimeShort(leg.scheduleETA))}`}
+            ${leg.remark ? ` · <span style="color:#d97706">备注：${escapeHtml(leg.remark)}</span>` : ""}
+          </p>
+        </div>`);
+    });
+    $("trackRouteList").innerHTML = timelineBlocks.length ? timelineBlocks.join("") : `<div class="track-leg"><strong>暂无事件明细</strong></div>`;
+
+    $("sailingBody").innerHTML = sailing.length ? sailing.map((leg) => `
+      <tr>
+        <td>${escapeHtml(leg.vessel || "—")}</td>
+        <td>${escapeHtml(leg.voyage || "—")}</td>
+        <td>${escapeHtml(leg.polNameCn || leg.pol || "—")}</td>
+        <td>${escapeHtml(formatDateTimeShort(leg.scheduleETD))}</td>
+        <td class="${leg.atd ? "actual" : ""}">${escapeHtml(leg.atd ? formatDateTimeShort(leg.atd) : "—")}</td>
+        <td>${escapeHtml(leg.podNameCn || leg.pod || "—")}</td>
+        <td>${escapeHtml(formatDateTimeShort(leg.scheduleETA))}</td>
+        <td class="${leg.ata || leg.atb ? "actual" : ""}">${escapeHtml(leg.ata ? `${formatDateTimeShort(leg.ata)}${leg.atb ? ` (ATB ${formatDateTimeShort(leg.atb)})` : ""}` : "—")}</td>
+      </tr>`).join("") : `<tr><td colspan="8">暂无船期明细</td></tr>`;
+
+    $("containerBody").innerHTML = containers.length ? containers.map((c, idx) => `
+      <tr data-track-cntr="${escapeHtml(c.no || "")}" style="cursor:pointer;${c.no === activeCno ? "outline:2px solid var(--blue);" : ""}">
+        <td>${escapeHtml(c.rowNo ?? idx + 1)}</td>
+        <td><b>${escapeHtml(c.no || "—")}</b></td>
+        <td>${escapeHtml(c.seal || "—")}</td>
+        <td>${escapeHtml(c.voyage || "—")}</td>
+        <td>${escapeHtml(c.type || "—")}</td>
+        <td>${escapeHtml(c.qty ?? "—")}</td>
+        <td>${escapeHtml(c.measurement ?? "—")}</td>
+        <td>${escapeHtml(c.gross ?? "—")}</td>
+        <td class="status">${escapeHtml(c.status || "—")}</td>
+      </tr>`).join("") : `<tr><td colspan="9">暂无集装箱信息</td></tr>`;
+  }
+
+  function drawTrackingOnMap(data) {
+    if (!data || !data.found || !mapVisible()) return;
+    clearMapRoute();
+    const allPts = [];
+
+    if (data.mode === "container") {
+      const verifiedEvs = (data.events || []).map((ev) => {
+        const key = String(ev.portName || ev.eventPort || "").toUpperCase();
+        const found = Object.values(PORTS).find((p) =>
+          p.coordinate_verified && (
+            p.port_code === key ||
+            String(p.port_name || "").toUpperCase().includes(key) ||
+            String(p.port_name_cn || "").toUpperCase() === key
+          )
+        );
+        return found ? { ev, port: found } : null;
+      }).filter(Boolean);
+      for (let i = 0; i < verifiedEvs.length - 1; i += 1) {
+        const a = verifiedEvs[i].port;
+        const b = verifiedEvs[i + 1].port;
+        if (a.port_code === b.port_code) continue;
+        const pts = [[a.latitude, a.longitude], [b.latitude, b.longitude]];
+        const line = L.polyline(pts, { color: "#007aff", weight: 4, opacity: 0.9 }).addTo(map);
+        state.lineLayers.push(line);
+        allPts.push(...pts);
+      }
+      verifiedEvs.forEach(({ ev, port }, idx) => {
+        const role = idx === 0 ? "origin" : idx === verifiedEvs.length - 1 ? "destination" : "transit";
+        const m = L.marker([port.latitude, port.longitude], { icon: portIcon(port.port_code, role), zIndexOffset: 560 }).addTo(map);
+        m.bindPopup(`<div class="port-popup-box"><div class="port-popup-head"><strong>${escapeHtml(portBilingual(port.port_code))}</strong></div><div class="port-popup-meta"><b>${escapeHtml(ev.movementName || ev.statusName || ev.movementCode || ev.statusCode)}</b><br>${escapeHtml(ev.eventDate || ev.eventTime || "—")}</div></div>`);
+        state.markers.push(m);
+        allPts.push([port.latitude, port.longitude]);
+      });
+      state.routePoints = allPts;
+      if (allPts.length) fitRoute(true, true);
+      return;
+    }
+
+    const sailing = Array.isArray(data.sailing) ? data.sailing : [];
+    sailing.forEach((leg, i) => {
+      if (leg.polCoord && leg.podCoord) {
+        const pts = [[leg.polCoord.lat, leg.polCoord.lng], [leg.podCoord.lat, leg.podCoord.lng]];
+        const confirmed = Boolean(leg.atd || leg.ata);
+        const color = confirmed ? "#16a34a" : "#f59e0b";
+        const glow = L.polyline(pts, { color, weight: 10, opacity: 0.16, lineCap: "round", interactive: false }).addTo(map);
+        const line = L.polyline(pts, {
+          color,
+          weight: 4,
+          opacity: 0.94,
+          dashArray: confirmed ? null : "7 8",
+          lineCap: "round",
+          interactive: false
+        }).addTo(map);
+        state.lineLayers.push(glow, line);
+        allPts.push(...pts);
+      }
+
+      if (leg.polCoord) {
+        const role = i === 0 ? "origin" : "transfer-hub";
+        const m = L.marker([leg.polCoord.lat, leg.polCoord.lng], { icon: portIcon(leg.polCoord.code, role), zIndexOffset: 540 }).addTo(map);
+        m.bindPopup(`
+          <div class="port-popup-box">
+            <div class="port-popup-head"><strong>${escapeHtml(leg.polNameCn || leg.polName)}</strong><span class="port-popup-code">${escapeHtml(leg.polCoord.code)}</span></div>
+            <div class="port-popup-meta">${escapeHtml(leg.vessel || "")} ${escapeHtml(leg.voyage || "")}<br>${leg.atd ? `<b style="color:#dc2626">实际离港 ATD：${escapeHtml(formatDateTimeShort(leg.atd))}</b>` : `计划开船 ETD：${escapeHtml(formatDateTimeShort(leg.scheduleETD))}`}<br><small>定位至核验港口坐标 · 非集装箱 GPS</small></div>
+          </div>`);
+        state.markers.push(m);
+        allPts.push([leg.polCoord.lat, leg.polCoord.lng]);
+      }
+
+      if (leg.podCoord) {
+        const role = i === sailing.length - 1 ? "destination" : "transfer-hub";
+        const m = L.marker([leg.podCoord.lat, leg.podCoord.lng], { icon: portIcon(leg.podCoord.code, role), zIndexOffset: 580 }).addTo(map);
+        m.bindPopup(`
+          <div class="port-popup-box">
+            <div class="port-popup-head"><strong>${escapeHtml(leg.podNameCn || leg.podName)}</strong><span class="port-popup-code">${escapeHtml(leg.podCoord.code)}</span></div>
+            <div class="port-popup-meta">${escapeHtml(leg.vessel || "")} ${escapeHtml(leg.voyage || "")}<br>${leg.ata ? `<b style="color:#dc2626">实际到港 ATA：${escapeHtml(formatDateTimeShort(leg.ata))}</b>` : `计划到港 ETA：${escapeHtml(formatDateTimeShort(leg.scheduleETA))}`}${leg.remark ? `<br><span style="color:#d97706">${escapeHtml(leg.remark)}</span>` : ""}</div>
+          </div>`);
+        state.markers.push(m);
+        allPts.push([leg.podCoord.lat, leg.podCoord.lng]);
+      }
+    });
+
+    state.routePoints = allPts;
+    state.routeSignature = `tracking:${data.blNo}`;
+    if (allPts.length) fitRoute(true, true);
+    setStatus(`${data.blNo} · ${data.currentLabel || ""}`, "ok");
+  }
+
   function parseBatchBlNumbers(value) {
     return [...new Set(String(value || "").toUpperCase().split(/[\s,;，；]+/).map((s) => s.trim()).filter(Boolean))];
   }
@@ -2260,15 +3005,158 @@ OF 20GP/40HC: ${rate.hasRate ? `USD ${rate.rate20} / ${rate.rate40}` : t("noRate
     box.classList.toggle("is-over", count > 50);
     return count;
   }
-  function searchBL() {
-    $("trackingResult")?.classList.add("hidden");
-    showToast(t("notFound"));
+
+  async function searchBL(overrideQuery = null) {
+    const q = String(overrideQuery ?? $("blInput")?.value ?? "").trim().toUpperCase();
+    if (!q) {
+      showToast(state.lang === "zh" ? "请输入提单号或集装箱号" : "Enter a B/L or Container number");
+      return;
+    }
+    if ($("blInput") && overrideQuery) $("blInput").value = q;
+    const isContainer = state.trackingMode === "container" || (/^[A-Z]{4}\d{7}$/.test(q) && !q.startsWith("SITC") && !q.startsWith("SITB"));
+    const qs = new URLSearchParams(isContainer ? { containerNo: q } : { blNo: q });
+
+    try {
+      const resp = await fetch(`./api/sitc/tracking?${qs.toString()}`, { cache: "no-store" });
+      const data = await resp.json();
+      if (!resp.ok || !data.found) {
+        $("trackingResult")?.classList.add("hidden");
+        showToast(data.message || t("notFound"));
+        return;
+      }
+      state.selectedContainerNo = null;
+      renderTrackingResult(data);
+      if (state.view === "tracking" && mapVisible()) drawTrackingOnMap(data);
+    } catch (err) {
+      console.error("[sitc-live] Tracking failed:", err);
+      showToast(err.message);
+    }
   }
-  function exportBatchTrackingExcel() {
+
+  function renderBatchTrackingResults() {
+    const box = $("batchTrackingResults");
+    if (!box) return;
+    const res = state.batchTrackingResults;
+    if (!res || !Array.isArray(res.items) || !res.items.length) {
+      box.classList.add("hidden");
+      box.innerHTML = "";
+      return;
+    }
+    box.classList.remove("hidden");
+    const summaryHtml = `
+      <div class="batch-summary-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <strong>批量查询完成：共 ${res.total} 票 · 命中 ${res.found_count} · 未查到 ${res.not_found_count} · 异常 ${res.error_count}</strong>
+          ${res.error_count > 0 ? `<button type="button" class="vm-cycle-btn" data-batch-retry-all="1">重试全部失败项</button>` : ""}
+        </div>
+      </div>`;
+    const rowsHtml = res.items.map((it, idx) => {
+      const d = it.data;
+      const badgeCls = it.status === "found" ? "found" : it.status === "not_found" ? "not_found" : "error";
+      const badgeTxt = it.status === "found" ? "已查到" : it.status === "not_found" ? "未查到" : "失败";
+      const subText = it.status === "found" && d
+        ? `${d.polNameCn || d.pol || "—"} → ${d.finalNameCn || d.final || "—"} · ${d.currentLabel || "—"} (${d.containers?.length || 0} 箱)`
+        : (it.error || "无匹配记录");
+      const retryBtn = it.status === "error"
+        ? `<button type="button" class="vm-cycle-btn" data-batch-retry-idx="${idx}">重试</button>`
+        : `<span style="font-size:9px;color:var(--blue)">${it.status === "found" ? "查看明细" : "—"}</span>`;
+      return `
+        <div class="batch-result-row" data-batch-row-idx="${idx}">
+          <span class="batch-status-pill ${badgeCls}">${badgeTxt}</span>
+          <div style="min-width:0">
+            <strong style="display:block;font-size:11px">${idx + 1}. ${escapeHtml(it.blNo)}</strong>
+            <small style="display:block;font-size:9px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(subText)}</small>
+          </div>
+          ${retryBtn}
+        </div>`;
+    }).join("");
+    box.innerHTML = `${summaryHtml}${rowsHtml}`;
+  }
+
+  async function runBatchTracking() {
+    const nums = parseBatchBlNumbers($("batchBlInput")?.value);
+    if (!nums.length) { showToast(t("batchBlEmpty")); return null; }
+    if (nums.length > 50) { showToast(t("batchBlTooMany")); return null; }
+    if (state.batchLoading) return null;
+    state.batchLoading = true;
+    showToast(`正在批量查询 ${nums.length} 票提单…`);
+
+    try {
+      const resp = await fetch("./api/sitc/tracking/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ blNumbers: nums })
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) throw new Error(data.message || `Batch HTTP ${resp.status}`);
+      state.batchTrackingResults = data;
+      renderBatchTrackingResults();
+      const firstFound = data.items.find((it) => it.status === "found" && it.data);
+      if (firstFound) {
+        if ($("blInput")) $("blInput").value = firstFound.blNo;
+        renderTrackingResult(firstFound.data);
+        if (state.view === "tracking" && mapVisible()) drawTrackingOnMap(firstFound.data);
+      }
+      return data;
+    } catch (err) {
+      console.error("[sitc-live] Batch tracking failed:", err);
+      showToast(err.message || "批量查询异常");
+      return null;
+    } finally {
+      state.batchLoading = false;
+    }
+  }
+
+  async function retryBatchBlItem(idx) {
+    const res = state.batchTrackingResults;
+    const item = res?.items?.[idx];
+    if (!item) return;
+    try {
+      const resp = await fetch(`./api/sitc/tracking?blNo=${encodeURIComponent(item.blNo)}`, { cache: "no-store" });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.message || `HTTP ${resp.status}`);
+      res.items[idx] = data.found
+        ? { blNo: item.blNo, status: "found", data }
+        : { blNo: item.blNo, status: "not_found", data, error: data.message || "未查到" };
+    } catch (err) {
+      res.items[idx] = { blNo: item.blNo, status: "error", data: null, error: err.message };
+    }
+    res.found_count = res.items.filter((r) => r.status === "found").length;
+    res.not_found_count = res.items.filter((r) => r.status === "not_found").length;
+    res.error_count = res.items.filter((r) => r.status === "error").length;
+    renderBatchTrackingResults();
+  }
+
+  async function exportBatchTrackingExcel() {
     const nums = parseBatchBlNumbers($("batchBlInput")?.value);
     if (!nums.length) { showToast(t("batchBlEmpty")); return; }
     if (nums.length > 50) { showToast(t("batchBlTooMany")); return; }
-    showToast(t("batchBlPendingApi"));
+
+    let items = null;
+    const curItems = state.batchTrackingResults?.items;
+    if (Array.isArray(curItems) && curItems.length === nums.length && curItems.every((it, idx) => it.blNo === nums[idx])) {
+      items = curItems;
+    } else {
+      const batch = await runBatchTracking();
+      items = batch?.items || null;
+    }
+    if (!items || !items.length) return;
+
+    try {
+      const resp = await fetch("./api/export/tracking-batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items })
+      });
+      if (!resp.ok) throw new Error(`Export HTTP ${resp.status}`);
+      const blob = await resp.blob();
+      const today = new Date().toISOString().slice(0, 10);
+      triggerBlobDownload(blob, `SITC_JIAXIANG_Batch_BL_Tracking_${today}.xls`);
+      showToast("批量提单 Excel 已下载");
+    } catch (err) {
+      console.error("[sitc-live] Batch tracking Excel export failed:", err);
+      showToast(err.message || "批量导出失败");
+    }
   }
 
   // Customer Auth & Booking Drawer (cloud-ready for P4, no fake local schedules)
@@ -2383,14 +3271,53 @@ OF 20GP/40HC: ${rate.hasRate ? `USD ${rate.rate20} / ${rate.rate40}` : t("noRate
   }
 
   function switchView(view) {
-    state.view = view;
-    document.querySelectorAll(".nav-tab").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
-    $("scheduleView").classList.toggle("active", view === "schedule");
-    $("trackingView").classList.toggle("active", view === "tracking");
-    $("workspaceTitle").textContent = state.view === "schedule" ? t("scheduleTitle") : t("trackingTitle");
-    $("workspaceIntro").textContent = state.view === "schedule" ? t("scheduleIntro") : t("trackingIntro");
-    $("floatingCard").classList.toggle("show", view === "schedule" && Boolean(state.selectedSchedule));
+    state.view = ["vessel", "tracking"].includes(view) ? view : "schedule";
+    document.querySelectorAll(".nav-tab").forEach((b) => b.classList.toggle("active", b.dataset.view === state.view));
+    $("scheduleView")?.classList.toggle("active", state.view === "schedule");
+    $("vesselView")?.classList.toggle("active", state.view === "vessel");
+    $("trackingView")?.classList.toggle("active", state.view === "tracking");
+    if ($("workspaceTitle")) {
+      $("workspaceTitle").textContent = state.view === "schedule"
+        ? t("scheduleTitle")
+        : state.view === "vessel"
+          ? t("vesselTitle")
+          : t("trackingTitle");
+    }
+    if ($("workspaceIntro")) {
+      $("workspaceIntro").textContent = state.view === "schedule"
+        ? t("scheduleIntro")
+        : state.view === "vessel"
+          ? t("vesselIntro")
+          : t("trackingIntro");
+    }
+    $("floatingCard")?.classList.toggle("show", state.view === "schedule" && Boolean(state.selectedSchedule));
     setBookingButtonState();
+    updateMapModeBanner();
+
+    if (state.view === "schedule") {
+      if (state.selectedSchedule && mapVisible()) {
+        drawScheduleRoute(state.selectedSchedule, { fit: true, force: true });
+      } else {
+        clearMapRoute();
+        updateSimDockUi();
+      }
+    } else {
+      stopSimulation({ clearMarker: true });
+      updateSimDockUi();
+      if (state.view === "vessel") {
+        if (state.vesselMovementData && mapVisible()) {
+          drawVesselMovementOnMap(state.vesselMovementData, state.vesselSelectedCallIdx, { fit: true });
+        } else {
+          clearMapRoute();
+        }
+      } else if (state.view === "tracking") {
+        if (state.singleTrackingData && mapVisible()) {
+          drawTrackingOnMap(state.singleTrackingData);
+        } else {
+          clearMapRoute();
+        }
+      }
+    }
   }
 
   function applyLanguage() {
@@ -2399,13 +3326,21 @@ OF 20GP/40HC: ${rate.hasRate ? `USD ${rate.rate20} / ${rate.rate40}` : t("noRate
     if (langBtn) langBtn.textContent = state.lang === "zh" ? "EN" : "中";
     document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
     document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => { el.placeholder = t(el.dataset.i18nPlaceholder); });
-    if ($("workspaceTitle")) $("workspaceTitle").textContent = state.view === "schedule" ? t("scheduleTitle") : t("trackingTitle");
-    if ($("workspaceIntro")) $("workspaceIntro").textContent = state.view === "schedule" ? t("scheduleIntro") : t("trackingIntro");
+    if ($("workspaceTitle")) {
+      $("workspaceTitle").textContent = state.view === "schedule" ? t("scheduleTitle") : state.view === "vessel" ? t("vesselTitle") : t("trackingTitle");
+    }
+    if ($("workspaceIntro")) {
+      $("workspaceIntro").textContent = state.view === "schedule" ? t("scheduleIntro") : state.view === "vessel" ? t("vesselIntro") : t("trackingIntro");
+    }
     updateSyncStatusUi();
+    updateQueryWindowBadge();
+    updateMapModeBanner();
     populatePortSelects();
     renderAllPortMarkers();
     renderSchedules();
-    if (state.selectedSchedule) renderFloatingSchedule(state.selectedSchedule);
+    if (state.vesselMovementData) renderVesselMovement();
+    if (state.singleTrackingData) renderTrackingResult(state.singleTrackingData);
+    if (state.selectedSchedule && state.view === "schedule") renderFloatingSchedule(state.selectedSchedule);
     updateSimDockUi();
     setBookingButtonState();
     updateCustomerAccountUi();
@@ -2414,15 +3349,26 @@ OF 20GP/40HC: ${rate.hasRate ? `USD ${rate.rate20} / ${rate.rate40}` : t("noRate
   // Event Bindings
   setupPortAutocomplete("origin");
   setupPortAutocomplete("destination");
+  setupVesselAutocomplete();
   $("sitcRefreshButton")?.addEventListener("click", triggerManualSync);
   $("scheduleFilterBar")?.addEventListener("click", (e) => {
+    const toggleBtn = e.target.closest("[data-toggle-alt-tiers]");
+    if (toggleBtn) {
+      state.showAltTiers = toggleBtn.dataset.toggleAltTiers === "1";
+      state.scheduleFilter = "all";
+      state.schedulesList = activeTierSchedules();
+      renderSchedules();
+      const visible = filteredSchedulesList();
+      if (visible.length) selectSchedule(visible[0].id, state.view === "schedule" && desktopMapEnabled(), { fit: true });
+      return;
+    }
     const btn = e.target.closest("[data-schedule-filter]");
     if (!btn) return;
     state.scheduleFilter = btn.dataset.scheduleFilter || "all";
     renderSchedules();
     const visible = filteredSchedulesList();
     if (visible.length && (!state.selectedSchedule || !visible.some((s) => s.id === state.selectedSchedule.id))) {
-      selectSchedule(visible[0].id, desktopMapEnabled(), { fit: true });
+      selectSchedule(visible[0].id, state.view === "schedule" && desktopMapEnabled(), { fit: true });
     }
   });
   $("originSelect")?.addEventListener("change", () => {
@@ -2435,7 +3381,58 @@ OF 20GP/40HC: ${rate.hasRate ? `USD ${rate.rate20} / ${rate.rate40}` : t("noRate
     state.selectedSchedule = null;
     searchSchedules();
   });
+  $("departureDateTo")?.addEventListener("change", () => {
+    state.selectedSchedule = null;
+    searchSchedules();
+  });
+  $("dateRangePresets")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-range-days]");
+    if (!btn) return;
+    const days = Number(btn.dataset.rangeDays);
+    const fromStr = $("departureDate")?.value || new Date().toISOString().slice(0, 10);
+    if ($("departureDate")) $("departureDate").value = fromStr;
+    if ($("departureDateTo")) $("departureDateTo").value = addIsoDaysLocal(fromStr, days);
+    updateDateRangePresetsUi(fromStr, $("departureDateTo")?.value || "");
+    searchSchedules();
+  });
   $("scheduleForm")?.addEventListener("submit", async (e) => { e.preventDefault(); await searchSchedules(); });
+
+  $("vesselForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    state.vesselCycleOffset = 0;
+    await searchVesselMovement();
+  });
+  $("vmPrevCycleBtn")?.addEventListener("click", async () => {
+    state.vesselCycleOffset -= 1;
+    await searchVesselMovement();
+  });
+  $("vmResetCycleBtn")?.addEventListener("click", async () => {
+    state.vesselCycleOffset = 0;
+    await searchVesselMovement();
+  });
+  $("vmNextCycleBtn")?.addEventListener("click", async () => {
+    state.vesselCycleOffset += 1;
+    await searchVesselMovement();
+  });
+  $("vesselVoyageFilterPills")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-vm-voyage]");
+    if (!btn || !state.vesselMovementData) return;
+    state.vesselSelectedVoyage = btn.dataset.vmVoyage || "all";
+    renderVesselMovement();
+    if (state.view === "vessel" && mapVisible()) {
+      drawVesselMovementOnMap(state.vesselMovementData, null, { fit: true });
+    }
+  });
+  $("vesselTimelineList")?.addEventListener("click", (e) => {
+    const card = e.target.closest("[data-vm-call-idx]");
+    if (!card || !state.vesselMovementData) return;
+    const idx = Number(card.dataset.vmCallIdx);
+    state.vesselSelectedCallIdx = idx;
+    renderVesselMovement();
+    if (state.view === "vessel" && mapVisible()) {
+      drawVesselMovementOnMap(state.vesselMovementData, idx, { fit: false });
+    }
+  });
 
   $("simPlayPauseBtn")?.addEventListener("click", () => {
     const sched = state.selectedSchedule;
@@ -2478,8 +3475,12 @@ OF 20GP/40HC: ${rate.hasRate ? `USD ${rate.rate20} / ${rate.rate40}` : t("noRate
       setTimeout(() => {
         map.invalidateSize();
         renderAllPortMarkers();
-        if (state.selectedSchedule) {
+        if (state.view === "schedule" && state.selectedSchedule) {
           drawScheduleRoute(state.selectedSchedule, { fit: true, force: true });
+        } else if (state.view === "vessel" && state.vesselMovementData) {
+          drawVesselMovementOnMap(state.vesselMovementData, state.vesselSelectedCallIdx, { fit: true });
+        } else if (state.view === "tracking" && state.singleTrackingData) {
+          drawTrackingOnMap(state.singleTrackingData);
         } else {
           updateSimDockUi();
         }
@@ -2505,6 +3506,7 @@ OF 20GP/40HC: ${rate.hasRate ? `USD ${rate.rate20} / ${rate.rate40}` : t("noRate
   document.addEventListener("click", (e) => {
     if (!e.target.closest("#originField")) closePortSuggest("origin");
     if (!e.target.closest("#destinationField")) closePortSuggest("destination");
+    if (!e.target.closest("#vesselFieldWrap")) closeVesselSuggest();
 
     const setOrig = e.target.closest("[data-set-origin]");
     if (setOrig) {
@@ -2570,8 +3572,42 @@ OF 20GP/40HC: ${rate.hasRate ? `USD ${rate.rate20} / ${rate.rate40}` : t("noRate
   $("copyQuoteButton")?.addEventListener("click", copyQuote);
   $("exportScheduleExcelButton")?.addEventListener("click", exportScheduleExcel);
   $("exportAgreementExcelButton")?.addEventListener("click", exportCustomerAgreementExcel);
+  $("trackModeBlBtn")?.addEventListener("click", () => switchTrackingMode("bl"));
+  $("trackModeCntrBtn")?.addEventListener("click", () => switchTrackingMode("container"));
   $("trackingForm")?.addEventListener("submit", (e) => { e.preventDefault(); searchBL(); });
   $("batchBlInput")?.addEventListener("input", updateBatchBlCount);
+  $("batchTrackQueryButton")?.addEventListener("click", runBatchTracking);
+  $("batchTrackingResults")?.addEventListener("click", async (e) => {
+    const retryAllBtn = e.target.closest("[data-batch-retry-all]");
+    if (retryAllBtn && state.batchTrackingResults?.items) {
+      const idxs = state.batchTrackingResults.items
+        .map((it, idx) => (it.status === "error" ? idx : -1))
+        .filter((i) => i >= 0);
+      for (const idx of idxs) await retryBatchBlItem(idx);
+      return;
+    }
+    const retryBtn = e.target.closest("[data-batch-retry-idx]");
+    if (retryBtn) {
+      e.stopPropagation();
+      await retryBatchBlItem(Number(retryBtn.dataset.batchRetryIdx));
+      return;
+    }
+    const row = e.target.closest("[data-batch-row-idx]");
+    if (!row) return;
+    const picked = state.batchTrackingResults?.items?.[Number(row.dataset.batchRowIdx)];
+    if (picked?.status === "found" && picked.data) {
+      state.selectedContainerNo = null;
+      if ($("blInput")) $("blInput").value = picked.blNo;
+      renderTrackingResult(picked.data);
+      if (state.view === "tracking" && mapVisible()) drawTrackingOnMap(picked.data);
+    }
+  });
+  $("containerBody")?.addEventListener("click", (e) => {
+    const tr = e.target.closest("tr[data-track-cntr]");
+    if (!tr || !state.singleTrackingData) return;
+    state.selectedContainerNo = tr.dataset.trackCntr || null;
+    renderTrackingResult(state.singleTrackingData);
+  });
   $("exportBatchTrackingExcelButton")?.addEventListener("click", exportBatchTrackingExcel);
   $("bookingButton")?.addEventListener("click", openBookingDrawer);
   $("closeBookingButton")?.addEventListener("click", closeBookingDrawer);
@@ -2595,8 +3631,13 @@ OF 20GP/40HC: ${rate.hasRate ? `USD ${rate.rate20} / ${rate.rate40}` : t("noRate
     }
   });
 
-  // Boot: set default departure date to today (never hardcoded 2026-07-31)
-  if ($("departureDate")) $("departureDate").value = new Date().toISOString().slice(0, 10);
+  // Boot: set default departure date window [today, today + 45d] (never hardcoded 2026-07-31)
+  const bootTodayIso = new Date().toISOString().slice(0, 10);
+  const bootToIso = addIsoDaysLocal(bootTodayIso, 45);
+  if ($("departureDate")) $("departureDate").value = bootTodayIso;
+  if ($("departureDateTo")) $("departureDateTo").value = bootToIso;
+  updateDateRangePresetsUi(bootTodayIso, bootToIso);
+  updateQueryWindowBadge();
   updateBatchBlCount();
   await loadCloudRatesIfConfigured();
   await initializeCustomerAuth();
