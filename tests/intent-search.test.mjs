@@ -5,6 +5,7 @@ import path from "node:path";
 import {
   INTENT_STATES,
   VERIFIED_PORT_ALIASES,
+  localTodayIso,
   normalizeIntentInput,
   damerauLevenshtein,
   resolvePortExpression,
@@ -18,9 +19,11 @@ const portCoordsJson = JSON.parse(fs.readFileSync(path.join(ROOT, "server/data/p
 const PORTS_MAP = portCoordsJson.ports || portCoordsJson;
 
 let ACTIVE_PORTS = new Set();
+let SNAPSHOT_PORTS_MAP = PORTS_MAP;
 const snapshotPath = path.join(ROOT, "server/.cache/sitc-snapshot.json");
 if (fs.existsSync(snapshotPath)) {
   const snap = JSON.parse(fs.readFileSync(snapshotPath, "utf8"));
+  if (snap.ports && Object.keys(snap.ports).length) SNAPSHOT_PORTS_MAP = snap.ports;
   for (const v of snap.voyages || []) {
     for (const c of v.port_calls || v.ports || []) {
       const code = String(c?.portCode || c?.port_code || "").toUpperCase();
@@ -62,7 +65,6 @@ test("P10-R2 Port Resolver: exact verified aliases & codes resolve deterministic
   assert.equal(resolvePortExpression("Busan", PORTS_MAP, ACTIVE_PORTS).portCode, "KRPUS");
   assert.equal(resolvePortExpression("Saigon", PORTS_MAP, ACTIVE_PORTS).portCode, "VNSGN");
   assert.equal(resolvePortExpression("Ho Chi Minh", PORTS_MAP, ACTIVE_PORTS).portCode, "VNSGN");
-  assert.equal(resolvePortExpression("Cat Lai", PORTS_MAP, ACTIVE_PORTS).portCode, "VNCLI");
   assert.equal(resolvePortExpression("SGP", PORTS_MAP, ACTIVE_PORTS).portCode, "SGSIN");
   assert.equal(resolvePortExpression("TYO", PORTS_MAP, ACTIVE_PORTS).portCode, "JPTYO");
   assert.equal(resolvePortExpression("HK", PORTS_MAP, ACTIVE_PORTS).portCode, "HKHKG");
@@ -71,9 +73,40 @@ test("P10-R2 Port Resolver: exact verified aliases & codes resolve deterministic
   assert.equal(resolvePortExpression("巴生港", PORTS_MAP, ACTIVE_PORTS).portCode, "MYPKG");
   assert.equal(resolvePortExpression("巴生西港", PORTS_MAP, ACTIVE_PORTS).portCode, "MYWSP");
 
+  // CNSHA vs CNSHG: must resolve via UN/LOCODE vs SITC City Alias identity at identical coords even with empty activePortSet
+  const shanghaiNoActive = resolvePortExpression("上海", PORTS_MAP, new Set());
+  assert.equal(shanghaiNoActive.status, "resolved");
+  assert.equal(shanghaiNoActive.portCode, "CNSHA");
+
   assert.ok(VERIFIED_PORT_ALIASES.PUSAN.codes.includes("KRPUS"));
   assert.ok(VERIFIED_PORT_ALIASES.SAIGON.codes.includes("VNSGN"));
   assert.ok(VERIFIED_PORT_ALIASES.PKL.codes.includes("MYPKG") && VERIFIED_PORT_ALIASES.PKL.codes.includes("MYWSP"));
+});
+
+test("P10-R2.1 Audit A: Multi-terminal / alias collisions require NEEDS_CONFIRMATION identically across 135-port registry and 87-port live snapshot", () => {
+  const mustBeAmbiguous = [
+    ["Cat Lai", ["VNSGN", "VNCLI"]],
+    ["吉莱", ["VNSGN", "VNCLI"]],
+    ["天津", ["CNTXG", "CNTSN"]],
+    ["Tianjin", ["CNTXG", "CNTSN"]],
+    ["曼谷", ["THBKK", "THBMT"]],
+    ["Bangkok", ["THBKK", "THBMT"]],
+    ["巴淡", ["IDBAT", "IDBTH"]],
+    ["Batam", ["IDBAT", "IDBTH"]],
+    ["泉州", ["CNQZJ", "CNSHH"]],
+    ["马尼拉", ["PHMNS", "PHMNN"]]
+  ];
+  for (const [label, expectedCodes] of mustBeAmbiguous) {
+    for (const [modeName, mapObj] of [["full_135_registry", PORTS_MAP], ["snapshot_87_ports", SNAPSHOT_PORTS_MAP]]) {
+      const res = resolvePortExpression(label, mapObj, ACTIVE_PORTS);
+      assert.equal(res.status, "ambiguous", `"${label}" on ${modeName} must be ambiguous (never resolved or not_found)`);
+      assert.equal(res.portCode, null);
+      const gotCodes = res.candidates.map((c) => c.port_code);
+      for (const ec of expectedCodes) {
+        assert.ok(gotCodes.includes(ec), `"${label}" on ${modeName} must include ${ec}, got ${gotCodes}`);
+      }
+    }
+  }
 });
 
 test("P10-R2 Strict Disambiguation & Fuzzy Confirmation: NEVER auto-selects ambiguous terminals, shared suffixes, or typos", () => {
@@ -240,6 +273,52 @@ test("P10-R2 Date Intent Resolver: relative expressions, CN/EN ranges, invalid c
   const crossYearRange = parse("古晋到上海 12月20日至1月5日");
   assert.equal(crossYearRange.state, INTENT_STATES.NEEDS_CONFIRMATION);
   assert.equal(crossYearRange.dateResolution.status, "ambiguous");
+});
+
+test("P10-R2.1 Audit B: Leap-year, year-end, month-end, Sunday/Monday next_week, ISO single-date & localTodayIso calendar accuracy", () => {
+  // Simulate midnight+08:00 timestamp where UTC date lags local calendar date
+  const fakeLocal = { getFullYear: () => 2026, getMonth: () => 11, getDate: () => 13 };
+  assert.equal(localTodayIso(fakeLocal), "2026-12-13");
+
+  // Year-end 2026-12-31
+  assert.equal(resolveDateIntent("今天", { todayIso: "2026-12-31" }).from, "2026-12-31");
+  assert.equal(resolveDateIntent("明天", { todayIso: "2026-12-31" }).from, "2027-01-01");
+  const yeWeek = resolveDateIntent("本周", { todayIso: "2026-12-31" }); // Thursday
+  assert.equal(yeWeek.from, "2026-12-31");
+  assert.equal(yeWeek.to, "2027-01-03");
+  const yeNextWeek = resolveDateIntent("下周", { todayIso: "2026-12-31" });
+  assert.equal(yeNextWeek.from, "2027-01-04");
+  assert.equal(yeNextWeek.to, "2027-01-10");
+  const yeNextMonth = resolveDateIntent("下个月", { todayIso: "2026-12-31" });
+  assert.equal(yeNextMonth.from, "2027-01-01");
+  assert.equal(yeNextMonth.to, "2027-01-31");
+
+  // Sunday vs Monday strict Mon-Sun week boundaries
+  const sunNext = resolveDateIntent("下周", { todayIso: "2026-12-13" });
+  assert.equal(sunNext.from, "2026-12-14");
+  assert.equal(sunNext.to, "2026-12-20");
+  const monNext = resolveDateIntent("下周", { todayIso: "2026-12-14" });
+  assert.equal(monNext.from, "2026-12-21");
+  assert.equal(monNext.to, "2026-12-27");
+
+  // Leap-year handling: 2028年2月29日 valid from non-leap 2026; 2026年2月29日 invalid; 2月29日 past in 2024 doesn't emit 2025-02-29
+  const leapFuture = parse("古晋到上海 2028年2月29日");
+  assert.equal(leapFuture.state, INTENT_STATES.READY);
+  assert.equal(leapFuture.departureDateFrom, "2028-02-29");
+  const nonLeapBad = parse("古晋到上海 2026年2月29日");
+  assert.equal(nonLeapBad.state, INTENT_STATES.NEEDS_CONFIRMATION);
+  assert.equal(nonLeapBad.dateResolution.status, "invalid");
+  const passedLeap = parseSearchIntent("古晋到上海 2月29日", { portsMap: PORTS_MAP, todayIso: "2024-12-12" });
+  assert.equal(passedLeap.state, INTENT_STATES.NEEDS_CONFIRMATION);
+  assert.equal(passedLeap.dateResolution.candidates.length, 0);
+
+  // Single ISO date valid vs invalid
+  const isoSingle = parse("古晋到上海 2026-12-20");
+  assert.equal(isoSingle.state, INTENT_STATES.READY);
+  assert.equal(isoSingle.departureDateFrom, "2026-12-20");
+  const isoBad = parse("古晋到上海 2026-02-30");
+  assert.equal(isoBad.state, INTENT_STATES.NEEDS_CONFIRMATION);
+  assert.equal(isoBad.dateResolution.status, "invalid");
 });
 
 test("P10-R2 Edge cases: empty, single-port, missing POD, same-port, preference-only, and max 5 suggestions cap", () => {

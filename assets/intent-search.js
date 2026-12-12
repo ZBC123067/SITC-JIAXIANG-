@@ -31,9 +31,9 @@ export const VERIFIED_PORT_ALIASES = Object.freeze({
   HCMC: { codes: ["VNSGN"], kind: "verified_short_alias", label: "HCMC → VNSGN (胡志明市)" },
   HOCHIMINH: { codes: ["VNSGN"], kind: "verified_name_compact" },
   "胡志明": { codes: ["VNSGN"], kind: "verified_cn_short" },
-  CATLAI: { codes: ["VNCLI"], kind: "verified_terminal_alias", label: "Cat Lai → VNCLI (吉莱)", siblingNote: "当前快照无直挂航次，同城主港胡志明市为 VNSGN" },
-  "CAT LAI": { codes: ["VNCLI"], kind: "verified_terminal_alias", label: "Cat Lai → VNCLI (吉莱)", siblingNote: "当前快照无直挂航次，同城主港胡志明市为 VNSGN" },
-  "吉莱": { codes: ["VNCLI"], kind: "verified_terminal_alias", siblingNote: "当前快照无直挂航次，同城主港胡志明市为 VNSGN" },
+  CATLAI: { codes: ["VNSGN", "VNCLI"], kind: "ambiguous_terminal_alias", reason: "Cat Lai / 吉莱涉及胡志明市主港 (VNSGN，SITC 实际常用挂靠港) 与吉莱代码 (VNCLI)，请确认具体港口代码" },
+  "CAT LAI": { codes: ["VNSGN", "VNCLI"], kind: "ambiguous_terminal_alias", reason: "Cat Lai / 吉莱涉及胡志明市主港 (VNSGN，SITC 实际常用挂靠港) 与吉莱代码 (VNCLI)，请确认具体港口代码" },
+  "吉莱": { codes: ["VNSGN", "VNCLI"], kind: "ambiguous_terminal_alias", reason: "吉莱涉及胡志明市主港 (VNSGN，SITC 实际常用挂靠港) 与吉莱代码 (VNCLI)，请确认具体港口代码" },
 
   // Singapore
   SGP: { codes: ["SGSIN"], kind: "verified_country_shorthand", label: "SGP → SGSIN (新加坡)" },
@@ -91,7 +91,21 @@ export const VERIFIED_PORT_ALIASES = Object.freeze({
   "曼谷": { codes: ["THBKK", "THBMT"], kind: "ambiguous_multi_terminal", reason: "曼谷包含曼谷港 (THBKK) 与曼谷现代码头 (THBMT)" },
   BANGKOK: { codes: ["THBKK", "THBMT"], kind: "ambiguous_multi_terminal", reason: "Bangkok 包含 THBKK 与 THBMT" },
   "天津": { codes: ["CNTXG", "CNTSN"], kind: "ambiguous_multi_terminal", reason: "天津包含天津新港 (CNTXG) 与天津 (CNTSN)" },
-  TIANJIN: { codes: ["CNTXG", "CNTSN"], kind: "ambiguous_multi_terminal", reason: "Tianjin 包含 CNTXG 与 CNTSN" }
+  TIANJIN: { codes: ["CNTXG", "CNTSN"], kind: "ambiguous_multi_terminal", reason: "Tianjin 包含 CNTXG 与 CNTSN" },
+  "巴淡": { codes: ["IDBAT", "IDBTH"], kind: "ambiguous_multi_terminal", reason: "巴淡存在两个 UN/LOCODE 代码：IDBAT (BATAM) 与 IDBTH (BATAM BATU AMPAR)" },
+  BATAM: { codes: ["IDBAT", "IDBTH"], kind: "ambiguous_multi_terminal", reason: "Batam 存在 IDBAT 与 IDBTH 两个代码，请确认" },
+  "泉州": { codes: ["CNQZJ", "CNSHH"], kind: "ambiguous_multi_terminal", reason: "泉州包含泉州港 (CNQZJ) 与泉州石湖 (CNSHH)" },
+  QUANZHOU: { codes: ["CNQZJ", "CNSHH"], kind: "ambiguous_multi_terminal", reason: "Quanzhou 包含 CNQZJ 与 CNSHH" }
+});
+
+// Minimal verified fallback metadata for registry multi-terminal ports when browser operates on the 87-port snapshot view
+const REGISTRY_ALIAS_META = Object.freeze({
+  CNTSN: { port_code: "CNTSN", port_name: "TIANJIN", port_name_cn: "天津", country_code: "CN", region: "CN", latitude: 38.98, longitude: 117.74, coordinate_source: "UN/LOCODE / Tianjin", coordinate_verified: true },
+  THBMT: { port_code: "THBMT", port_name: "BANGKOK MODERN TERMINAL", port_name_cn: "曼谷现代码头", country_code: "TH", region: "SEA", latitude: 13.621, longitude: 100.548, coordinate_source: "UN/LOCODE / BMT", coordinate_verified: true },
+  PHMNL: { port_code: "PHMNL", port_name: "MANILA", port_name_cn: "马尼拉", country_code: "PH", region: "SEA", latitude: 14.602, longitude: 120.954, coordinate_source: "UN/LOCODE / Manila Port", coordinate_verified: true },
+  VNCLI: { port_code: "VNCLI", port_name: "CAT LAI", port_name_cn: "吉莱", country_code: "VN", region: "SEA", latitude: 10.761, longitude: 106.794, coordinate_source: "UN/LOCODE / Cat Lai", coordinate_verified: true },
+  IDBTH: { port_code: "IDBTH", port_name: "BATAM (BATU AMPAR)", port_name_cn: "巴淡", country_code: "ID", region: "SEA", latitude: 1.157, longitude: 104.006, coordinate_source: "UN/LOCODE / Batu Ampar", coordinate_verified: true },
+  CNSHH: { port_code: "CNSHH", port_name: "QUANZHOU SHIHU", port_name_cn: "泉州石湖", country_code: "CN", region: "CN", latitude: 24.79, longitude: 118.70, coordinate_source: "UN/LOCODE / Shihu", coordinate_verified: true }
 });
 
 const MONTH_NAME_MAP = Object.freeze({
@@ -108,6 +122,14 @@ const MONTH_NAME_MAP = Object.freeze({
   november: 11, nov: 11,
   december: 12, dec: 12
 });
+
+export function localTodayIso(now = new Date()) {
+  const d = (now && typeof now.getFullYear === "function") ? now : new Date(now);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
 
 export function addCalendarDays(isoStr, deltaDays) {
   const ms = Date.parse(`${String(isoStr || "").slice(0, 10)}T00:00:00Z`);
@@ -194,6 +216,8 @@ function buildPortRecord(code, raw = {}, activePortSet = null) {
     subregion: String(raw.subregion || raw.country_code || "").trim(),
     coordinate_source: String(raw.coordinate_source || "").trim(),
     coordinate_verified: Boolean(raw.coordinate_verified),
+    latitude: raw.latitude ?? null,
+    longitude: raw.longitude ?? null,
     has_schedule: hasSched
   };
 }
@@ -236,8 +260,11 @@ export function resolvePortExpression(rawTerm, portsMap = {}, activePortSet = nu
   // 2. Explicit Verified Alias Dictionary (handles Pusan, Saigon, Cat Lai, PKL, SGP, HK, 巴生, etc.)
   const aliasEntry = VERIFIED_PORT_ALIASES[qUpper] || VERIFIED_PORT_ALIASES[qCompactUpper] || VERIFIED_PORT_ALIASES[term];
   if (aliasEntry) {
-    const cands = aliasEntry.codes.map((c) => normalizedPorts.get(c)).filter(Boolean);
-    if (cands.length === 1 && !aliasEntry.kind.startsWith("ambiguous_")) {
+    const isAmbiguousAlias = aliasEntry.kind.startsWith("ambiguous_");
+    const cands = aliasEntry.codes
+      .map((c) => normalizedPorts.get(c) || (isAmbiguousAlias && REGISTRY_ALIAS_META[c] ? buildPortRecord(c, REGISTRY_ALIAS_META[c], activePortSet || new Set()) : null))
+      .filter(Boolean);
+    if (cands.length === 1 && !isAmbiguousAlias) {
       const rec = cands[0];
       return {
         status: "resolved",
@@ -250,7 +277,7 @@ export function resolvePortExpression(rawTerm, portsMap = {}, activePortSet = nu
         reason: aliasEntry.siblingNote || (rec.has_schedule ? null : `端口 ${rec.port_code} 当前快照无近期航次`)
       };
     }
-    if (cands.length >= 2) {
+    if (cands.length >= 2 || (isAmbiguousAlias && cands.length >= 1)) {
       return {
         status: "ambiguous",
         query: term,
@@ -285,11 +312,20 @@ export function resolvePortExpression(rawTerm, portsMap = {}, activePortSet = nu
   }
 
   if (exactNameMatches.length > 1) {
-    // Disambiguate legacy/alias records cleanly (e.g. CNSHA vs CNSHG "SITC City Alias / Shanghai")
-    const nonAliasActive = exactNameMatches.filter((r) => r.has_schedule && !/City Alias/i.test(r.coordinate_source));
-    const hasAliasOnlyDup = exactNameMatches.some((r) => /City Alias/i.test(r.coordinate_source));
-    if (nonAliasActive.length === 1 && hasAliasOnlyDup) {
-      const primary = nonAliasActive[0];
+    // Disambiguate ONLY identical-coordinate SITC City Alias records (e.g. CNSHA vs CNSHG "SITC City Alias / Shanghai")
+    // Never use active voyage counts (has_schedule) to override port disambiguation.
+    const nonAliasPorts = exactNameMatches.filter((r) => !/City Alias/i.test(r.coordinate_source));
+    const aliasOnlyPorts = exactNameMatches.filter((r) => /City Alias/i.test(r.coordinate_source));
+    const refLat = Number(exactNameMatches[0]?.latitude);
+    const refLon = Number(exactNameMatches[0]?.longitude);
+    const allSameCoord = Number.isFinite(refLat) && Number.isFinite(refLon) && exactNameMatches.every((r) =>
+      Number.isFinite(Number(r.latitude)) &&
+      Number.isFinite(Number(r.longitude)) &&
+      Math.abs(Number(r.latitude) - refLat) < 0.001 &&
+      Math.abs(Number(r.longitude) - refLon) < 0.001
+    );
+    if (nonAliasPorts.length === 1 && aliasOnlyPorts.length >= 1 && exactNameMatches.length === nonAliasPorts.length + aliasOnlyPorts.length && allSameCoord) {
+      const primary = nonAliasPorts[0];
       return {
         status: "resolved",
         query: term,
@@ -298,7 +334,7 @@ export function resolvePortExpression(rawTerm, portsMap = {}, activePortSet = nu
         matchType: "city_primary_disambiguated",
         confidence: 0.94,
         needsConfirmation: false,
-        disambiguationNote: `已选主港 ${primary.port_code}（另有同城别名代码 ${exactNameMatches.filter((x) => x.port_code !== primary.port_code).map((x) => x.port_code).join(", ")}）`,
+        disambiguationNote: `已归并同坐标城市别名（${primary.port_code} 主代码 / ${aliasOnlyPorts.map((x) => x.port_code).join(", ")}）`,
         reason: null
       };
     }
@@ -310,7 +346,7 @@ export function resolvePortExpression(rawTerm, portsMap = {}, activePortSet = nu
       matchType: "duplicate_city_name",
       confidence: 0.5,
       needsConfirmation: true,
-      reason: `“${term}”匹配到多个同名港口代码（${exactNameMatches.map((x) => x.port_code).join(" / ")}），请确认`
+      reason: `“${term}”匹配到多个港口代码（${exactNameMatches.map((x) => x.port_code).join(" / ")}），请确认`
     };
   }
 
@@ -446,7 +482,7 @@ export function resolvePortExpression(rawTerm, portsMap = {}, activePortSet = nu
  * Layer C: Deterministic Calendar Date Resolver (Zero timezone conversion; matches project calendar semantics)
  */
 export function resolveDateIntent(normalizedText, {
-  todayIso = new Date().toISOString().slice(0, 10),
+  todayIso = localTodayIso(),
   defaultFrom = null,
   defaultTo = null
 } = {}) {
@@ -460,12 +496,13 @@ export function resolveDateIntent(normalizedText, {
     ...extra
   });
 
-  // Guard invalid explicit CN/ISO calendar dates (e.g. 13月40日 or 2月30日)
-  const badCnDate = text.match(/(\d{1,2})月(\d{1,2})[日号]?/);
+  // Guard invalid explicit CN calendar dates (respect explicit year e.g. 2028年2月29日 vs 2026年2月29日)
+  const badCnDate = text.match(/(?:(\d{4})年)?(\d{1,2})月(\d{1,2})[日号]?/);
   if (badCnDate) {
-    const m = Number(badCnDate[1]);
-    const d = Number(badCnDate[2]);
-    if (!isValidCalendarYmd(todayYear, m, d)) {
+    const checkY = badCnDate[1] ? Number(badCnDate[1]) : todayYear;
+    const m = Number(badCnDate[2]);
+    const d = Number(badCnDate[3]);
+    if (!isValidCalendarYmd(checkY, m, d)) {
       return finish(text, {
         matchStart: badCnDate.index,
         matchEnd: badCnDate.index + badCnDate[0].length,
@@ -475,7 +512,7 @@ export function resolveDateIntent(normalizedText, {
         from: null,
         to: null,
         label: null,
-        reason: `无法识别有效日期“${badCnDate[0]}”，请检查月份与日期`
+        reason: `无法识别有效日期“${badCnDate[0]}”，请检查年份、月份与日期`
       });
     }
   }
@@ -509,6 +546,27 @@ export function resolveDateIntent(normalizedText, {
     });
   }
 
+  // 1b. Single ISO date: 2026-12-20 (or invalid 2026-02-30 / 2026-13-40)
+  m = text.match(/\b(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:\s*(以后|之后|后|起|onwards|after|\+))?\b/i);
+  if (m) {
+    const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]), isAfter = Boolean(m[4]);
+    if (!isValidCalendarYmd(y, mo, d)) {
+      return finish(text, {
+        matchStart: m.index, matchEnd: m.index + m[0].length,
+        dateSpecified: true, status: "invalid", needsConfirmation: true, from: null, to: null, label: null,
+        reason: `无效日历日期“${m[0]}”`
+      });
+    }
+    const f = formatYmd(y, mo, d);
+    const t = isAfter ? addCalendarDays(f, 45) : addCalendarDays(f, 14);
+    return finish(text, {
+      matchStart: m.index, matchEnd: m.index + m[0].length,
+      dateSpecified: true, status: "resolved", needsConfirmation: false,
+      from: f, to: t, label: isAfter ? `${f.slice(5)} 起(+45天)` : `${f.slice(5)}~${t.slice(5)}`,
+      matchType: isAfter ? "iso_date_after" : "iso_date_single", reason: null
+    });
+  }
+
   // 2. Chinese month-day range: 12月20日至12月30日 / 12月20日到30日
   m = text.match(/(?:(\d{4})年)?(\d{1,2})月(\d{1,2})[日号]?\s*(?:至|到|~|-|—)\s*(?:(?:(\d{4})年)?(\d{1,2})月)?(\d{1,2})[日号]?/);
   if (m) {
@@ -530,17 +588,22 @@ export function resolveDateIntent(normalizedText, {
     let t = formatYmd(y2, mo2, d2);
     // Cross-year or past-in-year ambiguity check when year wasn't explicitly specified
     if (!explicitY1 && (f < todayIso || y2 > y1)) {
-      const nextYearFrom = f < todayIso ? formatYmd(y1 + 1, mo1, d1) : f;
-      const nextYearTo = f < todayIso ? formatYmd(y2 + 1, mo2, d2) : t;
+      const candY1 = f < todayIso ? y1 + 1 : y1;
+      const candY2 = f < todayIso ? y2 + 1 : y2;
+      const validCand = isValidCalendarYmd(candY1, mo1, d1) && isValidCalendarYmd(candY2, mo2, d2);
+      const nextYearFrom = validCand ? formatYmd(candY1, mo1, d1) : null;
+      const nextYearTo = validCand ? formatYmd(candY2, mo2, d2) : null;
       return finish(text, {
         matchStart: m.index, matchEnd: m.index + m[0].length,
         dateSpecified: true, status: "ambiguous", needsConfirmation: true,
         from: null, to: null, label: m[0],
-        candidates: [
+        candidates: validCand ? [
           { from: nextYearFrom, to: nextYearTo, label: `${nextYearFrom} ~ ${nextYearTo}` }
-        ],
+        ] : [],
         matchType: "cross_year_ambiguity",
-        reason: `“${m[0]}”未指定年份且涉及跨年/已过日期，请确认是否为 ${nextYearFrom} ~ ${nextYearTo}`
+        reason: validCand
+          ? `“${m[0]}”未指定年份且涉及跨年/已过日期，请确认是否为 ${nextYearFrom} ~ ${nextYearTo}`
+          : `“${m[0]}”在次年无对应有效日历日期（如闰年 2 月 29 日），请手动指定年份或日期区间`
       });
     }
     return finish(text, {
@@ -599,15 +662,18 @@ export function resolveDateIntent(normalizedText, {
     }
     const f = formatYmd(y, mo, d);
     if (!exY && f < todayIso) {
-      const nextY = formatYmd(y + 1, mo, d);
-      const nextTo = isAfter ? addCalendarDays(nextY, 45) : addCalendarDays(nextY, 14);
+      const validNext = isValidCalendarYmd(y + 1, mo, d);
+      const nextY = validNext ? formatYmd(y + 1, mo, d) : null;
+      const nextTo = nextY ? (isAfter ? addCalendarDays(nextY, 45) : addCalendarDays(nextY, 14)) : null;
       return finish(text, {
         matchStart: m.index, matchEnd: m.index + m[0].length,
         dateSpecified: true, status: "ambiguous", needsConfirmation: true,
         from: null, to: null, label: m[0],
-        candidates: [{ from: nextY, to: nextTo, label: `${nextY} ~ ${nextTo} (明年)` }],
+        candidates: nextY ? [{ from: nextY, to: nextTo, label: `${nextY} ~ ${nextTo} (明年)` }] : [],
         matchType: "cross_year_ambiguity",
-        reason: `“${m[0]}”在当年(${todayYear})已过，是否指明年 ${nextY}${isAfter ? " 以后" : ""}？`
+        reason: nextY
+          ? `“${m[0]}”在当年(${todayYear})已过，是否指明年 ${nextY}${isAfter ? " 以后" : ""}？`
+          : `“${m[0]}”在当年(${todayYear})已过且明年非闰年无此日期，请手动选择日期`
       });
     }
     const t = isAfter ? addCalendarDays(f, 45) : addCalendarDays(f, 14);
@@ -974,7 +1040,7 @@ function buildLiveSuggestions(query, parsed, portsMap, activePortSet, { recentQu
 export function parseSearchIntent(rawInput, {
   portsMap = {},
   activePortCodes = null,
-  todayIso = new Date().toISOString().slice(0, 10),
+  todayIso = localTodayIso(),
   defaultFrom = null,
   defaultTo = null,
   recentQueries = [],

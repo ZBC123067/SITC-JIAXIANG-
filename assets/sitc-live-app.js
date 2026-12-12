@@ -2655,6 +2655,14 @@
     }
   }
 
+  function localTodayIso(now = new Date()) {
+    const d = (now && typeof now.getFullYear === "function") ? now : new Date(now);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
   function addIsoDaysLocal(isoStr, deltaDays) {
     const ms = Date.parse(`${String(isoStr || "").slice(0, 10)}T00:00:00Z`);
     if (!Number.isFinite(ms)) return isoStr;
@@ -2668,7 +2676,7 @@
     return Math.round((b - a) / 86_400_000);
   }
 
-  function computePresetDates(presetKey, todayIso = new Date().toISOString().slice(0, 10)) {
+  function computePresetDates(presetKey, todayIso = localTodayIso()) {
     const dt = new Date(`${todayIso}T00:00:00Z`);
     if (presetKey === "this_week") {
       const day = dt.getUTCDay(); // 0=Sun .. 6=Sat
@@ -2713,7 +2721,7 @@
 
   function updateDateRangePresetsUi(fromStr, toStr) {
     const days = diffIsoDaysLocal(fromStr, toStr);
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = localTodayIso();
     let matchedKey = state.activeDatePresetKey;
     if (!matchedKey) {
       for (const k of ["this_week", "next_week", "this_month", "45d", "90d", "180d"]) {
@@ -2736,7 +2744,7 @@
   function updateQueryWindowBadge() {
     const el = $("queryWindowBadge");
     if (!el) return;
-    const from = $("departureDate")?.value || new Date().toISOString().slice(0, 10);
+    const from = $("departureDate")?.value || localTodayIso();
     const to = $("departureDateTo")?.value || addIsoDaysLocal(from, 45);
     const span = Math.max(1, diffIsoDaysLocal(from, to) + 1);
     const zh = state.lang === "zh";
@@ -3102,7 +3110,7 @@
   function getEffectiveIntentState() {
     const parsed = state.intent.parsed;
     const ov = state.intent.confirmedOverrides || {};
-    const defaultFrom = $("departureDate")?.value || new Date().toISOString().slice(0, 10);
+    const defaultFrom = $("departureDate")?.value || localTodayIso();
     const defaultTo = $("departureDateTo")?.value || addIsoDaysLocal(defaultFrom, 45);
     if (!parsed) {
       return {
@@ -3356,7 +3364,7 @@
       return null;
     }
 
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = localTodayIso();
     const parsed = intentEngine.parseSearchIntent(raw, {
       portsMap: PORTS,
       activePortCodes: activeSchedulePortSet(),
@@ -3565,7 +3573,7 @@
 
     const origin = $("originSelect")?.value || "";
     const destination = $("destinationSelect")?.value || "";
-    const dateFrom = $("departureDate")?.value || new Date().toISOString().slice(0, 10);
+    const dateFrom = $("departureDate")?.value || localTodayIso();
     const dateTo = $("departureDateTo")?.value || addIsoDaysLocal(dateFrom, 45);
     updateDateRangePresetsUi(dateFrom, dateTo);
 
@@ -3798,7 +3806,7 @@
     }
     const origin = $("originSelect")?.value || "";
     const destination = $("destinationSelect")?.value || "";
-    const dateFrom = $("departureDate")?.value || new Date().toISOString().slice(0, 10);
+    const dateFrom = $("departureDate")?.value || localTodayIso();
     const dateTo = $("departureDateTo")?.value || addIsoDaysLocal(dateFrom, 45);
     try {
       const resp = await fetch("./api/export/schedules", {
@@ -3819,7 +3827,7 @@
       });
       if (!resp.ok) throw new Error(`Export HTTP ${resp.status}`);
       const blob = await resp.blob();
-      const today = new Date().toISOString().slice(0, 10);
+      const today = localTodayIso();
       triggerBlobDownload(blob, `SITC_JIAXIANG_Schedule_${origin || "POL"}_${destination || "POD"}_${today}.xls`);
       showToast(t("scheduleExcelDownloaded"));
     } catch (err) {
@@ -4621,7 +4629,7 @@
       });
       if (!resp.ok) throw new Error(`Export HTTP ${resp.status}`);
       const blob = await resp.blob();
-      const today = new Date().toISOString().slice(0, 10);
+      const today = localTodayIso();
       triggerBlobDownload(blob, `SITC_JIAXIANG_Batch_BL_Tracking_${today}.xls`);
       showToast("批量提单 Excel 已下载");
     } catch (err) {
@@ -4829,6 +4837,12 @@
     if (toggleBtn) {
       state.showAltTiers = toggleBtn.dataset.toggleAltTiers === "1";
       state.scheduleFilter = "all";
+      if (state.intent?.rawQuery) {
+        if (!state.intent.confirmedOverrides) state.intent.confirmedOverrides = {};
+        state.intent.confirmedOverrides.routePreference = null;
+        state.activeRoutePreference = null;
+        renderIntentTokens();
+      }
       state.schedulesList = activeTierSchedules();
       renderSchedules();
       const visible = filteredSchedulesList();
@@ -4838,6 +4852,12 @@
     const btn = e.target.closest("[data-schedule-filter]");
     if (!btn) return;
     state.scheduleFilter = btn.dataset.scheduleFilter || "all";
+    if (state.intent?.rawQuery) {
+      if (!state.intent.confirmedOverrides) state.intent.confirmedOverrides = {};
+      state.intent.confirmedOverrides.routePreference = state.scheduleFilter === "0" ? "direct_only" : null;
+      state.activeRoutePreference = state.intent.confirmedOverrides.routePreference;
+      renderIntentTokens();
+    }
     renderSchedules();
     const visible = filteredSchedulesList();
     if (visible.length && (!state.selectedSchedule || !visible.some((s) => s.id === state.selectedSchedule.id))) {
@@ -4880,6 +4900,11 @@
   });
   $("sortSchedulesSelect")?.addEventListener("change", (e) => {
     state.scheduleSort = e.target.value || "etd_asc";
+    if (state.intent?.rawQuery) {
+      if (!state.intent.confirmedOverrides) state.intent.confirmedOverrides = {};
+      state.intent.confirmedOverrides.sortPreference = state.scheduleSort === "etd_asc" ? null : state.scheduleSort;
+      renderIntentTokens();
+    }
     renderSchedules();
     const visible = filteredSchedulesList();
     if (visible.length && (!state.selectedSchedule || !visible.some((s) => s.id === state.selectedSchedule.id))) {
@@ -4950,6 +4975,15 @@
     state.customDateDirty = false;
     if ($("departureDate")) $("departureDate").value = from;
     if ($("departureDateTo")) $("departureDateTo").value = to;
+    if (state.intent?.rawQuery) {
+      if (!state.intent.confirmedOverrides) state.intent.confirmedOverrides = {};
+      state.intent.confirmedOverrides.dateFrom = from;
+      state.intent.confirmedOverrides.dateTo = to;
+      state.intent.confirmedOverrides.dateLabel = `${from.slice(5)}~${to.slice(5)}`;
+      state.intent.lastExecutedRawQuery = "";
+      if (["COMPLETE", "PARTIAL", "ERROR"].includes(state.intent.phase)) state.intent.phase = "PARSING";
+      renderIntentTokens();
+    }
     closeCustomDatePanel({ applyIfDirty: false });
     updateDateRangePresetsUi(from, to);
     state.selectedSchedule = null;
@@ -5335,7 +5369,7 @@
   });
 
   // Boot: restore last query window if still current/future, else default [today, today + 45d]
-  const bootTodayIso = new Date().toISOString().slice(0, 10);
+  const bootTodayIso = localTodayIso();
   const lastBootPref = loadLastQueryPref();
   const useSavedRange = Boolean(
     lastBootPref?.dateFrom &&
