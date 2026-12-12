@@ -490,15 +490,47 @@ textarea{
   }
 
   .schedule-query-card{
-    padding:9px 10px!important;
+    padding:8px 9px!important;
     border-color:color-mix(in srgb,var(--blue) 14%,var(--line))!important;
     background:var(--glass-strong)!important;
     box-shadow:0 8px 20px rgba(24,49,78,.07)!important;
   }
 
+  .intent-search-wrap{
+    margin-bottom:5px!important;
+  }
+
+  .intent-search-box{
+    min-height:44px!important;
+  }
+
+  .intent-search-input{
+    min-height:42px!important;
+    font-size:13.5px!important;
+  }
+
+  .intent-search-input::placeholder{
+    font-size:12px!important;
+  }
+
+  .intent-clear-btn{
+    min-width:36px!important;
+    min-height:36px!important;
+  }
+
+  .intent-token,
+  .intent-confirm-btn,
+  .intent-suggest-item{
+    min-height:44px!important;
+  }
+
+  .intent-suggest-list{
+    max-height:min(240px,36dvh)!important;
+  }
+
   .quick-lane-strip{
     gap:4px!important;
-    margin-bottom:6px!important;
+    margin-bottom:5px!important;
   }
 
   .quick-lane-chip{
