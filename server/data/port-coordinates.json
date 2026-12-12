@@ -146,6 +146,11 @@
     "KRKAN": { "port_code": "KRKAN", "port_name": "GWANGYANG", "port_name_cn": "光阳", "country_code": "KR", "region": "KR", "subregion": "South Korea", "latitude": 34.901, "longitude": 127.673, "coordinate_source": "UN/LOCODE", "coordinate_verified": true },
     "KRUSN": { "port_code": "KRUSN", "port_name": "ULSAN", "port_name_cn": "蔚山", "country_code": "KR", "region": "KR", "subregion": "South Korea", "latitude": 35.502, "longitude": 129.383, "coordinate_source": "UN/LOCODE", "coordinate_verified": true },
     "KRPTK": { "port_code": "KRPTK", "port_name": "PYEONGTAEK", "port_name_cn": "平泽", "country_code": "KR", "region": "KR", "subregion": "South Korea", "latitude": 36.968, "longitude": 126.822, "coordinate_source": "UN/LOCODE", "coordinate_verified": true },
-    "KRDAE": { "port_code": "KRDAE", "port_name": "DAESAN", "port_name_cn": "大山", "country_code": "KR", "region": "KR", "subregion": "South Korea", "latitude": 37.011, "longitude": 126.417, "coordinate_source": "UN/LOCODE", "coordinate_verified": true }
+    "KRDAE": { "port_code": "KRDAE", "port_name": "DAESAN", "port_name_cn": "大山", "country_code": "KR", "region": "KR", "subregion": "South Korea", "latitude": 37.011, "longitude": 126.417, "coordinate_source": "UN/LOCODE", "coordinate_verified": true },
+
+    "USLAX": { "port_code": "USLAX", "port_name": "LOS ANGELES, CA", "port_name_cn": "洛杉矶", "country_code": "US", "region": "NA", "subregion": "US West Coast", "latitude": 33.736, "longitude": -118.261, "coordinate_source": "UN/LOCODE / Port of Los Angeles", "coordinate_verified": true },
+    "USLGB": { "port_code": "USLGB", "port_name": "LONG BEACH, CA", "port_name_cn": "长滩", "country_code": "US", "region": "NA", "subregion": "US West Coast", "latitude": 33.754, "longitude": -118.216, "coordinate_source": "UN/LOCODE / Port of Long Beach", "coordinate_verified": true },
+    "USOAK": { "port_code": "USOAK", "port_name": "OAKLAND, CA", "port_name_cn": "奥克兰", "country_code": "US", "region": "NA", "subregion": "US West Coast", "latitude": 37.796, "longitude": -122.299, "coordinate_source": "UN/LOCODE / Port of Oakland", "coordinate_verified": true },
+    "USSEA": { "port_code": "USSEA", "port_name": "SEATTLE, WA", "port_name_cn": "西雅图", "country_code": "US", "region": "NA", "subregion": "US West Coast", "latitude": 47.575, "longitude": -122.352, "coordinate_source": "UN/LOCODE / Port of Seattle", "coordinate_verified": true }
   }
 }

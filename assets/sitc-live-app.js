@@ -175,6 +175,7 @@
       refreshSync: "刷新同步",
       syncing: "同步中…",
       simBanner: "计划航线模拟 · 数据来自 SITC V21 计划船期 · 非实时船位",
+      routeUnavailable: "路线暂不可绘制（海上路径不可达或缺乏核验港口坐标，已禁止直线穿越陆地）",
       capPlanned: "计划船期 ETA/ETD · 已接入",
       noRateYet: "待报价 (P3)",
       ratePendingNote: "当前聚焦 SITC 真实船期路由与计划航线模拟；正式报价将在后续阶段接入"
@@ -332,6 +333,7 @@
       refreshSync: "Refresh Sync",
       syncing: "Syncing…",
       simBanner: "Planned Route Simulation · SITC V21 Schedule Data · Not Real-Time Position",
+      routeUnavailable: "Maritime route unavailable (land avoidance enforced, no straight-line fallback)",
       capPlanned: "Planned ETA/ETD · Live",
       noRateYet: "Quote pending (P3)",
       ratePendingNote: "Showing live SITC multi-leg schedules and time-driven route simulation"
@@ -350,6 +352,7 @@
     permanentMarkers: [],
     routePoints: [],
     routeSignature: "",
+    voyageRouteSeq: 0,
     scheduleSearchSequence: 0,
     schedulesList: [],
     directSchedules: [],
@@ -1198,7 +1201,7 @@
       html: `<div class="port-marker ${role}" data-port="${escapeHtml(code)}" role="button" tabindex="0" aria-label="${escapeHtml(label)}"><div class="port-marker-core"></div><div class="port-marker-label" data-port="${escapeHtml(code)}">${escapeHtml(label)}</div></div>`
     });
   }
-  function addRouteStopMarker(call, role, roleText = "") {
+  function addRouteStopMarker(call, role, roleText = "", overrideCoord = null) {
     const p = PORTS[call.portCode];
     if (!p || !p.coordinate_verified) return;
     const resolvedRoleText = roleText || (
@@ -1210,7 +1213,10 @@
     const actualLine = (call.ata || call.atd)
       ? `<br>ATA: ${escapeHtml(formatDateTimeShort(call.ata))} · ATD: ${escapeHtml(formatDateTimeShort(call.atd))}`
       : "";
-    const marker = L.marker([p.latitude, p.longitude], {
+    const latLng = Array.isArray(overrideCoord) && overrideCoord.length >= 2
+      ? overrideCoord
+      : [p.latitude, p.longitude];
+    const marker = L.marker(latLng, {
       icon: portIcon(call.portCode, role),
       zIndexOffset: role === "destination" ? 560 : role === "transfer-hub" ? 540 : role === "origin" ? 520 : 420
     }).addTo(map);
@@ -1255,13 +1261,49 @@
     return (Math.atan2(dLng, dLat) * 180) / Math.PI;
   }
 
+  function haversineKmLocal(lat1, lng1, lat2, lng2) {
+    const r = 6371.0088;
+    const toRad = Math.PI / 180;
+    const dLat = (lat2 - lat1) * toRad;
+    const dLng = (lng2 - lng1) * toRad;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) * Math.sin(dLng / 2) ** 2;
+    return r * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function adjustLngNear(lng, refLng) {
+    if (!Number.isFinite(refLng)) return lng;
+    let out = lng;
+    while (out - refLng > 180) out -= 360;
+    while (out - refLng < -180) out += 360;
+    return out;
+  }
+
+  function buildSeaWaypointMetrics(points) {
+    if (!Array.isArray(points) || points.length < 2) return null;
+    const cumDistances = [0];
+    let totalDist = 0;
+    for (let i = 1; i < points.length; i += 1) {
+      totalDist += haversineKmLocal(points[i - 1][0], points[i - 1][1], points[i][0], points[i][1]);
+      cumDistances.push(totalDist);
+    }
+    return {
+      waypoints: points,
+      cumDistances,
+      totalDist: Math.max(0.001, totalDist)
+    };
+  }
+
   function buildSimulationTimeline(schedule) {
+    if (!schedule || schedule.sea_route_status !== "ok") return null;
     const legs = Array.isArray(schedule?.legs) ? schedule.legs : [];
     const phases = [];
     let cursorMs = null;
 
     for (let legIdx = 0; legIdx < legs.length; legIdx += 1) {
       const leg = legs[legIdx];
+      if (leg.sea_path_status !== "ok" || !Array.isArray(leg.sea_segments) || !leg.sea_segments.length) {
+        return null;
+      }
       const rawCalls = Array.isArray(leg.portCalls) ? leg.portCalls : [];
       const stops = rawCalls
         .map((c) => {
@@ -1279,7 +1321,7 @@
         })
         .filter(Boolean);
 
-      if (!stops.length) continue;
+      if (stops.length < 2) return null;
 
       if (legIdx > 0 && phases.length) {
         const prevPhase = phases[phases.length - 1];
@@ -1287,6 +1329,9 @@
         const tsStart = prevPhase.endMs;
         const nextDepart = stops[0].etdMs ?? parseMsSafe(leg.depart) ?? (tsStart + 6 * 3_600_000);
         const tsEnd = Math.max(tsStart + 60_000, nextDepart);
+        const firstHopPts = leg.sea_segments[0]?.points;
+        const hubLat = firstHopPts?.[0]?.[0] ?? stops[0].lat;
+        const hubLng = firstHopPts?.[0]?.[1] ?? stops[0].lng;
         phases.push({
           kind: "dwell_transfer",
           legIndex: legIdx - 1,
@@ -1299,10 +1344,10 @@
           toPort: leg.to || stops[stops.length - 1]?.portCode || stops[0].portCode,
           fromEtd: prevLeg.arrive,
           nextEta: stops[0].etd || leg.depart,
-          startLat: stops[0].lat,
-          startLng: stops[0].lng,
-          endLat: stops[0].lat,
-          endLng: stops[0].lng,
+          startLat: hubLat,
+          startLng: hubLng,
+          endLat: hubLat,
+          endLng: hubLng,
           bearingDeg: 0,
           waitHours: Math.round(((tsEnd - tsStart) / 3_600_000) * 10) / 10,
           startMs: tsStart,
@@ -1314,6 +1359,14 @@
       for (let i = 0; i < stops.length - 1; i += 1) {
         const curr = stops[i];
         const next = stops[i + 1];
+        const seg = leg.sea_segments[i] || leg.sea_segments.find((s) => s.from_port === curr.portCode && s.to_port === next.portCode);
+        const metrics = buildSeaWaypointMetrics(seg?.points);
+        if (!metrics) return null;
+
+        const wPts = metrics.waypoints;
+        const startPt = wPts[0];
+        const nextPt = wPts[1];
+        const initialBearing = bearingDegrees(startPt[0], startPt[1], nextPt[0], nextPt[1]);
 
         // Intermediate port dwell before continuing on the same vessel
         if (i > 0 && curr.etaMs && curr.etdMs && curr.etdMs > curr.etaMs) {
@@ -1328,11 +1381,11 @@
             toPort: next.portCode,
             fromEtd: curr.etd,
             nextEta: curr.etd,
-            startLat: curr.lat,
-            startLng: curr.lng,
-            endLat: curr.lat,
-            endLng: curr.lng,
-            bearingDeg: bearingDegrees(curr.lat, curr.lng, next.lat, next.lng),
+            startLat: startPt[0],
+            startLng: startPt[1],
+            endLat: startPt[0],
+            endLng: startPt[1],
+            bearingDeg: initialBearing,
             startMs: dwellStart,
             endMs: dwellEnd
           });
@@ -1341,6 +1394,7 @@
 
         const depMs = Math.max(cursorMs ?? (curr.etdMs ?? Date.now()), curr.etdMs ?? (cursorMs ?? Date.now()));
         const arrMs = Math.max(depMs + 3_600_000, next.etaMs ?? (depMs + 12 * 3_600_000));
+        const lastPt = wPts[wPts.length - 1];
         phases.push({
           kind: "move",
           legIndex: legIdx,
@@ -1350,11 +1404,14 @@
           toPort: next.portCode,
           fromEtd: curr.etd || curr.eta,
           nextEta: next.eta || next.etd,
-          startLat: curr.lat,
-          startLng: curr.lng,
-          endLat: next.lat,
-          endLng: next.lng,
-          bearingDeg: bearingDegrees(curr.lat, curr.lng, next.lat, next.lng),
+          startLat: startPt[0],
+          startLng: startPt[1],
+          endLat: lastPt[0],
+          endLng: lastPt[1],
+          waypoints: metrics.waypoints,
+          cumDistances: metrics.cumDistances,
+          totalDist: metrics.totalDist,
+          bearingDeg: initialBearing,
           startMs: depMs,
           endMs: arrMs
         });
@@ -1396,8 +1453,34 @@
     const arrived = clamped >= timeline.endMs;
     const span = Math.max(1, phase.endMs - phase.startMs);
     const ratio = phase.kind === "move" ? Math.min(1, Math.max(0, (clamped - phase.startMs) / span)) : 0;
-    const lat = phase.startLat + (phase.endLat - phase.startLat) * ratio;
-    const lng = phase.startLng + (phase.endLng - phase.startLng) * ratio;
+
+    let lat = phase.startLat;
+    let lng = phase.startLng;
+    let liveBearingDeg = phase.bearingDeg || 0;
+
+    if (phase.kind === "move" && Array.isArray(phase.waypoints) && phase.waypoints.length >= 2) {
+      const targetDist = ratio * (phase.totalDist || 1);
+      const cum = phase.cumDistances;
+      const wPts = phase.waypoints;
+      let segIdx = cum.length - 2;
+      for (let k = 0; k < cum.length - 1; k += 1) {
+        if (targetDist <= cum[k + 1]) {
+          segIdx = k;
+          break;
+        }
+      }
+      const d0 = cum[segIdx];
+      const d1 = cum[segIdx + 1];
+      const segRatio = d1 > d0 ? (targetDist - d0) / (d1 - d0) : 0;
+      const [latA, lngA] = wPts[segIdx];
+      const [latB, lngB] = wPts[segIdx + 1];
+      lat = latA + (latB - latA) * segRatio;
+      lng = lngA + (lngB - lngA) * segRatio;
+      liveBearingDeg = bearingDegrees(latA, lngA, latB, lngB);
+    } else if (phase.kind === "move") {
+      lat = phase.startLat + (phase.endLat - phase.startLat) * ratio;
+      lng = phase.startLng + (phase.endLng - phase.startLng) * ratio;
+    }
 
     return {
       simTimeMs: clamped,
@@ -1405,7 +1488,8 @@
       arrived,
       phase,
       lat,
-      lng
+      lng,
+      bearingDeg: liveBearingDeg
     };
   }
 
@@ -1523,11 +1607,12 @@
 
     const ph = evalState.phase;
     const isDwell = ph.kind === "dwell_port" || ph.kind === "dwell_transfer";
-    const markerSignature = `${ph.vessel}|${ph.voyage}|${ph.legIndex}|${Math.round(ph.bearingDeg / 10)}|${isDwell ? 1 : 0}`;
+    const bearing = evalState.bearingDeg ?? ph.bearingDeg ?? 90;
+    const markerSignature = `${ph.vessel}|${ph.voyage}|${ph.legIndex}|${Math.round(bearing / 10)}|${isDwell ? 1 : 0}`;
 
     if (!state.sim.vesselMarker) {
       state.sim.vesselMarker = L.marker([evalState.lat, evalState.lng], {
-        icon: createSimVesselIcon(ph.vessel, ph.voyage, ph.legIndex, ph.bearingDeg, isDwell),
+        icon: createSimVesselIcon(ph.vessel, ph.voyage, ph.legIndex, bearing, isDwell),
         zIndexOffset: 900
       }).addTo(map);
       state.sim.vesselMarker._sig = markerSignature;
@@ -1539,7 +1624,7 @@
     } else {
       state.sim.vesselMarker.setLatLng([evalState.lat, evalState.lng]);
       if (state.sim.vesselMarker._sig !== markerSignature) {
-        state.sim.vesselMarker.setIcon(createSimVesselIcon(ph.vessel, ph.voyage, ph.legIndex, ph.bearingDeg, isDwell));
+        state.sim.vesselMarker.setIcon(createSimVesselIcon(ph.vessel, ph.voyage, ph.legIndex, bearing, isDwell));
         state.sim.vesselMarker._sig = markerSignature;
       }
       if (state.sim.vesselMarker.isPopupOpen() && state.selectedSchedule) {
@@ -1717,27 +1802,67 @@
     }
   }
 
-  function drawVoyageOnMap(voyage) {
+  async function drawVoyageOnMap(voyage) {
     if (!voyage || !Array.isArray(voyage.port_calls)) return;
-    const calls = voyage.port_calls.filter((c) => PORTS[c.portCode]?.coordinate_verified);
-    if (!calls.length) {
-      showToast(state.lang === "zh" ? "该航次港口坐标未核验" : "Voyage ports lack verified coordinates");
+    const allCalls = [...voyage.port_calls].sort((a, b) => Number(a.itemNo) - Number(b.itemNo));
+    const verifiedCalls = allCalls.filter((c) => PORTS[c.portCode]?.coordinate_verified);
+    if (verifiedCalls.length < 2) {
+      clearMapRoute();
+      showToast(t("routeUnavailable"));
+      setStatus(t("routeUnavailable"), "warn");
       return;
     }
     if (!mapVisible()) return;
     clearMapRoute();
-    const points = calls.map((c) => [PORTS[c.portCode].latitude, PORTS[c.portCode].longitude]);
-    drawMultiLegPaths([{ points }]);
-    calls.forEach((c, idx) => {
-      const role = idx === 0 ? "origin" : idx === calls.length - 1 ? "destination" : "transit";
-      addRouteStopMarker(c, role);
-    });
-    state.routeSignature = `voyage:${voyage.voyage_id}`;
-    renderRotationWidget(calls, `${voyage.vessel_name} ${voyage.voyage_number}`);
-    fitRoute(true, true);
+    const reqToken = ++state.voyageRouteSeq;
+    renderRotationWidget(allCalls, `${voyage.vessel_name} ${voyage.voyage_number}`);
     renderFloatingVoyage(voyage);
     $("floatingCard").classList.add("show");
-    setStatus(`${voyage.vessel_name} ${voyage.voyage_number} · ${calls.map((c) => c.portCode).join(" → ")}`, "ok");
+    setStatus(state.lang === "zh" ? "正在计算海上航线几何…" : "Computing maritime sea path…", "ok");
+
+    try {
+      const resp = await fetch("./api/sitc/maritime-route", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ portCalls: allCalls })
+      });
+      const data = await resp.json();
+      if (reqToken !== state.voyageRouteSeq) return;
+
+      const stopPoints = verifiedCalls.map((c) => [PORTS[c.portCode].latitude, PORTS[c.portCode].longitude]);
+      if (!resp.ok || data.sea_route_status !== "ok" || !Array.isArray(data.sea_points) || data.sea_points.length < 2) {
+        verifiedCalls.forEach((c, idx) => {
+          const role = idx === 0 ? "origin" : idx === verifiedCalls.length - 1 ? "destination" : "transit";
+          addRouteStopMarker(c, role);
+        });
+        state.routePoints = stopPoints;
+        if (stopPoints.length) fitRoute(true, true);
+        if ($("floatRouteText")) $("floatRouteText").textContent = t("routeUnavailable");
+        setStatus(t("routeUnavailable"), "warn");
+        showToast(t("routeUnavailable"));
+        return;
+      }
+
+      const alignedPts = data.sea_points;
+      const segs = Array.isArray(data.sea_segments) ? data.sea_segments : [];
+      drawMultiLegPaths([{ points: alignedPts }]);
+      verifiedCalls.forEach((c, idx) => {
+        const role = idx === 0 ? "origin" : idx === verifiedCalls.length - 1 ? "destination" : "transit";
+        let overrideCoord = null;
+        if (idx === 0 && alignedPts[0]) overrideCoord = alignedPts[0];
+        else if (segs[idx - 1]?.points?.length) overrideCoord = segs[idx - 1].points[segs[idx - 1].points.length - 1];
+        addRouteStopMarker(c, role, "", overrideCoord);
+      });
+      state.routeSignature = `voyage:${voyage.voyage_id}`;
+      fitRoute(true, true);
+      setStatus(`${voyage.vessel_name} ${voyage.voyage_number} · ${allCalls.map((c) => c.portCode).join(" → ")}`, "ok");
+    } catch (err) {
+      if (reqToken !== state.voyageRouteSeq) return;
+      clearMapRoute();
+      verifiedCalls.forEach((c, idx) => addRouteStopMarker(c, idx === 0 ? "origin" : idx === verifiedCalls.length - 1 ? "destination" : "transit"));
+      setStatus(`${t("routeUnavailable")}: ${err.message}`, "warn");
+      showToast(t("routeUnavailable"));
+    }
   }
 
   function drawScheduleRoute(schedule, { fit = true, force = false } = {}) {
@@ -1754,20 +1879,41 @@
     clearMapRoute();
 
     const transferHubs = new Set(schedule.transshipment_ports || (schedule.via ? [schedule.via] : []));
+    const legs = Array.isArray(schedule.legs) ? schedule.legs : [];
+    const hasVerifiedSeaGeometry =
+      schedule.sea_route_status === "ok" &&
+      legs.length > 0 &&
+      legs.every((leg) => leg.sea_path_status === "ok" && Array.isArray(leg.sea_points) && leg.sea_points.length >= 2);
+
     const legSegments = [];
     const displayCalls = [];
     const seenStopMarkers = new Set();
+    const stopBoundsPts = [];
 
-    (schedule.legs || []).forEach((leg, legIndex) => {
-      const legCalls = Array.isArray(leg.portCalls) && leg.portCalls.length ? leg.portCalls : [];
-      const legPoints = [];
+    legs.forEach((leg, legIndex) => {
+      const legCalls = Array.isArray(leg.portCalls) && leg.portCalls.length ? [...leg.portCalls].sort((a, b) => Number(a.itemNo) - Number(b.itemNo)) : [];
+      const legSeaPts = Array.isArray(leg.sea_points) ? leg.sea_points : [];
+      const refLng = legSeaPts.length ? legSeaPts[0][1] : null;
+      const segs = Array.isArray(leg.sea_segments) ? leg.sea_segments : [];
+
       legCalls.forEach((c, idx) => {
         const p = PORTS[c.portCode];
         if (p && p.coordinate_verified) {
-          legPoints.push([p.latitude, p.longitude]);
+          let adjustedCoord = [p.latitude, p.longitude];
+          if (hasVerifiedSeaGeometry) {
+            if (idx === 0 && legSeaPts[0]) {
+              adjustedCoord = legSeaPts[0];
+            } else if (segs[idx - 1]?.points?.length) {
+              adjustedCoord = segs[idx - 1].points[segs[idx - 1].points.length - 1];
+            } else if (Number.isFinite(refLng)) {
+              adjustedCoord = [p.latitude, adjustLngNear(p.longitude, refLng)];
+            }
+          }
+          stopBoundsPts.push(adjustedCoord);
+
           const isOrig = legIndex === 0 && idx === 0;
-          const isDest = legIndex === schedule.legs.length - 1 && idx === legCalls.length - 1;
-          const isTransferHub = !isOrig && !isDest && ((idx === legCalls.length - 1 && legIndex < schedule.legs.length - 1) || (idx === 0 && legIndex > 0) || transferHubs.has(c.portCode));
+          const isDest = legIndex === legs.length - 1 && idx === legCalls.length - 1;
+          const isTransferHub = !isOrig && !isDest && ((idx === legCalls.length - 1 && legIndex < legs.length - 1) || (idx === 0 && legIndex > 0) || transferHubs.has(c.portCode));
           const role = isOrig ? "origin" : isDest ? "destination" : isTransferHub ? "transfer-hub" : "transit";
           const markerKey = `${c.portCode}|${role}`;
           if (!seenStopMarkers.has(markerKey)) {
@@ -1780,25 +1926,36 @@
               : isTransferHub
               ? (state.lang === "zh" ? `第 ${hubOrder >= 0 ? hubOrder + 1 : 1} 次中转港（换船）` : `Transshipment Hub #${hubOrder >= 0 ? hubOrder + 1 : 1}`)
               : (state.lang === "zh" ? "途中挂靠港" : "Intermediate Call");
-            addRouteStopMarker(c, role, roleText);
+            addRouteStopMarker(c, role, roleText, adjustedCoord);
           }
         }
         if (!(displayCalls.length && displayCalls[displayCalls.length - 1].portCode === c.portCode)) {
           displayCalls.push(c);
         }
       });
-      if (legPoints.length >= 2) legSegments.push({ points: legPoints, leg });
+      if (hasVerifiedSeaGeometry && legSeaPts.length >= 2) {
+        legSegments.push({ points: legSeaPts, leg });
+      }
     });
 
-    const totalPts = legSegments.reduce((n, s) => n + s.points.length, 0);
-    if (totalPts >= 2) {
-      drawMultiLegPaths(legSegments);
-      state.routeSignature = signature;
-      if (fit) fitRoute(true, true);
-      initAndPlaySimulation(schedule, { autoPlay: true });
-    }
-    const firstLeg = schedule.legs?.[0];
+    const firstLeg = legs[0];
     renderRotationWidget(displayCalls, firstLeg ? `${firstLeg.vessel} ${firstLeg.voyage}` : "SITC");
+
+    if (!hasVerifiedSeaGeometry || !legSegments.length) {
+      // Strictly forbid overland straight-line fallback (Requirement 5)
+      state.routePoints = stopBoundsPts;
+      state.routeSignature = `${signature}:unavailable`;
+      if (stopBoundsPts.length && fit) fitRoute(true, true);
+      if ($("floatRouteText")) $("floatRouteText").textContent = t("routeUnavailable");
+      setStatus(t("routeUnavailable"), "warn");
+      showToast(t("routeUnavailable"));
+      return;
+    }
+
+    drawMultiLegPaths(legSegments);
+    state.routeSignature = signature;
+    if (fit) fitRoute(true, true);
+    initAndPlaySimulation(schedule, { autoPlay: true });
   }
 
   function renderRotationWidget(calls = null, badgeText = "V21") {
@@ -1941,7 +2098,12 @@
     updateSelectedScheduleCard(schedule.id);
     renderFloatingSchedule(schedule);
     if (showCard && state.view === "schedule") $("floatingCard").classList.add("show");
-    setStatus(`${portName(schedule.origin)} → ${portName(schedule.destination)} · ${t("routeShown")}`, state.syncMeta.is_stale ? "warn" : "ok");
+    if (schedule.sea_route_status && schedule.sea_route_status !== "ok") {
+      if ($("floatRouteText")) $("floatRouteText").textContent = t("routeUnavailable");
+      setStatus(t("routeUnavailable"), "warn");
+    } else {
+      setStatus(`${portName(schedule.origin)} → ${portName(schedule.destination)} · ${t("routeShown")}`, state.syncMeta.is_stale ? "warn" : "ok");
+    }
   }
 
   function addIsoDaysLocal(isoStr, deltaDays) {
@@ -2130,9 +2292,10 @@
           <div class="schedule-meta">
             <span class="tag ${transferClass}">${escapeHtml(transferBadge)}${escapeHtml(waitTag)}</span>
             <span class="tag route-tag">${escapeHtml(vesselsTag)}${escapeHtml(viaTag)}</span>
+            ${s.sea_route_status === "unavailable" ? `<span class="tag" style="background:rgba(245,158,11,.14);color:#b45309">${escapeHtml(zh ? "路线暂不可绘制" : "Sea path unavailable")}</span>` : ""}
           </div>
           <div class="schedule-card-footer-tools">
-            <button type="button" class="schedule-map-btn" data-sim-schedule="${escapeHtml(s.id)}">🗺️ ${escapeHtml(zh ? "地图模拟航线" : "Simulate on Map")}</button>
+            <button type="button" class="schedule-map-btn" data-sim-schedule="${escapeHtml(s.id)}">🗺️ ${escapeHtml(s.sea_route_status === "unavailable" ? (zh ? "查看不可绘制说明" : "Inspect Route Status") : (zh ? "地图模拟航线" : "Simulate on Map"))}</button>
           </div>
           <div class="route-detail"><div class="timeline">${stopsHtml}</div></div>
         </article>`;
@@ -2750,7 +2913,8 @@ OF 20GP/40HC: ${rate.hasRate ? `USD ${rate.rate20} / ${rate.rate40}` : t("noRate
       fitRoute(false, true);
     }
     if (vesselPopupMarker) vesselPopupMarker.openPopup();
-    setStatus(`${data.vessel?.vesselName || ""} · ${vesselStatusLabel(data.operational_status)}`, "ok");
+    const vmScopeNote = state.lang === "zh" ? "官网挂靠事件连线 · 非 AIS 实测轨迹" : "Official port-call events · Not AIS track";
+    setStatus(`${data.vessel?.vesselName || ""} · ${vesselStatusLabel(data.operational_status)} · ${vmScopeNote}`, "ok");
   }
 
   // ============================================================================
