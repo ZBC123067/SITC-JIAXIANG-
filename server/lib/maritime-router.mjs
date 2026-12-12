@@ -12,6 +12,90 @@ const DEG_TO_RAD = Math.PI / 180;
 const EARTH_RADIUS_KM = 6371.0088;
 const MAX_COASTAL_APPROACH_KM = 65;
 
+/**
+ * Local high-resolution Turkish Straits fairways verified inside Natural Earth 1:10m open channel
+ * (avoids @arcnautical's 0.05 deg Bosphorus synthetic slot at lon=28.925 cutting European Istanbul).
+ */
+const DARDANELLES_TSS_WAYPOINTS = [
+  [39.925, 25.975],
+  [39.980, 26.150],
+  [40.000, 26.165],
+  [40.020, 26.230],
+  [40.040, 26.250],
+  [40.060, 26.286],
+  [40.080, 26.310],
+  [40.100, 26.330],
+  [40.120, 26.364],
+  [40.140, 26.380],
+  [40.160, 26.384],
+  [40.180, 26.374],
+  [40.200, 26.398],
+  [40.220, 26.458],
+  [40.240, 26.488],
+  [40.260, 26.509],
+  [40.280, 26.537],
+  [40.300, 26.569],
+  [40.320, 26.602],
+  [40.340, 26.627],
+  [40.360, 26.649],
+  [40.380, 26.663],
+  [40.425, 26.725],
+  [40.425, 26.975],
+  [40.525, 27.325]
+];
+
+const BOSPHORUS_TSS_WAYPOINTS = [
+  [40.925, 28.925],
+  [40.975, 28.975],
+  [40.990, 28.9965],
+  [41.010, 29.0045],
+  [41.020, 29.0010],
+  [41.030, 28.9985],
+  [41.040, 29.0130],
+  [41.050, 29.0325],
+  [41.060, 29.0430],
+  [41.070, 29.0510],
+  [41.080, 29.0570],
+  [41.090, 29.0610],
+  [41.100, 29.0645],
+  [41.110, 29.0675],
+  [41.120, 29.0725],
+  [41.130, 29.0795],
+  [41.140, 29.0745],
+  [41.150, 29.0630],
+  [41.160, 29.0590],
+  [41.170, 29.0710],
+  [41.180, 29.0835],
+  [41.190, 29.0945],
+  [41.200, 29.1040],
+  [41.210, 29.1135],
+  [41.220, 29.1245],
+  [41.240, 29.1410],
+  [41.275, 29.125]
+];
+
+function isBlackSeaCoord(lat, rawLng) {
+  const lng = normalizeLng180(rawLng);
+  if (lat < 40.85 || lat > 47.5) return false;
+  if (lng >= 27.4 && lng < 29.18) return lat >= 41.23;
+  return lng >= 29.18 && lng <= 42.2;
+}
+
+function isMarmaraCoord(lat, rawLng) {
+  const lng = normalizeLng180(rawLng);
+  if (isBlackSeaCoord(lat, lng)) return false;
+  if (lat < 40.28 || lat > 41.22 || lng < 26.62 || lng > 30.05) return false;
+  // Exclude Gulf of Saros on Aegean side NW of Gallipoli Peninsula
+  if (lat >= 40.45 && lng <= 26.95) return false;
+  return true;
+}
+
+function classifyTurkishBasin(lat, lng) {
+  if (isBlackSeaCoord(lat, lng)) return "black_sea";
+  if (isMarmaraCoord(lat, lng)) return "marmara";
+  return "outer";
+}
+
 let sharedOceanGrid = null;
 
 function ensureOpenOceanGrid() {
@@ -283,6 +367,82 @@ export function toSeaGeoJson(seaPoints = []) {
 export function createMaritimeRouter({ maxCacheEntries = 2500, oceanPathFinder = findOceanPath } = {}) {
   const pairCache = new Map();
 
+  function buildOpenHop(p1, p2) {
+    const raw = oceanPathFinder(p1[0], p1[1], p2[0], p2[1]);
+    if (!Array.isArray(raw) || raw.length < 2) return null;
+    const rawLatLng = unwrapLatLngSeries(raw.map(([lon, lat]) => [lat, lon]), p1[1]);
+    return {
+      thinned: thinMaritimePath(rawLatLng),
+      raw: rawLatLng
+    };
+  }
+
+  function spliceSegments(pieces) {
+    const out = [];
+    for (const piece of pieces) {
+      if (!piece || !piece.length) continue;
+      if (!out.length) out.push(...piece);
+      else out.push(...piece.slice(1));
+    }
+    return out;
+  }
+
+  function resolvePairCandidatePaths(a, b) {
+    const aBasin = classifyTurkishBasin(a.lat, a.lng);
+    const bBasin = classifyTurkishBasin(b.lat, b.lng);
+    if (aBasin === bBasin) {
+      const hop = buildOpenHop([a.lat, a.lng], [b.lat, b.lng]);
+      if (!hop) return null;
+      const fixEnds = (pts) => {
+        const copy = pts.slice();
+        copy[0] = [a.lat, a.lng];
+        copy[copy.length - 1] = unwrapLatLngSeries([[b.lat, b.lng]], copy[copy.length - 2][1])[0];
+        return copy;
+      };
+      return { primary: fixEnds(hop.thinned), fallback: fixEnds(hop.raw) };
+    }
+
+    const darFwd = DARDANELLES_TSS_WAYPOINTS;
+    const darRev = [...DARDANELLES_TSS_WAYPOINTS].reverse();
+    const bosFwd = BOSPHORUS_TSS_WAYPOINTS;
+    const bosRev = [...BOSPHORUS_TSS_WAYPOINTS].reverse();
+
+    let straits = [];
+    if (aBasin === "outer" && bBasin === "marmara") straits = [darFwd];
+    else if (aBasin === "marmara" && bBasin === "outer") straits = [darRev];
+    else if (aBasin === "marmara" && bBasin === "black_sea") straits = [bosFwd];
+    else if (aBasin === "black_sea" && bBasin === "marmara") straits = [bosRev];
+    else if (aBasin === "outer" && bBasin === "black_sea") straits = [darFwd, bosFwd];
+    else if (aBasin === "black_sea" && bBasin === "outer") straits = [bosRev, darRev];
+
+    const startPt = [a.lat, a.lng];
+    const endPt = [b.lat, b.lng];
+    const openHops = [];
+    let cursor = startPt;
+    for (const tss of straits) {
+      const hop = buildOpenHop(cursor, tss[0]);
+      if (!hop) return null;
+      openHops.push({ type: "open", hop });
+      openHops.push({ type: "tss", pts: tss });
+      cursor = tss[tss.length - 1];
+    }
+    const lastHop = buildOpenHop(cursor, endPt);
+    if (!lastHop) return null;
+    openHops.push({ type: "open", hop: lastHop });
+
+    const assemble = (useRaw) => {
+      const joined = spliceSegments(
+        openHops.map((item) => (item.type === "tss" ? item.pts : (useRaw ? item.hop.raw : item.hop.thinned)))
+      );
+      const unwrapped = unwrapLatLngSeries(joined, a.lng);
+      unwrapped[0] = [a.lat, a.lng];
+      unwrapped[unwrapped.length - 1] = unwrapLatLngSeries([[b.lat, b.lng]], unwrapped[unwrapped.length - 2][1])[0];
+      return unwrapped;
+    };
+
+    return { primary: assemble(false), fallback: assemble(true) };
+  }
+
   function routePortPair(fromPort, toPort, registry = {}) {
     const a = resolvePortCoord(fromPort, registry);
     const b = resolvePortCoord(toPort, registry);
@@ -324,8 +484,8 @@ export function createMaritimeRouter({ maxCacheEntries = 2500, oceanPathFinder =
       return { ...fail, from_port: a.code, to_port: b.code };
     }
 
-    const rawLonLat = oceanPathFinder(a.lat, a.lng, b.lat, b.lng);
-    if (!Array.isArray(rawLonLat) || rawLonLat.length < 2) {
+    const resolved = resolvePairCandidatePaths(a, b);
+    if (!resolved) {
       return {
         ok: false,
         reason: "MARITIME_PATH_NOT_FOUND",
@@ -336,17 +496,10 @@ export function createMaritimeRouter({ maxCacheEntries = 2500, oceanPathFinder =
       };
     }
 
-    const latLng = unwrapLatLngSeries(rawLonLat.map(([lon, lat]) => [lat, lon]), a.lng);
-    // Guarantee endpoints match exact port marker coordinates cleanly
-    latLng[0] = [a.lat, a.lng];
-    const endUnwrapped = unwrapLatLngSeries([[b.lat, b.lng]], latLng[latLng.length - 2][1])[0];
-    latLng[latLng.length - 1] = endUnwrapped;
-
-    const thinned = thinMaritimePath(latLng);
-    let finalPath = thinned;
+    let finalPath = resolved.primary;
     let validation = validateMaritimeCorridor(finalPath);
     if (!validation.valid) {
-      finalPath = latLng;
+      finalPath = resolved.fallback;
       validation = validateMaritimeCorridor(finalPath);
     }
     if (!validation.valid) {

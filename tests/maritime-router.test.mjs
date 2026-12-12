@@ -262,3 +262,54 @@ test("Independent Natural Earth 1:10m land audit distinguishes terminals, canals
     assert.ok(blockedRiver.reason.includes("PORT_OUTSIDE_MARITIME_GRID"));
   }
 });
+
+test("Turkish Straits TSS (Marmara <-> Bosphorus <-> Black Sea & Aegean <-> Dardanelles) routes cleanly forward/reverse while blocking nearby inland land crossings", () => {
+  const router = createMaritimeRouter();
+  const pt = (portCode, latitude, longitude) => ({ portCode, latitude, longitude, coordinate_verified: true });
+
+  const marmara = pt("MARMARA", 40.9, 28.85);
+  const constanta = pt("ROCND", 44.17, 28.66);
+  const piraeus = pt("GRPIR", 37.94, 23.63);
+  const izmit = pt("TRIZT", 40.76, 29.92);
+
+  // 1. Forward & reverse Marmara <-> Black Sea via Bosphorus (independent NE 1:10m PASS, 0 land hits)
+  const mbFwd = router.routePortPair(marmara, constanta);
+  assert.equal(mbFwd.ok, true);
+  assert.equal(mbFwd.land_audit?.status, "PASS");
+  assert.equal(mbFwd.land_audit?.max_depth_km, 0);
+  assert.ok(mbFwd.points.some(([lat, lng]) => lat > 41.05 && lat < 41.20 && lng > 29.02 && lng < 29.10), "Route must pass real Bosphorus channel, not lon=28.925 mainland");
+
+  const mbRev = router.routePortPair(constanta, marmara);
+  assert.equal(mbRev.ok, true);
+  assert.equal(mbRev.land_audit?.status, "PASS");
+  assert.equal(mbRev.land_audit?.max_depth_km, 0);
+
+  // 2. Continuous Aegean -> Dardanelles -> Marmara -> Bosphorus -> Black Sea (forward & reverse)
+  const gbFwd = router.routePortPair(piraeus, constanta);
+  assert.equal(gbFwd.ok, true);
+  assert.notEqual(gbFwd.land_audit?.status, "FAIL");
+  assert.ok(gbFwd.points.some(([lat, lng]) => lat > 40.4 && lat < 40.9 && lng > 27.2 && lng < 28.9), "Must transit Sea of Marmara continuously");
+
+  const gbRev = router.routePortPair(constanta, piraeus);
+  assert.equal(gbRev.ok, true);
+  assert.notEqual(gbRev.land_audit?.status, "FAIL");
+
+  // 3. Aegean -> Marmara via Dardanelles
+  const giFwd = router.routePortPair(piraeus, izmit);
+  assert.equal(giFwd.ok, true);
+  assert.notEqual(giFwd.land_audit?.status, "FAIL");
+
+  // 4. Negative tests near Turkish landmass: >65km inland (Ankara / Edirne) & coastal inland mountain chord (Bolu)
+  const ankara = router.routePortPair(pt("TRANK", 39.93, 32.86), constanta);
+  assert.equal(ankara.ok, false);
+  assert.ok(ankara.reason.includes("PORT_OUTSIDE_MARITIME_GRID"));
+
+  const edirne = router.routePortPair(pt("TREDN", 41.67, 26.56), marmara);
+  assert.equal(edirne.ok, false);
+  assert.ok(edirne.reason.includes("PORT_OUTSIDE_MARITIME_GRID"));
+
+  const boluInland = router.routePortPair(pt("TRBOL", 40.73, 31.61), constanta);
+  assert.equal(boluInland.ok, false);
+  assert.equal(boluInland.reason, "INDEPENDENT_LAND_INTERSECTION_FAIL");
+  assert.deepEqual(boluInland.points, []);
+});
