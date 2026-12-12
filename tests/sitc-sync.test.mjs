@@ -10,8 +10,11 @@ import {
   normalizePortCalls,
   normalizeDateTime,
   parseSitcTimestampMs,
+  compareCrossPortTimestamps,
+  comparePlannedVsActualTimestamp,
   mergePortCalls,
   splitVoyagePortCallBranches,
+  classifyVoyageCarrier,
   isSitcOperatedVoyage,
   createSitcSyncService
 } from "../server/lib/sitc-sync.mjs";
@@ -622,6 +625,318 @@ test("P9: HTTP /api/sitc/schedules returns explicit 504/502 error on V21 failure
     assert.equal(body.query_window.all_failed, true);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("P9-R2 Fix A: preserves raw V21 strings, marks TZ UNKNOWN, and isolates UNCERTAIN_TZ_BOUNDARY cross-port/hub comparisons", () => {
+  // 1. Raw V21 strings preserved faithfully on normalizePortCalls
+  const rawCalls = normalizePortCalls([
+    { itemNo: 1, portId: "JPTYO", eta: "2026,12,20,8,0", etd: "2026-12-20T14:00:00" },
+    { itemNo: 2, portId: "INMAA", eta: "2026-12-29T10:30:00", etd: "2026-12-30T18:00:00" }
+  ]);
+  assert.equal(rawCalls[0].eta_raw, "2026,12,20,8,0");
+  assert.equal(rawCalls[0].eta, "2026-12-20T08:00:00");
+  assert.equal(rawCalls[1].eta_raw, "2026-12-29T10:30:00");
+
+  // 2. Cross-port comparison explicitly detects TZ boundary uncertainty vs verified clear margins
+  const jpBorderline = compareCrossPortTimestamps({
+    tsA: "2026-12-20T08:00:00",
+    portA: "JPTYO",
+    tsB: "2026-12-20T14:30:00",
+    portB: "JPTYO",
+    minGapHours: 6,
+    crossSource: true
+  });
+  assert.equal(jpBorderline.status, "UNCERTAIN_TZ_BOUNDARY");
+  assert.equal(jpBorderline.tzAssumed, false);
+  assert.equal(jpBorderline.uncertaintyHours, 1);
+
+  const inClear = compareCrossPortTimestamps({
+    tsA: "2026-12-20T08:00:00",
+    portA: "INMAA",
+    tsB: "2026-12-20T18:00:00",
+    portB: "INMAA",
+    minGapHours: 6,
+    crossSource: true
+  });
+  assert.equal(inClear.status, "WITHIN_BOUNDS_TZ_UNVERIFIED");
+  assert.equal(inClear.uncertaintyHours, 2.5);
+
+  const etaVsAtaBorder = comparePlannedVsActualTimestamp({
+    plannedTs: "2026-12-20T10:00:00",
+    actualTs: "2026-12-20T09:30:00",
+    portCode: "JPTYO"
+  });
+  assert.equal(etaVsAtaBorder.status, "UNCERTAIN_TZ_BOUNDARY");
+
+  // 3. buildSchedulesQuery isolates borderline non-+08:00 hub connections instead of forcing yes/no
+  const sync = createSitcSyncService({ client: {} });
+  const snap = {
+    fetched_at: "2026-12-12T00:00:00Z",
+    voyages: [
+      {
+        voyage_id: "SITC A|1",
+        vessel_name: "SITC A",
+        voyage_number: "1",
+        carrier_name: "SITC",
+        port_calls: [
+          { itemNo: 1, portCode: "CNSHA", eta: "2026-12-18T08:00:00", etd: "2026-12-18T14:00:00", etd_raw: "2026-12-18T14:00:00" },
+          { itemNo: 2, portCode: "JPTYO", eta: "2026-12-21T08:00:00", etd: "2026-12-21T16:00:00", eta_raw: "2026-12-21T08:00:00" }
+        ]
+      },
+      {
+        voyage_id: "SITC B|2", // 6.5h at JPTYO (+09:00): straddles 6h +/- 1h uncertainty band -> UNCERTAIN_TZ_BOUNDARY
+        vessel_name: "SITC B",
+        voyage_number: "2",
+        carrier_name: "SITC",
+        port_calls: [
+          { itemNo: 1, portCode: "JPTYO", eta: "2026-12-21T12:00:00", etd: "2026-12-21T14:30:00", etd_raw: "2026-12-21T14:30:00" },
+          { itemNo: 2, portCode: "KRPUS", eta: "2026-12-24T08:00:00", etd: "2026-12-24T16:00:00", eta_raw: "2026-12-24T08:00:00" }
+        ]
+      },
+      {
+        voyage_id: "SITC C|3", // 12h at JPTYO: clearly above 6h + 1h band -> connectible (WITHIN_BOUNDS_TZ_UNVERIFIED)
+        vessel_name: "SITC C",
+        voyage_number: "3",
+        carrier_name: "SITC",
+        port_calls: [
+          { itemNo: 1, portCode: "JPTYO", eta: "2026-12-21T15:00:00", etd: "2026-12-21T20:00:00", etd_raw: "2026-12-21T20:00:00" },
+          { itemNo: 2, portCode: "KRPUS", eta: "2026-12-25T08:00:00", etd: "2026-12-25T16:00:00", eta_raw: "2026-12-25T08:00:00" }
+        ]
+      }
+    ]
+  };
+  const qRes = sync.buildSchedulesQuery(snap, { origin: "CNSHA", destination: "KRPUS", dateFrom: "2026-12-18" });
+  assert.ok(qRes.routingRules.time_basis.includes("V21 untagged LocalDateTime; timezone UNKNOWN"));
+  assert.equal(qRes.routingRules.tz_semantics_known, false);
+  assert.equal(qRes.transshipment1.length, 1);
+  assert.equal(qRes.transshipment1[0].legs[1].vessel, "SITC C");
+  assert.equal(qRes.transshipment1[0].time_semantics.tz_known, false);
+  assert.equal(qRes.uncertain_connections_count, 1);
+  assert.equal(qRes.uncertain_connections[0].hub, "JPTYO");
+  assert.equal(qRes.uncertain_connections[0].comparison.status, "UNCERTAIN_TZ_BOUNDARY");
+});
+
+test("P9-R2 Fix B: fixes all 4 false-drop/speed-bias cases (QINGDAO/XIN/CEBU/OSAKA), supports EBUS turnaround format, and preserves parallel splits", async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "sitc-p9r2-fixb-"));
+
+  // Case 1: SITC QINGDAO|2632S — non-monotonic itemNo 8(CNSHK)->7(VNDAD)->8(VNHPH) with ZERO time overlap keeps ALL 8 stops
+  const qingdaoRaw = [
+    { itemNo: 1, portId: "JPOSA", eta: "2026-12-26T15:00:00", etd: "2026-12-27T04:00:00" },
+    { itemNo: 2, portId: "JPUKB", eta: "2026-12-27T07:00:00", etd: "2026-12-27T13:00:00" },
+    { itemNo: 3, portId: "JPNGO", eta: "2026-12-28T06:00:00", etd: "2026-12-28T18:00:00" },
+    { itemNo: 4, portId: "JPYKK", eta: "2026-12-28T20:00:00", etd: "2026-12-29T05:00:00" },
+    { itemNo: 6, portId: "CNSHA", eta: "2027-01-01T15:00:00", etd: "2027-01-02T23:00:00" },
+    { itemNo: 7, portId: "VNDAD", eta: "2027-01-10T23:00:00", etd: "2027-01-11T12:00:00" },
+    { itemNo: 8, portId: "CNSHK", eta: "2027-01-09T13:00:00", etd: "2027-01-10T08:00:00" },
+    { itemNo: 8, portId: "VNHPH", eta: "2027-01-12T09:00:00", etd: "2027-01-13T12:00:00" }
+  ];
+  const qdSplit = splitVoyagePortCallBranches(qingdaoRaw);
+  assert.equal(qdSplit.hadConflict, false);
+  assert.equal(qdSplit.branches.length, 1);
+  assert.deepEqual(qdSplit.branches[0].map((c) => c.portCode), [
+    "JPOSA", "JPUKB", "JPNGO", "JPYKK", "CNSHA", "CNSHK", "VNDAD", "VNHPH"
+  ]);
+  assert.equal(qdSplit.branch_details[0].branch_status, "VERIFIED_CHRONOLOGICAL");
+  assert.equal(qdSplit.branch_details[0].itemno_reordered, true);
+
+  // Case 2: SITC XIN|2628S — itemNo 6(CNWNZ)->5(KRPUS)->6(CNSHA) keeps KRPUS cleanly
+  const xinRaw = [
+    { itemNo: 1, portId: "JPNGO", eta: "2026-12-14T07:00:00", etd: "2026-12-14T22:00:00" },
+    { itemNo: 5, portId: "KRPUS", eta: "2026-12-23T06:30:00", etd: "2026-12-24T07:00:00" },
+    { itemNo: 6, portId: "CNWNZ", eta: "2026-12-21T21:30:00", etd: "2026-12-22T15:00:00" },
+    { itemNo: 6, portId: "CNSHA", eta: "2026-12-25T08:00:00", etd: "2026-12-26T20:00:00" },
+    { itemNo: 7, portId: "KHSHV", eta: "2027-01-03T19:00:00", etd: "2027-01-05T00:00:00" }
+  ];
+  const xinSplit = splitVoyagePortCallBranches(xinRaw);
+  assert.equal(xinSplit.hadConflict, false);
+  assert.deepEqual(xinSplit.branches[0].map((c) => c.portCode), ["JPNGO", "CNWNZ", "KRPUS", "CNSHA", "KHSHV"]);
+
+  // Case 3: SITC CEBU|2619N — CNNGB preserved (EBUS wins cleanly; offline keeps AMBIGUOUS candidate instead of silent deletion)
+  const cebuRaw = [
+    { itemNo: 1, portId: "INMAA", eta: "2026-12-01T08:00:00", etd: "2026-12-03T07:00:00" },
+    { itemNo: 3, portId: "INHAL", eta: "2026-12-06T01:00:00", etd: "2026-12-08T06:00:00" },
+    { itemNo: 4, portId: "CNSHA", eta: "2026-12-16T01:00:00", etd: "2026-12-19T06:00:00" },
+    { itemNo: 4, portId: "CNTXG", eta: "2026-12-23T14:00:00", etd: "2026-12-24T19:00:00" },
+    { itemNo: 5, portId: "CNTAO", eta: "2026-12-26T01:00:00", etd: "2026-12-27T11:00:00" },
+    { itemNo: 6, portId: "CNNGB", eta: "2026-12-24T01:00:00", etd: "2026-12-25T10:00:00" },
+    { itemNo: 7, portId: "CNWNZ", eta: "2026-12-31T11:00:00", etd: "2027-01-01T02:00:00" },
+    { itemNo: 8, portId: "CNXMN", eta: "2027-01-02T12:00:00", etd: "2027-01-02T21:00:00" }
+  ];
+  const cebuOffline = splitVoyagePortCallBranches(cebuRaw);
+  assert.equal(cebuOffline.branch_details[0].confidence, "AMBIGUOUS");
+  assert.ok(cebuOffline.branches.some((b) => b.some((c) => c.portCode === "CNNGB")), "Offline CEBU must retain CNNGB candidate");
+  const cebuEbus = splitVoyagePortCallBranches(cebuRaw, { verifiedPortCodes: new Set(["INMAA", "INHAL", "CNSHA", "CNNGB"]) });
+  assert.equal(cebuEbus.branch_details[0].confidence, "CONFIRMED");
+  assert.equal(cebuEbus.branch_details[0].branch_status, "EBUS_VERIFIED");
+  assert.ok(cebuEbus.branches[0].some((c) => c.portCode === "CNNGB"));
+  assert.equal(cebuEbus.branches[0].some((c) => c.portCode === "CNTXG"), false);
+  assert.equal(cebuEbus.branch_details[0].conflict_candidates[0].portCode, "CNTXG");
+
+  // Case 4: SITC OSAKA|2662W — offline retains CNSHA AND CNTAG as AMBIGUOUS candidates (zero speed heuristic); EBUS confirms CNSHA
+  const osakaRaw = [
+    { itemNo: 1, portId: "JPTYO", eta: "2026-12-22T09:00:00", etd: "2026-12-22T18:00:00" },
+    { itemNo: 2, portId: "JPYOK", eta: "2026-12-22T21:00:00", etd: "2026-12-23T04:00:00" },
+    { itemNo: 3, portId: "JPNGO", eta: "2026-12-23T19:00:00", etd: "2026-12-24T02:00:00" },
+    { itemNo: 4, portId: "CNSHA", eta: "2026-12-24T10:00:00", etd: "2026-12-26T16:00:00" },
+    { itemNo: 4, portId: "CNTAG", eta: "2026-12-26T14:00:00", etd: "2026-12-27T04:00:00" }
+  ];
+  const osakaOffline = splitVoyagePortCallBranches(osakaRaw);
+  assert.equal(osakaOffline.branches.length, 2);
+  assert.equal(osakaOffline.branch_details[0].confidence, "AMBIGUOUS");
+  assert.equal(osakaOffline.branch_details[1].confidence, "AMBIGUOUS");
+  assert.ok(osakaOffline.branches[0].some((c) => c.portCode === "CNSHA"));
+  assert.ok(osakaOffline.branches[1].some((c) => c.portCode === "CNTAG"));
+
+  // Full syncNow integration test proving colon-paired EBUS voyageNo ("2619N:2620S") resolves CEBU|2619N while graceful on EBUS error
+  const mockClient = {
+    isConfigured: () => true,
+    async getAuthMeta() { return { configured: true, tokenValid: true }; },
+    async getShips() { return { items: [{ shipCode: "CEB", shipName: "SITC CEBU" }, { shipCode: "QDO", shipName: "SITC QINGDAO" }] }; },
+    async getCities() { return { items: [] }; },
+    async getVoyages({ portId, shipName } = {}) {
+      if (portId === "MYKCH") return { items: [] };
+      if (portId === "CNSHA") {
+        return {
+          items: [
+            { shipName: "SITC CEBU", shipCode: "CEB", voyNo: "2619N", carrierName: "SITC" },
+            { shipName: "SITC QINGDAO", shipCode: "QDO", voyNo: "2632S", carrierName: "SITC" }
+          ],
+          hasMore: false
+        };
+      }
+      if (shipName === "SITC CEBU") {
+        return { items: [{ shipName: "SITC CEBU", shipCode: "CEB", voyNo: "2619N", carrierName: "SITC", ports: cebuRaw }], hasMore: false };
+      }
+      if (shipName === "SITC QINGDAO") {
+        return { items: [{ shipName: "SITC QINGDAO", shipCode: "QDO", voyNo: "2632S", carrierName: "SITC", ports: qingdaoRaw }], hasMore: false };
+      }
+      return { items: [], hasMore: false };
+    }
+  };
+  const mockEbus = {
+    async getVesselMovement({ vesselName }) {
+      if (vesselName === "SITC CEBU") {
+        return {
+          ok: true,
+          calls: [
+            { voyageNo: "2618S:2619N", portCode: "INMAA" },
+            { voyageNo: "2618S:2619N", portCode: "INHAL" },
+            { voyageNo: "2619N:2620S", portCode: "CNSHA" },
+            { voyageNo: "2619N:2620S", portCode: "CNNGB" }
+          ]
+        };
+      }
+      return { ok: true, calls: [] };
+    }
+  };
+
+  try {
+    const sync = createSitcSyncService({ client: mockClient, ebusinessClient: mockEbus, ebusPaceMs: 0, cacheDir: tmp });
+    const res = await sync.syncNow({ force: true });
+    const cebuV = res.snapshot.voyages.find((v) => v.voyage_id === "SITC CEBU|2619N");
+    const qingdaoV = res.snapshot.voyages.find((v) => v.voyage_id === "SITC QINGDAO|2632S");
+    assert.ok(cebuV);
+    assert.equal(cebuV.branch_status, "EBUS_VERIFIED");
+    assert.ok(cebuV.port_calls.some((c) => c.portCode === "CNNGB"));
+    assert.ok(qingdaoV);
+    assert.ok(qingdaoV.port_calls.some((c) => c.portCode === "VNDAD"));
+
+    const cnshaNg = sync.buildSchedulesQuery(res.snapshot, { origin: "CNSHA", destination: "CNNGB", dateFrom: "2026-12-15" });
+    assert.equal(cnshaNg.direct.length, 1);
+    const vndadDirect = sync.buildSchedulesQuery(res.snapshot, { origin: "CNSHK", destination: "VNDAD", dateFrom: "2027-01-01" });
+    assert.equal(vndadDirect.direct.length, 1);
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("P9-R2 Fix C: carrier classification covers all 4 categories and removes SITC ship-name shortcut for blank/unknown carriers", async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "sitc-p9r2-fixc-"));
+
+  // 1. Direct classifier matrix across all 4 classes
+  assert.deepEqual(classifyVoyageCarrier({ carrierName: "SITC", shipName: "NYK FUTAGO" }), { isSitcOperated: true, status: "VERIFIED_SITC", carrierName: "SITC" });
+  assert.deepEqual(classifyVoyageCarrier({ carrierName: "SITC CONTAINER LINES", shipName: "SITC XIN" }), { isSitcOperated: true, status: "VERIFIED_SITC", carrierName: "SITC CONTAINER LINES" });
+  assert.equal(classifyVoyageCarrier({ carrierName: "青岛海利安", shipName: "SITC RENDE" }).status, "THIRD_PARTY_CARRIER");
+  assert.equal(classifyVoyageCarrier({ carrierName: "厦门外订舱", shipName: "SITC HAKATA" }).isSitcOperated, false);
+  // Critical fix: empty / blank / null / "-" / "UNKNOWN" carrier MUST NOT pass via ship.startsWith("SITC ")!
+  for (const blankVal of ["", "   ", null, undefined, "-", "UNKNOWN"]) {
+    const cls = classifyVoyageCarrier({ carrierName: blankVal, shipName: "SITC HAKATA" });
+    assert.equal(cls.isSitcOperated, false);
+    assert.equal(cls.status, "UNVERIFIED_CARRIER");
+    assert.equal(isSitcOperatedVoyage({ carrierName: blankVal, shipName: "SITC HAKATA" }), false);
+  }
+
+  // 2. End-to-end syncNow & buildSchedulesQuery reject unverified/blank-carrier SITC-named ships
+  const mockClient = {
+    isConfigured: () => true,
+    async getAuthMeta() { return { configured: true, tokenValid: true }; },
+    async getShips() { return { items: [{ shipCode: "SHK", shipName: "SITC HAKATA" }] }; },
+    async getCities() { return { items: [] }; },
+    async getVoyages({ portId, shipName } = {}) {
+      if (portId === "MYKCH") {
+        return {
+          items: [
+            { shipName: "SITC HAKATA", shipCode: "SHK", voyNo: "2631N", carrierName: "" },
+            { shipName: "SITC SHANGHAI", shipCode: "SSH", voyNo: "2635N", carrierName: "SITC" }
+          ],
+          hasMore: false
+        };
+      }
+      if (shipName === "SITC HAKATA") {
+        return {
+          items: [{
+            shipName: "SITC HAKATA", shipCode: "SHK", voyNo: "2631N", carrierName: "",
+            ports: [
+              { itemNo: 1, portId: "MYKCH", eta: "2026-12-15T06:00:00", etd: "2026-12-15T12:00:00" },
+              { itemNo: 2, portId: "CNSHK", eta: "2026-12-22T08:00:00", etd: "2026-12-22T18:00:00" }
+            ]
+          }]
+        };
+      }
+      if (shipName === "SITC SHANGHAI") {
+        return {
+          items: [{
+            shipName: "SITC SHANGHAI", shipCode: "SSH", voyNo: "2635N", carrierName: "SITC",
+            ports: [
+              { itemNo: 1, portId: "MYKCH", eta: "2026-12-16T06:00:00", etd: "2026-12-16T12:00:00" },
+              { itemNo: 2, portId: "CNSHK", eta: "2026-12-23T08:00:00", etd: "2026-12-23T18:00:00" }
+            ]
+          }]
+        };
+      }
+      return { items: [], hasMore: false };
+    }
+  };
+
+  try {
+    const sync = createSitcSyncService({ client: mockClient, ebusPaceMs: 0, cacheDir: tmp });
+    const res = await sync.syncNow({ force: true });
+    assert.equal(res.snapshot.voyages.some((v) => v.vessel_name === "SITC HAKATA"), false);
+    assert.equal(res.snapshot.stats.unverified_carrier_voyages, 1);
+
+    // Even if an unverified voyage object exists inside an older snapshot without carrier_name, buildSchedulesQuery must block it
+    const dirtySnap = {
+      fetched_at: "2026-12-12T00:00:00Z",
+      voyages: [
+        ...res.snapshot.voyages,
+        {
+          voyage_id: "SITC HAKATA|9999N",
+          vessel_name: "SITC HAKATA",
+          voyage_number: "9999N",
+          carrier_name: "",
+          port_calls: [
+            { itemNo: 1, portCode: "MYKCH", eta: "2026-12-15T06:00:00", etd: "2026-12-15T12:00:00" },
+            { itemNo: 2, portCode: "CNSHK", eta: "2026-12-20T08:00:00", etd: "2026-12-20T18:00:00" }
+          ]
+        }
+      ]
+    };
+    const qRes = sync.buildSchedulesQuery(dirtySnap, { origin: "MYKCH", destination: "CNSHK", dateFrom: "2026-12-14" });
+    assert.equal(qRes.direct.length, 1);
+    assert.equal(qRes.direct[0].legs[0].vessel, "SITC SHANGHAI");
+  } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }
 });

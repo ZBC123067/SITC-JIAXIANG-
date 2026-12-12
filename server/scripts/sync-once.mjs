@@ -1,10 +1,12 @@
 import { loadDotEnv } from "../index.mjs";
 import { createSitcClient } from "../lib/sitc-client.mjs";
+import { createEbusinessClient } from "../lib/ebusiness-client.mjs";
 import { createSitcSyncService } from "../lib/sitc-sync.mjs";
 
 loadDotEnv(process.cwd());
 const client = createSitcClient();
-const sync = createSitcSyncService({ client });
+const ebusinessClient = createEbusinessClient({});
+const sync = createSitcSyncService({ client, ebusinessClient });
 
 const res = await sync.syncNow({ force: true });
 if (res.error) {

@@ -180,7 +180,7 @@
       syncing: "同步中…",
       simBanner: "计划航线模拟 · 数据来自 SITC V21 计划船期 · 非实时船位",
       routeUnavailable: "路线暂不可绘制（海上路径不可达或缺乏核验港口坐标，已禁止直线穿越陆地）",
-      capPlanned: "计划船期 ETA/ETD · 已接入",
+      capPlanned: "计划船期 ETA/ETD · 时区未标",
       noRateYet: "待报价 (P3)",
       ratePendingNote: "当前聚焦 SITC 真实船期路由与计划航线模拟；正式报价将在后续阶段接入"
     },
@@ -342,7 +342,7 @@
       syncing: "Syncing…",
       simBanner: "Planned Route Simulation · SITC V21 Schedule Data · Not Real-Time Position",
       routeUnavailable: "Maritime route unavailable (land avoidance enforced, no straight-line fallback)",
-      capPlanned: "Planned ETA/ETD · Live",
+      capPlanned: "Planned ETA/ETD · TZ Unknown",
       noRateYet: "Quote pending (P3)",
       ratePendingNote: "Showing live SITC multi-leg schedules and time-driven route simulation"
     }
@@ -374,6 +374,8 @@
     routingRules: null,
     scheduleError: null,
     incompleteVoyagesCount: 0,
+    uncertainConnectionsCount: 0,
+    uncertainConnections: [],
     portSearchCache: new Map(),
     portSuggestCtrl: {},
     vesselSuggestCache: new Map(),
@@ -2284,8 +2286,13 @@
         ? `监测到 ${state.incompleteVoyagesCount} 条关联航次缺乏完整挂靠港序或有效时间戳，已排除不可靠计算。`
         : `${state.incompleteVoyagesCount} incomplete voyage records excluded from route assembly.`);
     }
+    if (state.uncertainConnectionsCount > 0) {
+      partialWarnings.push(zh
+        ? `另有 ${state.uncertainConnectionsCount} 条跨港/跨时区边界衔接时间处于 V21 时区未知不确定区间，已标为不确定且未强行判定衔接。`
+        : `${state.uncertainConnectionsCount} cross-meridian schedule connections fell inside the unknown-TZ uncertainty boundary and were withheld.`);
+    }
     const warningBannerHtml = partialWarnings.length
-      ? `<div class="empty-schedule-card" data-warning-card="incomplete-data" style="border-color:rgba(245,158,11,.45);background:rgba(245,158,11,.08);margin-bottom:8px;text-align:left;padding:8px 10px;"><strong style="color:#b45309;font-size:11px;">⚠️ ${escapeHtml(zh ? "数据完整性提示" : "Data Completeness Notice")}</strong><p style="margin:3px 0 0;font-size:11px;">${escapeHtml(partialWarnings.join(" "))}</p></div>`
+      ? `<div class="empty-schedule-card" data-warning-card="incomplete-data" style="border-color:rgba(245,158,11,.45);background:rgba(245,158,11,.08);margin-bottom:8px;text-align:left;padding:8px 10px;"><strong style="color:#b45309;font-size:11px;">⚠️ ${escapeHtml(zh ? "数据完整性与时区提示" : "Data & TZ Uncertainty Notice")}</strong><p style="margin:3px 0 0;font-size:11px;">${escapeHtml(partialWarnings.join(" "))}</p></div>`
       : "";
 
     if (!allList.length) {
@@ -2355,6 +2362,7 @@
           <div class="schedule-meta">
             <span class="tag ${transferClass}">${escapeHtml(transferBadge)}${escapeHtml(waitTag)}</span>
             <span class="tag route-tag">${escapeHtml(vesselsTag)}${escapeHtml(viaTag)}</span>
+            ${s.schedule_confidence === "AMBIGUOUS" ? `<span class="tag" title="${escapeHtml(s.ambiguity_reason || "")}" style="background:rgba(245,158,11,.14);color:#b45309">${escapeHtml(zh ? "待核实支线 (AMBIGUOUS)" : "Ambiguous branch")}</span>` : ""}
             ${s.sea_route_status === "unavailable" ? `<span class="tag" style="background:rgba(245,158,11,.14);color:#b45309">${escapeHtml(zh ? "路线暂不可绘制" : "Sea path unavailable")}</span>` : ""}
           </div>
           <div class="schedule-card-footer-tools">
@@ -2462,6 +2470,8 @@
         state.trans2Schedules = [];
         state.autoTier = "none";
         state.queryWindow = data?.query_window || null;
+        state.uncertainConnectionsCount = 0;
+        state.uncertainConnections = [];
         state.selectedSchedule = null;
         state.routingRules = null;
         updateSyncStatusUi();
@@ -2478,6 +2488,8 @@
       state.routingRules = data.routing_rules || null;
       state.queryWindow = data.query_window || null;
       state.incompleteVoyagesCount = Number(data.incomplete_voyages_count || data.query_window?.incomplete_voyages_count || 0);
+      state.uncertainConnectionsCount = Number(data.uncertain_connections_count || data.query_window?.uncertain_connections_count || 0);
+      state.uncertainConnections = Array.isArray(data.uncertain_connections) ? data.uncertain_connections : [];
       state.totalFound = data.total_found || null;
       state.directSchedules = Array.isArray(data.direct) ? data.direct : [];
       state.trans1Schedules = Array.isArray(data.transshipment1) ? data.transshipment1 : [];
@@ -2511,6 +2523,8 @@
       state.directSchedules = [];
       state.trans1Schedules = [];
       state.trans2Schedules = [];
+      state.uncertainConnectionsCount = 0;
+      state.uncertainConnections = [];
       state.queryWindow = null;
       state.selectedSchedule = null;
       updateQueryWindowBadge();
