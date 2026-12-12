@@ -7,6 +7,7 @@ import { createSitcSyncService } from "./lib/sitc-sync.mjs";
 import { createPortSearchService } from "./lib/port-search.mjs";
 import { createEbusinessClient } from "./lib/ebusiness-client.mjs";
 import { buildScheduleExcelXml, buildBatchTrackingExcelXml } from "./lib/excel-export.mjs";
+import { createMaritimeRouter } from "./lib/maritime-router.mjs";
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -96,7 +97,8 @@ export function createAppServer({
   syncService = null,
   client = null,
   portSearchService = null,
-  ebusinessClient = null
+  ebusinessClient = null,
+  maritimeRouter = null
 } = {}) {
   const sitcClient = client || createSitcClient({
     cacheDir: path.join(rootDir, "server/.cache")
@@ -112,6 +114,7 @@ export function createAppServer({
     getCoordRegistry: () => (typeof sitcSync.loadCoordRegistry === "function" ? sitcSync.loadCoordRegistry() : {})
   });
   const ebusClient = ebusinessClient || createEbusinessClient({});
+  const seaRouter = maritimeRouter || createMaritimeRouter({});
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -222,6 +225,10 @@ export function createAppServer({
               maxTransferHours
             });
 
+        const registry = typeof sitcSync.loadCoordRegistry === "function" ? await sitcSync.loadCoordRegistry() : {};
+        const mergedRegistry = { ...(snapshot?.ports || {}), ...(registry || {}) };
+        const enriched = seaRouter.enrichSchedulesResult(result, mergedRegistry);
+
         sendJson(res, 200, {
           ok: true,
           meta,
@@ -230,14 +237,57 @@ export function createAppServer({
           date: dateFrom,
           dateFrom,
           dateTo,
-          auto_tier: result.auto_tier || (result.direct.length ? "direct" : (result.transshipment1?.length ? "transshipment1" : (result.transshipment2?.length ? "transshipment2" : "none"))),
-          total_found: result.total_found || null,
-          direct: result.direct,
-          transshipment1: result.transshipment1 || [],
-          transshipment2: result.transshipment2 || [],
-          transshipment: result.transshipment,
-          routing_rules: result.routingRules || null,
-          query_window: result.query_window || null
+          auto_tier: enriched.auto_tier || (enriched.direct.length ? "direct" : (enriched.transshipment1?.length ? "transshipment1" : (enriched.transshipment2?.length ? "transshipment2" : "none"))),
+          total_found: enriched.total_found || null,
+          direct: enriched.direct,
+          transshipment1: enriched.transshipment1 || [],
+          transshipment2: enriched.transshipment2 || [],
+          transshipment: enriched.transshipment,
+          routing_rules: enriched.routingRules || null,
+          query_window: enriched.query_window || null,
+          sea_routing: {
+            engine: "arcnautical_ocean_grid_0.05deg",
+            strict_land_avoidance: true
+          }
+        });
+        return;
+      }
+
+      if (pathname === "/api/sitc/maritime-route" && (req.method === "GET" || req.method === "POST")) {
+        const { snapshot } = await sitcSync.getNetworkSnapshot();
+        const registry = typeof sitcSync.loadCoordRegistry === "function" ? await sitcSync.loadCoordRegistry() : {};
+        const mergedRegistry = { ...(snapshot?.ports || {}), ...(registry || {}) };
+
+        let stops = [];
+        if (req.method === "POST") {
+          const body = await readJsonBody(req);
+          if (Array.isArray(body?.portCalls) && body.portCalls.length) {
+            stops = body.portCalls;
+          } else if (Array.isArray(body?.ports) && body.ports.length) {
+            stops = body.ports;
+          } else if (body?.origin && body?.destination) {
+            stops = [body.origin, body.destination];
+          }
+        } else {
+          const portsCsv = url.searchParams.get("ports") || "";
+          if (portsCsv) {
+            stops = portsCsv.split(",").map((s) => s.trim()).filter(Boolean);
+          } else {
+            const orig = url.searchParams.get("origin") || "";
+            const dest = url.searchParams.get("destination") || "";
+            if (orig && dest) stops = [orig, dest];
+          }
+        }
+
+        if (stops.length < 2) {
+          sendJson(res, 400, { ok: false, code: "MISSING_PORTS", message: "请至少提供两个港口代码或挂靠序列" });
+          return;
+        }
+
+        const routeResult = seaRouter.routePortSequence(stops, mergedRegistry);
+        sendJson(res, 200, {
+          ok: routeResult.sea_route_status === "ok",
+          ...routeResult
         });
         return;
       }
