@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-import { createMaritimeRouter, isOpenOceanCoord, haversineKm } from "../server/lib/maritime-router.mjs";
+import { createMaritimeRouter, isOpenOceanCoord, haversineKm, toSeaGeoJson } from "../server/lib/maritime-router.mjs";
+import { auditSeaPathAgainstLand } from "../server/lib/land-intersection-audit.mjs";
 import { createSitcSyncService } from "../server/lib/sitc-sync.mjs";
 import { createAppServer } from "../server/index.mjs";
 
@@ -180,7 +181,84 @@ test("HTTP /api/sitc/schedules attaches itemNo-ordered multi-leg sea geometry an
     assert.equal(mrRes.ok, true);
     assert.equal(mrRes.sea_route_status, "ok");
     assert.ok(mrRes.sea_distance_km > 12500);
+    assert.ok(mrRes.sea_geojson && mrRes.sea_geojson.geometry);
+    assert.ok(mrRes.sea_land_audit && (mrRes.sea_land_audit.status === "PASS" || mrRes.sea_land_audit.status === "WARNING"));
   } finally {
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("Independent Natural Earth 1:10m land audit distinguishes terminals, canals, coastal warnings, inland failures, and antimeridian GeoJSON splits", () => {
+  const router = createMaritimeRouter();
+
+  // 1. Terminal harbor approach (< 12km) should not be misclassified as inland failure
+  const sgToKch = router.routePortPair("SGSIN", "MYKCH", REGISTRY);
+  assert.equal(sgToKch.ok, true);
+  assert.ok(sgToKch.land_audit);
+  assert.notEqual(sgToKch.land_audit.status, "FAIL");
+
+  // 2. Canal corridor (Suez / Panama) emits explicit WARNING instead of blind PASS
+  const suez = router.routePortPair(
+    { portCode: "SAJED", latitude: 21.485, longitude: 39.15, coordinate_verified: true },
+    { portCode: "GRPIR", latitude: 37.94, longitude: 23.63, coordinate_verified: true }
+  );
+  assert.equal(suez.ok, true);
+  assert.equal(suez.land_audit?.status, "WARNING");
+  assert.ok(suez.land_audit.warnings.some((w) => w.includes("CANAL_CORRIDOR_NE_LAND")));
+
+  const panama = router.routePortPair(
+    "USLAX",
+    { portCode: "USMIA", latitude: 25.77, longitude: -80.16, coordinate_verified: true },
+    REGISTRY
+  );
+  assert.equal(panama.ok, true);
+  assert.equal(panama.land_audit?.status, "WARNING");
+  assert.ok(panama.land_audit.warnings.some((w) => w.includes("Panama Canal")));
+
+  // 3. Direct Natural Earth audit rejects deep inland crossing & router never bypasses protection
+  const deepInlandAudit = auditSeaPathAgainstLand([
+    [31.345, 121.66], // CNSHA
+    [30.65, 104.06],  // Chengdu (deep inland!)
+    [22.48, 113.9]    // CNSHK
+  ]);
+  assert.equal(deepInlandAudit.status, "FAIL");
+  assert.equal(deepInlandAudit.reason, "INDEPENDENT_LAND_INTERSECTION_FAIL");
+  assert.ok(deepInlandAudit.interior_fail_hits > 50);
+
+  // Even with a permissive grid check bypassed via mocked coastal hops, NE audit blocks true land cuts
+  const neProtectedRouter = createMaritimeRouter({
+    oceanPathFinder: () => [
+      [121.66, 31.345],
+      [115.0, 30.0],
+      [113.9, 22.48]
+    ]
+  });
+  const neBlocked = neProtectedRouter.routePortPair("CNSHA", "CNSHK", REGISTRY);
+  assert.equal(neBlocked.ok, false);
+  assert.deepEqual(neBlocked.points, []);
+
+  // 4. Trans-Pacific JPTYO -> USLAX splits cleanly into valid RFC 7946 GeoJSON across +/-180 deg
+  const jpToLax = router.routePortPair("JPTYO", "USLAX", REGISTRY);
+  assert.equal(jpToLax.ok, true);
+  const geo = toSeaGeoJson(jpToLax.points);
+  assert.equal(geo.geometry.type, "MultiLineString");
+  assert.equal(geo.properties.antimeridian_split, true);
+  for (const part of geo.geometry.coordinates) {
+    assert.ok(part.length >= 2);
+    for (let i = 0; i < part.length; i += 1) {
+      const [lng, lat] = part[i];
+      assert.ok(lng >= -180 && lng <= 180, `GeoJSON lng out of [-180,180]: ${lng}`);
+      assert.ok(lat >= -90 && lat <= 90, `GeoJSON lat out of [-90,90]: ${lat}`);
+      if (i > 0) {
+        assert.ok(Math.abs(lng - part[i - 1][0]) < 3, `Cross-world jump detected in GeoJSON segment: ${part[i - 1][0]} -> ${lng}`);
+      }
+    }
+  }
+
+  // 5. All 4 deep inland river ports remain strictly blocked at 65km coastal threshold
+  for (const riverPort of ["IDPLM", "KHPPH", "CNZJG", "CNNKG"]) {
+    const blockedRiver = router.routePortPair(riverPort, "CNSHA", REGISTRY);
+    assert.equal(blockedRiver.ok, false);
+    assert.ok(blockedRiver.reason.includes("PORT_OUTSIDE_MARITIME_GRID"));
   }
 });

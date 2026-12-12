@@ -532,14 +532,14 @@
 
   const osmTiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (<a href="https://opendatacommons.org/licenses/odbl/" target="_blank" rel="noopener">ODbL</a>)'
   });
 
   let cartoLayers = null;
   function ensureCartoLayers(key) {
     if (cartoLayers && cartoLayers.key === key) return cartoLayers;
     const encoded = encodeURIComponent(key);
-    const cartoAttribution = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>';
+    const cartoAttribution = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (<a href="https://opendatacommons.org/licenses/odbl/" target="_blank" rel="noopener">ODbL</a>) &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>';
     const light = L.tileLayer(`https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=${encoded}`, {
       subdomains: "abcd", maxZoom: 20, attribution: cartoAttribution
     });
@@ -1956,6 +1956,9 @@
     state.routeSignature = signature;
     if (fit) fitRoute(true, true);
     initAndPlaySimulation(schedule, { autoPlay: true });
+    if (schedule.sea_land_audit?.status === "WARNING" && Array.isArray(schedule.sea_land_audit.warnings) && schedule.sea_land_audit.warnings.length) {
+      setStatus(`${portName(schedule.origin)} → ${portName(schedule.destination)} · ${state.lang === "zh" ? "独立岸线复核提示" : "Shoreline audit notice"} (${schedule.sea_land_audit.warnings[0]})`, "ok");
+    }
   }
 
   function renderRotationWidget(calls = null, badgeText = "V21") {

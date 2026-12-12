@@ -247,6 +247,7 @@ export function createAppServer({
           query_window: enriched.query_window || null,
           sea_routing: {
             engine: "arcnautical_ocean_grid_0.05deg",
+            independent_land_audit: "natural_earth_10m_land",
             strict_land_avoidance: true
           }
         });
@@ -285,9 +286,13 @@ export function createAppServer({
         }
 
         const routeResult = seaRouter.routePortSequence(stops, mergedRegistry);
+        const seaGeoJson = routeResult.sea_route_status === "ok" && typeof seaRouter.toSeaGeoJson === "function"
+          ? seaRouter.toSeaGeoJson(routeResult.sea_points)
+          : null;
         sendJson(res, 200, {
           ok: routeResult.sea_route_status === "ok",
-          ...routeResult
+          ...routeResult,
+          sea_geojson: seaGeoJson
         });
         return;
       }
