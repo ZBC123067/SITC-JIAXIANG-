@@ -180,7 +180,7 @@
       syncing: "同步中…",
       simBanner: "计划航线模拟 · 数据来自 SITC V21 计划船期 · 非实时船位",
       routeUnavailable: "路线暂不可绘制（海上路径不可达或缺乏核验港口坐标，已禁止直线穿越陆地）",
-      capPlanned: "计划船期 ETA/ETD · 时区未标",
+      capPlanned: "计划船期 ETA/ETD · 官网原历时间",
       noRateYet: "待报价 (P3)",
       ratePendingNote: "当前聚焦 SITC 真实船期路由与计划航线模拟；正式报价将在后续阶段接入"
     },
@@ -342,7 +342,7 @@
       syncing: "Syncing…",
       simBanner: "Planned Route Simulation · SITC V21 Schedule Data · Not Real-Time Position",
       routeUnavailable: "Maritime route unavailable (land avoidance enforced, no straight-line fallback)",
-      capPlanned: "Planned ETA/ETD · TZ Unknown",
+      capPlanned: "Planned ETA/ETD · Official Raw Time",
       noRateYet: "Quote pending (P3)",
       ratePendingNote: "Showing live SITC multi-leg schedules and time-driven route simulation"
     }
@@ -374,8 +374,8 @@
     routingRules: null,
     scheduleError: null,
     incompleteVoyagesCount: 0,
-    uncertainConnectionsCount: 0,
-    uncertainConnections: [],
+    impreciseDateTransfersSkipped: 0,
+    carrierFilter: null,
     portSearchCache: new Map(),
     portSuggestCtrl: {},
     vesselSuggestCache: new Map(),
@@ -2165,7 +2165,9 @@
     }
     const modeLabel = qw.mode === "live_segmented_merged"
       ? (zh ? `已分段拉取 ${qw.chunks_queried} 次合并` : `${qw.chunks_queried} live segments merged`)
-      : (zh ? "已命中实时快照窗口" : "Covered by synced window");
+      : qw.mode === "live_supplemental_merged"
+        ? (zh ? `已结合快照与按港实时补拉 (${qw.chunks_queried} 次)` : `Snapshot + live port merge (${qw.chunks_queried})`)
+        : (zh ? "已命中实时快照窗口" : "Covered by synced window");
     const warnPart = qw.partial_failure ? (zh ? ` · ⚠️ 部分分片失败 (${qw.chunks_failed})` : ` · Partial failure (${qw.chunks_failed})`) : "";
     const incompletePart = state.incompleteVoyagesCount > 0
       ? (zh ? ` · ⚠️ 已跳过 ${state.incompleteVoyagesCount} 条不完整航次` : ` · ${state.incompleteVoyagesCount} incomplete skipped`)
@@ -2286,16 +2288,31 @@
         ? `监测到 ${state.incompleteVoyagesCount} 条关联航次缺乏完整挂靠港序或有效时间戳，已排除不可靠计算。`
         : `${state.incompleteVoyagesCount} incomplete voyage records excluded from route assembly.`);
     }
-    if (state.uncertainConnectionsCount > 0) {
+    if (state.impreciseDateTransfersSkipped > 0) {
       partialWarnings.push(zh
-        ? `另有 ${state.uncertainConnectionsCount} 条跨港/跨时区边界衔接时间处于 V21 时区未知不确定区间，已标为不确定且未强行判定衔接。`
-        : `${state.uncertainConnectionsCount} cross-meridian schedule connections fell inside the unknown-TZ uncertainty boundary and were withheld.`);
+        ? `监测到 ${state.impreciseDateTransfersSkipped} 条仅含日期、缺乏精确时刻的航段，已跳过亚日级中转衔接估算。`
+        : `${state.impreciseDateTransfersSkipped} date-only calls skipped from sub-day transfer assembly.`);
+    }
+    if (state.carrierFilter?.excluded_total > 0) {
+      const sampleStr = (state.carrierFilter.excluded_carriers_sample || []).slice(0, 4).join("、");
+      partialWarnings.push(zh
+        ? `已过滤 ${state.carrierFilter.excluded_total} 条第三方外订舱或未核验承运人记录${sampleStr ? `（如 ${sampleStr}）` : ""}，仅展示已核验 SITC 自营航次。`
+        : `${state.carrierFilter.excluded_total} unverified or third-party carrier records excluded${sampleStr ? ` (${sampleStr})` : ""}.`);
     }
     const warningBannerHtml = partialWarnings.length
-      ? `<div class="empty-schedule-card" data-warning-card="incomplete-data" style="border-color:rgba(245,158,11,.45);background:rgba(245,158,11,.08);margin-bottom:8px;text-align:left;padding:8px 10px;"><strong style="color:#b45309;font-size:11px;">⚠️ ${escapeHtml(zh ? "数据完整性与时区提示" : "Data & TZ Uncertainty Notice")}</strong><p style="margin:3px 0 0;font-size:11px;">${escapeHtml(partialWarnings.join(" "))}</p></div>`
+      ? `<div class="empty-schedule-card" data-warning-card="incomplete-data" style="border-color:rgba(245,158,11,.45);background:rgba(245,158,11,.08);margin-bottom:8px;text-align:left;padding:8px 10px;"><strong style="color:#b45309;font-size:11px;">⚠️ ${escapeHtml(zh ? "数据完整性与承运人筛选提示" : "Data Completeness & Carrier Filter")}</strong><p style="margin:3px 0 0;font-size:11px;">${escapeHtml(partialWarnings.join(" "))}</p></div>`
       : "";
 
     if (!allList.length) {
+      if (state.carrierFilter?.hidden_by_carrier_filter_only) {
+        const carriersHint = (state.carrierFilter.excluded_carriers_sample || []).slice(0, 5).join("、");
+        $("scheduleList").innerHTML = `
+          <div class="empty-schedule-card" data-warning-card="carrier-filtered-empty" style="border-color:rgba(245,158,11,.45);background:rgba(245,158,11,.08);text-align:left;">
+            <strong style="color:#b45309;">⚠️ ${escapeHtml(portName($("originSelect").value))} → ${escapeHtml(portName(destination))} · ${escapeHtml(zh ? "已过滤非 SITC 自营/未核验承运人航次" : "Filtered unverified / third-party carriers")}</strong>
+            <p>${escapeHtml(zh ? `当前区间存在 ${state.carrierFilter.excluded_total} 条第三方外订舱或未核验承运人记录${carriersHint ? `（含 ${carriersHint}）` : ""}，因不符合 SITC 自营核验标准已予隔离；目前无已核验 SITC 自营直航/中转方案。` : `${state.carrierFilter.excluded_total} unverified/third-party carrier entries (${carriersHint || "—"}) were excluded; no verified SITC-operated schedule matched.`)}</p>
+          </div>`;
+        return;
+      }
       $("scheduleList").innerHTML = `
         ${warningBannerHtml}
         <div class="empty-schedule-card">
@@ -2470,8 +2487,8 @@
         state.trans2Schedules = [];
         state.autoTier = "none";
         state.queryWindow = data?.query_window || null;
-        state.uncertainConnectionsCount = 0;
-        state.uncertainConnections = [];
+        state.impreciseDateTransfersSkipped = 0;
+        state.carrierFilter = null;
         state.selectedSchedule = null;
         state.routingRules = null;
         updateSyncStatusUi();
@@ -2488,8 +2505,8 @@
       state.routingRules = data.routing_rules || null;
       state.queryWindow = data.query_window || null;
       state.incompleteVoyagesCount = Number(data.incomplete_voyages_count || data.query_window?.incomplete_voyages_count || 0);
-      state.uncertainConnectionsCount = Number(data.uncertain_connections_count || data.query_window?.uncertain_connections_count || 0);
-      state.uncertainConnections = Array.isArray(data.uncertain_connections) ? data.uncertain_connections : [];
+      state.impreciseDateTransfersSkipped = Number(data.imprecise_date_transfers_skipped || data.query_window?.imprecise_date_transfers_skipped || 0);
+      state.carrierFilter = data.carrier_filter || null;
       state.totalFound = data.total_found || null;
       state.directSchedules = Array.isArray(data.direct) ? data.direct : [];
       state.trans1Schedules = Array.isArray(data.transshipment1) ? data.transshipment1 : [];
@@ -2523,8 +2540,8 @@
       state.directSchedules = [];
       state.trans1Schedules = [];
       state.trans2Schedules = [];
-      state.uncertainConnectionsCount = 0;
-      state.uncertainConnections = [];
+      state.impreciseDateTransfersSkipped = 0;
+      state.carrierFilter = null;
       state.queryWindow = null;
       state.selectedSchedule = null;
       updateQueryWindowBadge();

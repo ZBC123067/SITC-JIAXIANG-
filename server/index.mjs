@@ -277,9 +277,10 @@ export function createAppServer({
           transshipment2: enriched.transshipment2 || [],
           transshipment: enriched.transshipment,
           incomplete_voyages_count: result.incomplete_voyages_count || 0,
-          uncertain_connections: result.uncertain_connections || [],
-          uncertain_connections_count: result.uncertain_connections_count || 0,
+          imprecise_date_transfers_skipped: result.imprecise_date_transfers_skipped || 0,
           ambiguous_schedules_count: result.ambiguous_schedules_count || 0,
+          carrier_filter: result.carrier_filter || null,
+          coverage: snapshot?.coverage || null,
           routing_rules: enriched.routingRules || null,
           query_window: enriched.query_window || null,
           sea_routing: {

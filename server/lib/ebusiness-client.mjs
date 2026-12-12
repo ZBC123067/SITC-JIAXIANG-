@@ -372,7 +372,8 @@ export function createEbusinessClient({
     vesselName = "",
     dateFrom = null,
     dateTo = null,
-    coordRegistry = {}
+    coordRegistry = {},
+    allowStaleOnError = true
   } = {}) {
     let code = String(vesselCode || "").trim().toUpperCase();
     let vesselMeta = { vesselCode: code, vesselName: String(vesselName || "").trim(), vesselNameCn: null };
@@ -440,14 +441,16 @@ export function createEbusinessClient({
       setCache(cacheKey, result);
       return { ok: true, ...result, cached: false };
     } catch (err) {
-      const stale = getCached(cacheKey, true);
-      if (stale) {
-        return {
-          ok: true,
-          ...stale.data,
-          stale_on_error: true,
-          error: err.message
-        };
+      if (allowStaleOnError) {
+        const stale = getCached(cacheKey, true);
+        if (stale) {
+          return {
+            ok: true,
+            ...stale.data,
+            stale_on_error: true,
+            error: err.message
+          };
+        }
       }
       throw err;
     }
