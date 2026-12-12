@@ -262,6 +262,27 @@ export function createAppServer({
         const mergedRegistry = { ...(snapshot?.ports || {}), ...(registry || {}) };
         const enriched = seaRouter.enrichSchedulesResult(result, mergedRegistry);
 
+        const enforceMapRouteEvidenceGuard = (items = []) => {
+          for (const s of items) {
+            if (!s) continue;
+            if (s.map_full_route_allowed === false || s.evidence_level === "QUERY_PAIR_EVIDENCE_ONLY") {
+              const reason = s.ambiguity_reason || "仅命中查询港对片段证据，未完成整船全挂靠港序核验，禁止绘制完整海运航线";
+              s.sea_route_status = "blocked_incomplete_rotation";
+              s.sea_route_error = reason;
+              for (const leg of s.legs || []) {
+                leg.sea_path_status = "blocked_incomplete_rotation";
+                leg.sea_points = [];
+                leg.sea_segments = [];
+                leg.sea_route_error = reason;
+              }
+            }
+          }
+        };
+        enforceMapRouteEvidenceGuard(enriched.direct);
+        enforceMapRouteEvidenceGuard(enriched.transshipment1);
+        enforceMapRouteEvidenceGuard(enriched.transshipment2);
+        enforceMapRouteEvidenceGuard(enriched.transshipment);
+
         sendJson(res, 200, {
           ok: true,
           meta,
@@ -279,6 +300,7 @@ export function createAppServer({
           incomplete_voyages_count: result.incomplete_voyages_count || 0,
           imprecise_date_transfers_skipped: result.imprecise_date_transfers_skipped || 0,
           ambiguous_schedules_count: result.ambiguous_schedules_count || 0,
+          query_pair_only_count: result.query_pair_only_count || 0,
           carrier_filter: result.carrier_filter || null,
           coverage: snapshot?.coverage || null,
           routing_rules: enriched.routingRules || null,

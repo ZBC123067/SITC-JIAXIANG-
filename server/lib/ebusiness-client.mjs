@@ -322,7 +322,10 @@ export function createEbusinessClient({
       }
       if (!resp.ok) {
         const msg = payload?.errorMessages?.join("; ") || payload?.message || `HTTP ${resp.status}`;
-        throw new Error(`SITC ebusiness error (${resp.status}): ${msg}`);
+        const httpErr = new Error(`SITC ebusiness error (${resp.status}): ${msg}`);
+        httpErr.status = resp.status;
+        httpErr.code = resp.status === 429 ? "EBUS_429" : `EBUS_HTTP_${resp.status}`;
+        throw httpErr;
       }
       if (payload && payload.success === false) {
         const msg = payload?.errorMessages?.join("; ") || payload?.errorCode || "Request rejected";
@@ -333,7 +336,10 @@ export function createEbusinessClient({
       return payload;
     } catch (err) {
       if (err?.name === "AbortError") {
-        throw new Error(`SITC ebusiness request timed out (${timeoutMs}ms)`);
+        const timeoutErr = new Error(`SITC ebusiness request timed out (${timeoutMs}ms)`);
+        timeoutErr.code = "EBUS_TIMEOUT";
+        timeoutErr.status = 504;
+        throw timeoutErr;
       }
       throw err;
     } finally {
