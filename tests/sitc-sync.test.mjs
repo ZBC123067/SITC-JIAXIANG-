@@ -1497,3 +1497,240 @@ test("P9-R4.1 Budget B1-B8: 18-request cap completion, exhaustion with partial/e
     await fs.rm(tmp, { recursive: true, force: true });
   }
 });
+
+test("P9-R4.1.2 P0-A: separates origin_only_fragments / destination_only_fragments from relevant_incomplete_voyages without false 222 inflation", async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "sitc-r412-p0a-"));
+  const origFrags = Array.from({ length: 5 }, (_, i) => ({
+    shipName: `SITC ORIGONLY ${i}`, shipCode: `O${i}`, voyNo: `271${i}E`, carrierName: "SITC",
+    ports: [{ itemNo: 1, portId: "JPTYO", eta: "2027-07-05T06:00:00", etd: "2027-07-05T12:00:00" }]
+  }));
+  const destFrags = Array.from({ length: 20 }, (_, i) => ({
+    shipName: `SITC DESTONLY ${i}`, shipCode: `D${i}`, voyNo: `272${i}N`, carrierName: "SITC",
+    ports: [{ itemNo: 1, portId: "CNSHA", eta: "2027-07-06T06:00:00", etd: "2027-07-06T12:00:00" }]
+  }));
+  const client = {
+    isConfigured: () => true,
+    async getAuthMeta() { return { configured: true, tokenValid: true }; },
+    async getCities() { return { items: [] }; },
+    async getVoyages({ portId, shipName, voyNo } = {}) {
+      if (shipName === "SITC GOOD" && voyNo === "2701W") {
+        return {
+          items: [{
+            shipName: "SITC GOOD", shipCode: "SGD", voyNo: "2701W", carrierName: "SITC",
+            ports: [
+              { itemNo: 1, portId: "JPTYO", eta: "2027-07-02T09:00:00", etd: "2027-07-02T18:00:00" },
+              { itemNo: 2, portId: "JPYOK", eta: "2027-07-03T06:00:00", etd: "2027-07-03T12:00:00" },
+              { itemNo: 3, portId: "CNSHA", eta: "2027-07-05T10:00:00", etd: "2027-07-05T20:00:00" }
+            ]
+          }],
+          hasMore: false
+        };
+      }
+      if (portId === "JPTYO") {
+        return {
+          items: [
+            {
+              shipName: "SITC GOOD", shipCode: "SGD", voyNo: "2701W", carrierName: "SITC",
+              ports: [{ itemNo: 1, portId: "JPTYO", eta: "2027-07-02T09:00:00", etd: "2027-07-02T18:00:00" }]
+            },
+            ...origFrags
+          ],
+          hasMore: false
+        };
+      }
+      if (portId === "CNSHA") {
+        return {
+          items: [
+            {
+              shipName: "SITC GOOD", shipCode: "SGD", voyNo: "2701W", carrierName: "SITC",
+              ports: [{ itemNo: 3, portId: "CNSHA", eta: "2027-07-05T10:00:00", etd: "2027-07-05T20:00:00" }]
+            },
+            ...destFrags
+          ],
+          hasMore: false
+        };
+      }
+      return { items: [], hasMore: false };
+    }
+  };
+
+  try {
+    const sync = createSitcSyncService({ client, cacheDir: path.join(tmp, "p0a") });
+    const snap = {
+      fetched_at: "2027-07-01T00:00:00Z",
+      window: { from: "2027-07-01", to: "2027-07-31", etdFrom: "2027-07-01", etdTo: "2027-07-31" },
+      coverage: { partial_fleet: true },
+      ports: {},
+      voyages: []
+    };
+    const r = await sync.queryExtendedSchedules(snap, {
+      origin: "JPTYO",
+      destination: "CNSHA",
+      dateFrom: "2027-07-01",
+      dateTo: "2027-07-10"
+    });
+    assert.equal(r.direct.length, 1);
+    assert.equal(r.direct[0].evidence_level, "FULL_ROTATION_VERIFIED");
+    assert.equal(r.incomplete_voyages_count, 0, "Unrelated extended port fragments must not inflate incomplete_voyages_count");
+    assert.equal(r.incomplete_breakdown.origin_only_fragments, 5);
+    assert.equal(r.incomplete_breakdown.destination_only_fragments, 20);
+    assert.equal(r.incomplete_breakdown.relevant_incomplete_voyages, 0);
+    assert.equal(r.incomplete_breakdown.unresolved_rotation_candidates, 0);
+    assert.equal(r.query_window.data_completeness, "complete");
+
+    const { server } = createAppServer({ rootDir: process.cwd(), syncService: sync, client });
+    await new Promise((res) => server.listen(0, "127.0.0.1", res));
+    try {
+      const h = await fetch(`http://127.0.0.1:${server.address().port}/api/sitc/schedules?origin=JPTYO&destination=CNSHA&dateFrom=2027-07-01&dateTo=2027-07-10`);
+      const body = await h.json();
+      assert.equal(body.incomplete_voyages_count, 0);
+      assert.equal(body.incomplete_breakdown.destination_only_fragments, 20);
+      assert.equal(body.incomplete_breakdown.origin_only_fragments, 5);
+    } finally {
+      await new Promise((res) => server.close(res));
+    }
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("P9-R4.1.2 P0-B: tracks recovery queue cap across 0/11/12/13/20 candidates, distinguishes queue_cap from budget_exhausted, and resumes without re-fetching recovered ships", async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "sitc-r412-p0b-"));
+
+  function makeNDirectPortClient(n) {
+    const shipCalls = [];
+    const vessels = Array.from({ length: n }, (_, idx) => {
+      const num = idx + 1;
+      const day = String(1 + Math.floor(idx / 2)).padStart(2, "0");
+      const arrDay = String(5 + Math.floor(idx / 2)).padStart(2, "0");
+      const hour = String(8 + (idx % 2) * 6).padStart(2, "0");
+      return {
+        shipName: `SITC QSHIP ${String(num).padStart(2, "0")}`,
+        shipCode: `Q${num}`,
+        voyNo: `27${String(num).padStart(2, "0")}W`,
+        dep: `2027-08-${day}T${hour}:00:00`,
+        arr: `2027-08-${arrDay}T10:00:00`
+      };
+    });
+    const client = {
+      isConfigured: () => true,
+      async getVoyages({ portId, shipName, voyNo } = {}) {
+        if (shipName && voyNo) {
+          shipCalls.push(`${shipName}|${voyNo}`);
+          const found = vessels.find((v) => v.shipName === shipName && v.voyNo === voyNo);
+          if (!found) return { items: [], hasMore: false };
+          return {
+            items: [{
+              shipName: found.shipName, shipCode: found.shipCode, voyNo: found.voyNo, carrierName: "SITC",
+              ports: [
+                { itemNo: 1, portId: "JPTYO", eta: found.dep, etd: found.dep },
+                { itemNo: 2, portId: "JPYOK", eta: found.dep.slice(0, 10) + "T20:00:00", etd: found.dep.slice(0, 10) + "T22:00:00" },
+                { itemNo: 3, portId: "CNSHA", eta: found.arr, etd: found.arr }
+              ]
+            }],
+            hasMore: false
+          };
+        }
+        if (portId === "JPTYO") {
+          return {
+            items: vessels.map((v) => ({
+              shipName: v.shipName, shipCode: v.shipCode, voyNo: v.voyNo, carrierName: "SITC",
+              ports: [{ itemNo: 1, portId: "JPTYO", eta: v.dep, etd: v.dep }]
+            })),
+            hasMore: false
+          };
+        }
+        if (portId === "CNSHA") {
+          return {
+            items: vessels.map((v) => ({
+              shipName: v.shipName, shipCode: v.shipCode, voyNo: v.voyNo, carrierName: "SITC",
+              ports: [{ itemNo: 3, portId: "CNSHA", eta: v.arr, etd: v.arr }]
+            })),
+            hasMore: false
+          };
+        }
+        return { items: [], hasMore: false };
+      }
+    };
+    return { client, shipCalls };
+  }
+
+  const snapBase = { fetched_at: "2027-08-01T00:00:00Z", window: { from: "2027-08-01", to: "2027-08-28" }, coverage: { partial_fleet: true }, voyages: [] };
+
+  try {
+    // 1) 0, 11, 12 candidates within batchLimit=12 and budgetMax=40 -> all processed cleanly without queue cap
+    for (const count of [0, 11, 12]) {
+      const { client } = makeNDirectPortClient(count);
+      const sync = createSitcSyncService({ client, extendedBudgetMax: 40, cacheDir: path.join(tmp, `n-${count}`) });
+      const r = await sync.queryExtendedSchedules(snapBase, { origin: "JPTYO", destination: "CNSHA", dateFrom: "2027-08-01", dateTo: "2027-08-20", limit: 20 });
+      assert.equal(r.query_window.candidates_total, count);
+      assert.equal(r.query_window.candidates_processed, count);
+      assert.equal(r.query_window.candidates_unresolved, 0);
+      assert.equal(r.query_window.queue_cap_reached, false);
+      assert.equal(r.query_window.budget_exhausted, false);
+      assert.equal(r.query_window.data_completeness, "complete");
+    }
+
+    // 2) 13 candidates with budgetMax=40 (budget NOT exhausted, queue cap=12 triggers cleanly -> 2nd query recovers #13 without re-calling #1..#12)
+    const { client: c13, shipCalls: sc13 } = makeNDirectPortClient(13);
+    const sync13 = createSitcSyncService({ client: c13, extendedBudgetMax: 40, cacheDir: path.join(tmp, "n-13") });
+    const r13a = await sync13.queryExtendedSchedules(snapBase, { origin: "JPTYO", destination: "CNSHA", dateFrom: "2027-08-01", dateTo: "2027-08-20", limit: 20 });
+    assert.equal(sc13.length, 12);
+    assert.equal(r13a.query_window.candidates_total, 13);
+    assert.equal(r13a.query_window.candidates_processed, 12);
+    assert.equal(r13a.query_window.candidates_unresolved, 1);
+    assert.equal(r13a.query_window.deferred_by_queue_cap, 1);
+    assert.equal(r13a.query_window.deferred_by_budget, 0);
+    assert.equal(r13a.query_window.queue_cap_reached, true);
+    assert.equal(r13a.query_window.budget_exhausted, false);
+    assert.equal(r13a.query_window.all_failed, false);
+    assert.equal(r13a.query_window.data_completeness, "partial_queue_capped");
+    assert.equal(r13a.query_window.recovery_queue.deferred_candidates[0].baseId, "SITC QSHIP 13|2713W");
+    assert.equal(r13a.query_window.recovery_queue.deferred_candidates[0].reason, "queue_cap_limit");
+    assert.equal(r13a.direct.find((d) => d.legs[0].vessel === "SITC QSHIP 13").evidence_level, "QUERY_PAIR_EVIDENCE_ONLY");
+
+    // 2nd query: pre-hydrates 1..12 from cache (0 duplicate HTTP calls), fetches ONLY ship #13!
+    const r13b = await sync13.queryExtendedSchedules(snapBase, { origin: "JPTYO", destination: "CNSHA", dateFrom: "2027-08-01", dateTo: "2027-08-20", limit: 20 });
+    assert.equal(sc13.length, 13, "Second query must NOT re-request already recovered ships 1..12");
+    assert.equal(r13b.query_window.candidates_total, 13);
+    assert.equal(r13b.query_window.candidates_processed, 13);
+    assert.equal(r13b.query_window.candidates_unresolved, 0);
+    assert.equal(r13b.query_window.recovery_queue.candidates_cached_reused, 12);
+    assert.equal(r13b.query_window.queue_cap_reached, false);
+    assert.equal(r13b.query_window.data_completeness, "complete");
+    assert.equal(r13b.direct.find((d) => d.legs[0].vessel === "SITC QSHIP 13").evidence_level, "FULL_ROTATION_VERIFIED");
+
+    // 3) 20 candidates with generous budget=40 -> 12 + 8 across two queries
+    const { client: c20, shipCalls: sc20 } = makeNDirectPortClient(20);
+    const sync20 = createSitcSyncService({ client: c20, extendedBudgetMax: 40, cacheDir: path.join(tmp, "n-20-gen") });
+    const r20a = await sync20.queryExtendedSchedules(snapBase, { origin: "JPTYO", destination: "CNSHA", dateFrom: "2027-08-01", dateTo: "2027-08-20", limit: 25 });
+    assert.equal(r20a.query_window.candidates_total, 20);
+    assert.equal(r20a.query_window.candidates_processed, 12);
+    assert.equal(r20a.query_window.deferred_by_queue_cap, 8);
+    assert.equal(r20a.query_window.queue_cap_reached, true);
+    assert.equal(r20a.query_window.budget_exhausted, false);
+
+    const r20b = await sync20.queryExtendedSchedules(snapBase, { origin: "JPTYO", destination: "CNSHA", dateFrom: "2027-08-01", dateTo: "2027-08-20", limit: 25 });
+    assert.equal(sc20.length, 20);
+    assert.equal(r20b.query_window.candidates_total, 20);
+    assert.equal(r20b.query_window.candidates_processed, 20);
+    assert.equal(r20b.query_window.candidates_unresolved, 0);
+    assert.equal(r20b.query_window.recovery_queue.candidates_cached_reused, 12);
+    assert.equal(r20b.query_window.data_completeness, "complete");
+
+    // 4) 20 candidates hitting default budget=18 BEFORE batchCap=12? Let's test default 18 budget: 2 port chunks leave 16 budget slots, or budgetMax=10 leaves 8 recovery slots -> BOTH budget_exhausted (4 in batch) AND deferred_by_queue_cap (8 beyond 12) tracked simultaneously!
+    const { client: c20Bud } = makeNDirectPortClient(20);
+    const sync20Bud = createSitcSyncService({ client: c20Bud, extendedBudgetMax: 10, maxRecoveryBatch: 12, cacheDir: path.join(tmp, "n-20-bud") });
+    const r20Bud = await sync20Bud.queryExtendedSchedules(snapBase, { origin: "JPTYO", destination: "CNSHA", dateFrom: "2027-08-01", dateTo: "2027-08-20", limit: 25 });
+    assert.equal(r20Bud.query_window.candidates_total, 20);
+    assert.equal(r20Bud.query_window.candidates_processed, 8); // 10 max - 2 port chunks = 8
+    assert.equal(r20Bud.query_window.deferred_by_budget, 4); // slots 9..12 inside batch stopped by budget
+    assert.equal(r20Bud.query_window.deferred_by_queue_cap, 8); // slots 13..20 deferred by queue cap
+    assert.equal(r20Bud.query_window.candidates_unresolved, 12);
+    assert.equal(r20Bud.query_window.budget_exhausted, true);
+    assert.equal(r20Bud.query_window.queue_cap_reached, true);
+    assert.equal(r20Bud.query_window.data_completeness, "partial_budget_exhausted");
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});

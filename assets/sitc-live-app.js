@@ -1990,7 +1990,8 @@
     if (fit) fitRoute(true, true);
     initAndPlaySimulation(schedule, { autoPlay: true });
     if (schedule.sea_land_audit?.status === "WARNING" && Array.isArray(schedule.sea_land_audit.warnings) && schedule.sea_land_audit.warnings.length) {
-      setStatus(`${portName(schedule.origin)} → ${portName(schedule.destination)} · ${state.lang === "zh" ? "独立岸线复核提示" : "Shoreline audit notice"} (${schedule.sea_land_audit.warnings[0]})`, "ok");
+      const uiState = deriveQueryCompletenessUiState();
+      setStatus(`${portName(schedule.origin)} → ${portName(schedule.destination)} · ${state.lang === "zh" ? "独立岸线复核提示" : "Shoreline audit notice"} (${schedule.sea_land_audit.warnings[0]})`, uiState.level !== "ok" ? "warn" : "ok");
     }
   }
 
@@ -2082,15 +2083,148 @@
     });
   }
 
+  function deriveQueryCompletenessUiState() {
+    const zh = state.lang === "zh";
+    const qw = state.queryWindow;
+    const rq = qw?.recovery_queue || null;
+    const budgetExhausted = Boolean(qw?.budget_exhausted);
+    const partialFailure = Boolean(qw?.partial_failure);
+    const allFailed = Boolean(qw?.all_failed);
+    const queueCapReached = Boolean(qw?.queue_cap_reached || rq?.queue_cap_reached);
+    const candidatesTotal = Number(qw?.candidates_total ?? rq?.candidates_total ?? 0);
+    const candidatesProcessed = Number(qw?.candidates_processed ?? rq?.candidates_processed ?? 0);
+    const candidatesUnresolved = Number(qw?.candidates_unresolved ?? rq?.candidates_unresolved ?? 0);
+    const deferredByQueueCap = Number(qw?.deferred_by_queue_cap ?? rq?.deferred_by_queue_cap ?? 0);
+    const relevantIncomplete = Number(
+      qw?.incomplete_breakdown?.relevant_incomplete_voyages ??
+      qw?.incomplete_voyages_count ??
+      state.incompleteVoyagesCount ??
+      0
+    );
+    const queryPairOnlyCount = Number(qw?.query_pair_only_schedules_count ?? 0);
+    const isStale = Boolean(state.syncMeta?.is_stale || qw?.data_completeness === "stale_snapshot_fallback");
+
+    if (state.scheduleError || qw?.data_completeness === "api_failed") {
+      return {
+        category: "failed",
+        level: "error",
+        isGlobalPartial: true,
+        isComplete: false,
+        budgetExhausted,
+        queueCapReached,
+        partialFailure,
+        isStale,
+        candidatesTotal,
+        candidatesProcessed,
+        candidatesUnresolved,
+        deferredByQueueCap,
+        relevantIncomplete,
+        queryPairOnlyCount,
+        shortNotice: zh ? `接口查询失败 (${state.scheduleError?.code || "ERROR"})` : `API error (${state.scheduleError?.code || "ERROR"})`,
+        warningItems: []
+      };
+    }
+
+    const warningItems = [];
+    const shortTokens = [];
+
+    if (budgetExhausted) {
+      const scopesStr = (qw?.unfetched_scopes || []).filter((s) => !s.startsWith("queue_cap:")).slice(0, 3).join("、");
+      warningItems.push(zh
+        ? `实时补拉请求已达单次预算上限 (${qw.budget_used}/${qw.budget_max}${scopesStr ? `，未完成范围如 ${scopesStr}` : ""})；以下结果未全量覆盖，不完整查询不等同于官方无船期。`
+        : `Live fetch budget exhausted (${qw.budget_used}/${qw.budget_max}); results are partial.`);
+      shortTokens.push(zh ? `预算上限 ${qw.budget_used}/${qw.budget_max}` : `Budget ${qw.budget_used}/${qw.budget_max}`);
+    }
+    if (queueCapReached || candidatesUnresolved > 0) {
+      const remQueue = deferredByQueueCap > 0 ? deferredByQueueCap : candidatesUnresolved;
+      const deferredHint = (rq?.deferred_candidates || []).slice(0, 3).map((d) => d.baseId).join("、");
+      warningItems.push(zh
+        ? `候选恢复队列共 ${candidatesTotal} 条，本轮已处理 ${candidatesProcessed} 条，尚有 ${candidatesUnresolved} 条候选未完成整船恢复${queueCapReached ? `（含 ${remQueue} 条受单轮 12 条队列容量限制暂缓${deferredHint ? `：${deferredHint}` : ""}）` : ""}${deferredByQueueCap > 0 ? "；已验证航线可正常浏览，再次查询将顺延恢复剩余候选。" : "。"}`
+        : `Recovery queue processed ${candidatesProcessed}/${candidatesTotal}; ${candidatesUnresolved} candidate(s) remaining${queueCapReached ? ` (${remQueue} queued beyond 12-item cap)` : ""}.`);
+      shortTokens.push(zh
+        ? `尚有 ${candidatesUnresolved}/${candidatesTotal} 条候选未处理`
+        : `${candidatesUnresolved}/${candidatesTotal} candidates pending`);
+    }
+    if (partialFailure) {
+      warningItems.push(zh
+        ? `部分 V21 扩展窗口分片请求失败 (${qw.chunks_failed}/${qw.chunks_queried})，以下仅展示成功拉取/缓存结果，数据可能不完整。`
+        : `Partial V21 fetch failure (${qw.chunks_failed}/${qw.chunks_queried} failed); results may be incomplete.`);
+      shortTokens.push(zh ? `部分分片失败 (${qw.chunks_failed})` : `Partial failure (${qw.chunks_failed})`);
+    }
+    if (queryPairOnlyCount > 0) {
+      warningItems.push(zh
+        ? `当前结果含 ${queryPairOnlyCount} 条仅命中查询港对的片段记录，缺少整船挂靠港序或分支核验，已禁止其进入中转拼接及完整航线绘制。`
+        : `${queryPairOnlyCount} query-pair-only record(s) downgraded and excluded from transshipment & full-route map geometry.`);
+      shortTokens.push(zh ? `${queryPairOnlyCount} 条仅港对证据` : `${queryPairOnlyCount} query-pair only`);
+    }
+    if (relevantIncomplete > 0) {
+      warningItems.push(zh
+        ? `监测到 ${relevantIncomplete} 条与当前查询直接相关的航次缺乏完整挂靠或有效时间戳，已排除不可靠计算。`
+        : `${relevantIncomplete} relevant incomplete voyage record(s) excluded from calculation.`);
+      shortTokens.push(zh ? `${relevantIncomplete} 条关联不完整` : `${relevantIncomplete} incomplete`);
+    }
+    if (state.impreciseDateTransfersSkipped > 0) {
+      warningItems.push(zh
+        ? `监测到 ${state.impreciseDateTransfersSkipped} 条仅含日期、缺乏精确时刻的航段，已跳过亚日级中转衔接估算。`
+        : `${state.impreciseDateTransfersSkipped} date-only call(s) skipped from sub-day transfer assembly.`);
+    }
+    if (state.carrierFilter?.excluded_total > 0) {
+      const sampleStr = (state.carrierFilter.excluded_carriers_sample || []).slice(0, 4).join("、");
+      warningItems.push(zh
+        ? `已过滤 ${state.carrierFilter.excluded_total} 条第三方外订舱或未核验承运人记录${sampleStr ? `（如 ${sampleStr}）` : ""}，仅展示已核验 SITC 自营航次。`
+        : `${state.carrierFilter.excluded_total} unverified or third-party carrier records excluded${sampleStr ? ` (${sampleStr})` : ""}.`);
+    }
+    if (isStale) {
+      shortTokens.push(zh ? "缓存/非最新同步数据" : "Stale cache data");
+      if (!budgetExhausted && !partialFailure) {
+        warningItems.push(zh ? "当前显示来自本地缓存/较早同步快照（非实时最新），建议确认或点击“刷新同步”。" : "Showing cached/stale snapshot data.");
+      }
+    }
+
+    const isGlobalPartial = Boolean(
+      budgetExhausted ||
+      partialFailure ||
+      allFailed ||
+      queueCapReached ||
+      candidatesUnresolved > 0 ||
+      relevantIncomplete > 0 ||
+      queryPairOnlyCount > 0 ||
+      (qw?.data_completeness && !["complete", "api_failed"].includes(qw.data_completeness))
+    );
+    const category = isGlobalPartial ? "partial" : (isStale ? "stale" : "complete");
+    const level = category === "complete" ? "ok" : "warn";
+    return {
+      category,
+      level,
+      isGlobalPartial,
+      isComplete: level === "ok",
+      budgetExhausted,
+      queueCapReached,
+      partialFailure,
+      isStale,
+      candidatesTotal,
+      candidatesProcessed,
+      candidatesUnresolved,
+      deferredByQueueCap,
+      relevantIncomplete,
+      queryPairOnlyCount,
+      shortNotice: shortTokens.join(" · "),
+      warningItems
+    };
+  }
+
   function renderFloatingSchedule(schedule) {
     const rate = selectedRate(schedule.destination, schedule.etd);
     const legPorts = [schedule.origin, ...(schedule.legs || []).map((l) => l.to)];
     const intermediate = legPorts.slice(1, -1);
     const isQueryPairOnly = schedule.evidence_level === "QUERY_PAIR_EVIDENCE_ONLY" || schedule.map_full_route_allowed === false;
+    const uiState = deriveQueryCompletenessUiState();
     const zh = state.lang === "zh";
     $("floatKicker").textContent = isQueryPairOnly
       ? `⚠️ ${zh ? "仅港对片段证据（缺完整挂靠港序）" : "Query-Pair Evidence Only"}`
-      : (rate.locked ? `★ ${t("agreementLocked")} · ${rate.code}` : `★ ${t("baseRate")}`);
+      : uiState.level === "warn"
+        ? `${rate.locked ? `★ ${t("agreementLocked")} · ${rate.code}` : `★ ${t("baseRate")}`} · ⚠️ ${zh ? "局部/待补全查询" : "Partial Query"}`
+        : (rate.locked ? `★ ${t("agreementLocked")} · ${rate.code}` : `★ ${t("baseRate")}`);
     $("floatTitle").textContent = `${portName(schedule.origin)} → ${portName(schedule.destination)}`;
     $("floatSub").textContent = isQueryPairOnly
       ? (zh ? "已降级展示 · 不得视为已核验完整航线" : "Downgraded · Unverified full rotation")
@@ -2099,9 +2233,12 @@
         : `${t("direct")} · ${schedule.transfers} ${t("transit")}`);
     $("floatRate20").textContent = rate.hasRate ? `USD ${rate.rate20}` : t("noRateYet");
     $("floatRate40").textContent = rate.hasRate ? `USD ${rate.rate40}` : t("noRateYet");
+    const basePriceNote = rate.hasRate ? `${rate.includes || ""} · FT ${rate.ft || ""}` : t("ratePendingNote");
     $("floatPriceNote").textContent = isQueryPairOnly
       ? (schedule.ambiguity_reason || (zh ? "仅从按港扩展接口命中端点记录，未取得整船全挂靠港序" : "Missing full port rotation evidence"))
-      : (rate.hasRate ? `${rate.includes || ""} · FT ${rate.ft || ""}` : t("ratePendingNote"));
+      : (uiState.level === "warn" && uiState.shortNotice
+        ? `⚠️ ${zh ? `当前路线已核验，但整个查询未全量完成（${uiState.shortNotice}）。` : `Route verified, but query is incomplete (${uiState.shortNotice}).`} ${basePriceNote}`
+        : basePriceNote);
     $("floatVessel").textContent = (schedule.legs || []).map((l) => `${l.vessel} ${l.voyage}`).join(" → ");
     $("floatRouteText").textContent = isQueryPairOnly
       ? (zh ? `仅端点参考：${portName(schedule.origin)} → ${portName(schedule.destination)}（完整挂靠未验证）` : `Endpoints only: ${schedule.origin} → ${schedule.destination}`)
@@ -2146,8 +2283,10 @@
     updateSelectedScheduleCard(schedule.id);
     renderFloatingSchedule(schedule);
     if (showCard && state.view === "schedule") $("floatingCard").classList.add("show");
+    const uiState = deriveQueryCompletenessUiState();
+    const zh = state.lang === "zh";
     if (schedule.map_full_route_allowed === false || schedule.sea_route_status === "blocked_incomplete_rotation" || schedule.evidence_level === "QUERY_PAIR_EVIDENCE_ONLY") {
-      const warnText = state.lang === "zh"
+      const warnText = zh
         ? "仅命中查询港对片段证据（缺少完整挂靠港序或分支核验），已禁止绘制为完整海运航线"
         : "Query-pair fragment only (full port rotation unverified); full sea trajectory blocked";
       if ($("floatRouteText")) $("floatRouteText").textContent = warnText;
@@ -2155,8 +2294,12 @@
     } else if (schedule.sea_route_status && schedule.sea_route_status !== "ok") {
       if ($("floatRouteText")) $("floatRouteText").textContent = t("routeUnavailable");
       setStatus(t("routeUnavailable"), "warn");
+    } else if (uiState.level !== "ok") {
+      const shownText = zh ? "已显示当前验证航线" : t("routeShown");
+      const suffix = uiState.shortNotice ? ` · ⚠️ ${zh ? "整次查询未全量完成：" : "Partial query: "}${uiState.shortNotice}` : "";
+      setStatus(`${portName(schedule.origin)} → ${portName(schedule.destination)} · ${shownText}${suffix}`, "warn");
     } else {
-      setStatus(`${portName(schedule.origin)} → ${portName(schedule.destination)} · ${t("routeShown")}`, state.syncMeta.is_stale ? "warn" : "ok");
+      setStatus(`${portName(schedule.origin)} → ${portName(schedule.destination)} · ${t("routeShown")}`, "ok");
     }
   }
 
@@ -2200,22 +2343,17 @@
         : `Window: ${from} ~ ${to} (${span}d) · Direct-first · Sorted by ETD · Max 8`;
       return;
     }
+    const uiState = deriveQueryCompletenessUiState();
     const modeLabel = qw.mode === "live_segmented_merged"
       ? (zh ? `已分段拉取 ${qw.chunks_queried} 次合并` : `${qw.chunks_queried} live segments merged`)
       : qw.mode === "live_supplemental_merged"
         ? (zh ? `已结合快照与按港实时补拉 (${qw.chunks_queried} 次)` : `Snapshot + live port merge (${qw.chunks_queried})`)
         : (zh ? "已命中实时快照窗口" : "Covered by synced window");
-    const warnPart = qw.partial_failure ? (zh ? ` · ⚠️ 部分分片失败 (${qw.chunks_failed})` : ` · Partial failure (${qw.chunks_failed})`) : "";
-    const budgetPart = qw.budget_exhausted
-      ? (zh ? ` · ⚠️ 查询预算上限 (${qw.budget_used}/${qw.budget_max})` : ` · ⚠️ Budget limit (${qw.budget_used}/${qw.budget_max})`)
-      : "";
-    const incompletePart = state.incompleteVoyagesCount > 0
-      ? (zh ? ` · ⚠️ 已跳过 ${state.incompleteVoyagesCount} 条不完整航次` : ` · ${state.incompleteVoyagesCount} incomplete skipped`)
-      : "";
+    const statusSuffix = uiState.shortNotice ? ` · ⚠️ ${uiState.shortNotice}` : "";
     const upd = state.syncMeta?.fetched_at ? formatSyncTimestamp(state.syncMeta.fetched_at) : "—";
     el.textContent = zh
-      ? `查询区间：${qw.date_from} ~ ${qw.date_to}（${qw.span_days} 天 · ${modeLabel}${budgetPart}${warnPart}${incompletePart}）· 更新于 ${upd}`
-      : `Window: ${qw.date_from} ~ ${qw.date_to} (${qw.span_days}d · ${modeLabel}${budgetPart}${warnPart}${incompletePart}) · Updated ${upd}`;
+      ? `查询区间：${qw.date_from} ~ ${qw.date_to}（${qw.span_days} 天 · ${modeLabel}${statusSuffix}）· 更新于 ${upd}`
+      : `Window: ${qw.date_from} ~ ${qw.date_to} (${qw.span_days}d · ${modeLabel}${statusSuffix}) · Updated ${upd}`;
   }
 
   function activeTierSchedules() {
@@ -2317,39 +2455,8 @@
       return;
     }
 
-    const partialWarnings = [];
-    if (state.queryWindow?.budget_exhausted) {
-      const scopesStr = (state.queryWindow.unfetched_scopes || []).slice(0, 3).join("、");
-      partialWarnings.push(zh
-        ? `实时补拉请求已达单次预算上限 (${state.queryWindow.budget_used}/${state.queryWindow.budget_max}${scopesStr ? `，未完成范围如 ${scopesStr}` : ""})；以下结果未全量覆盖，不完整查询不等同于官方无船期。`
-        : `Live fetch budget exhausted (${state.queryWindow.budget_used}/${state.queryWindow.budget_max}); results are incomplete.`);
-    }
-    if (state.queryWindow?.partial_failure) {
-      partialWarnings.push(zh
-        ? `部分 V21 扩展窗口分片请求失败 (${state.queryWindow.chunks_failed}/${state.queryWindow.chunks_queried})，以下仅展示成功拉取/缓存结果，数据可能不完整。`
-        : `Partial V21 fetch failure (${state.queryWindow.chunks_failed}/${state.queryWindow.chunks_queried} failed); results may be incomplete.`);
-    }
-    if (state.queryWindow?.query_pair_only_count > 0) {
-      partialWarnings.push(zh
-        ? `当前含 ${state.queryWindow.query_pair_only_count} 条仅命中查询港对的片段记录，缺少整船挂靠港序或分支核验，已限制其不得进入中转拼接及完整航线绘制。`
-        : `${state.queryWindow.query_pair_only_count} query-pair-only record(s) downgraded and excluded from transshipment & full-route map geometry.`);
-    }
-    if (state.incompleteVoyagesCount > 0) {
-      partialWarnings.push(zh
-        ? `监测到 ${state.incompleteVoyagesCount} 条关联航次缺乏完整挂靠港序或有效时间戳，已排除不可靠计算。`
-        : `${state.incompleteVoyagesCount} incomplete voyage records excluded from route assembly.`);
-    }
-    if (state.impreciseDateTransfersSkipped > 0) {
-      partialWarnings.push(zh
-        ? `监测到 ${state.impreciseDateTransfersSkipped} 条仅含日期、缺乏精确时刻的航段，已跳过亚日级中转衔接估算。`
-        : `${state.impreciseDateTransfersSkipped} date-only calls skipped from sub-day transfer assembly.`);
-    }
-    if (state.carrierFilter?.excluded_total > 0) {
-      const sampleStr = (state.carrierFilter.excluded_carriers_sample || []).slice(0, 4).join("、");
-      partialWarnings.push(zh
-        ? `已过滤 ${state.carrierFilter.excluded_total} 条第三方外订舱或未核验承运人记录${sampleStr ? `（如 ${sampleStr}）` : ""}，仅展示已核验 SITC 自营航次。`
-        : `${state.carrierFilter.excluded_total} unverified or third-party carrier records excluded${sampleStr ? ` (${sampleStr})` : ""}.`);
-    }
+    const uiState = deriveQueryCompletenessUiState();
+    const partialWarnings = uiState.warningItems;
     const warningBannerHtml = partialWarnings.length
       ? `<div class="empty-schedule-card" data-warning-card="incomplete-data" style="border-color:rgba(245,158,11,.45);background:rgba(245,158,11,.08);margin-bottom:8px;text-align:left;padding:8px 10px;"><strong style="color:#b45309;font-size:11px;">⚠️ ${escapeHtml(zh ? "数据完整性与承运人筛选提示" : "Data Completeness & Carrier Filter")}</strong><p style="margin:3px 0 0;font-size:11px;">${escapeHtml(partialWarnings.join(" "))}</p></div>`
       : "";
@@ -2569,7 +2676,12 @@
       state.syncMeta = data.meta || state.syncMeta;
       state.routingRules = data.routing_rules || null;
       state.queryWindow = data.query_window || null;
-      state.incompleteVoyagesCount = Number(data.incomplete_voyages_count || data.query_window?.incomplete_voyages_count || 0);
+      state.incompleteVoyagesCount = Number(
+        data.incomplete_breakdown?.relevant_incomplete_voyages ??
+        data.incomplete_voyages_count ??
+        data.query_window?.incomplete_voyages_count ??
+        0
+      );
       state.impreciseDateTransfersSkipped = Number(data.imprecise_date_transfers_skipped || data.query_window?.imprecise_date_transfers_skipped || 0);
       state.carrierFilter = data.carrier_filter || null;
       state.totalFound = data.total_found || null;
@@ -2596,10 +2708,15 @@
           clearMapRoute();
           $("floatingCard").classList.remove("show");
         }
-        if (state.queryWindow?.budget_exhausted) {
+        const uiState = deriveQueryCompletenessUiState();
+        if (uiState.budgetExhausted) {
           setStatus(state.lang === "zh"
             ? `${portName(origin)} → ${portName(destination)} · 补拉预算已耗尽 (${state.queryWindow.budget_used}/${state.queryWindow.budget_max})，不代表无船期`
             : `${origin} → ${destination} · Query budget exhausted`, "warn");
+        } else if (uiState.queueCapReached || uiState.candidatesUnresolved > 0) {
+          setStatus(state.lang === "zh"
+            ? `${portName(origin)} → ${portName(destination)} · ${uiState.shortNotice}，当前空结果不代表无船期`
+            : `${origin} → ${destination} · ${uiState.shortNotice}`, "warn");
         } else {
           setStatus(`${portName(origin)} → ${portName(destination)} · ${t("noScheduleData")}`, "warn");
         }
