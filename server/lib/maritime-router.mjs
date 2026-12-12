@@ -3,6 +3,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { findOceanPath } from "@arcnautical/maritime-routing";
+import { auditSeaPathAgainstLand, mergeLandAudits } from "./land-intersection-audit.mjs";
 
 const GRID_RES = 0.05;
 const LON_CELLS = 7200;
@@ -27,9 +28,11 @@ function ensureOpenOceanGrid() {
   const seedIdx = seedIy * LON_CELLS + seedIx;
   ocean[seedIdx >> 3] |= 1 << (seedIdx & 7);
 
-  const queue = [seedIdx];
+  const queue = new Int32Array(LON_CELLS * LAT_CELLS);
   let head = 0;
-  while (head < queue.length) {
+  let tail = 0;
+  queue[tail++] = seedIdx;
+  while (head < tail) {
     const idx = queue[head++];
     const ix = idx % LON_CELLS;
     const iy = (idx - ix) / LON_CELLS;
@@ -46,7 +49,7 @@ function ensureOpenOceanGrid() {
         const bit = 1 << (nIdx & 7);
         if ((raw[byte] & bit) && !(ocean[byte] & bit)) {
           ocean[byte] |= bit;
-          queue.push(nIdx);
+          queue[tail++] = nIdx;
         }
       }
     }
@@ -222,6 +225,61 @@ function resolvePortCoord(portOrCode, registry = {}) {
   return { code: code || "UNKNOWN", missing: true };
 }
 
+function splitAntimeridianSegments(pointsLatLng) {
+  if (!Array.isArray(pointsLatLng) || pointsLatLng.length < 2) return [];
+  const lines = [[]];
+  let prevWrapLng = normalizeLng180(pointsLatLng[0][1]);
+  lines[0].push([Math.round(prevWrapLng * 10000) / 10000, Math.round(pointsLatLng[0][0] * 10000) / 10000]);
+
+  for (let i = 1; i < pointsLatLng.length; i += 1) {
+    const prevLat = pointsLatLng[i - 1][0];
+    const [lat, unwrappedLng] = pointsLatLng[i];
+    const prevContLng = pointsLatLng[i - 1][1];
+    const dLng = unwrappedLng - prevContLng;
+    const prevWrapped = normalizeLng180(prevContLng);
+    const currWrapped = normalizeLng180(unwrappedLng);
+
+    if (Math.abs(currWrapped - prevWrapped) > 180) {
+      const boundary = dLng >= 0 ? 180 : -180;
+      const frac = Math.abs(dLng) > 1e-9 ? Math.abs(boundary - prevWrapped) / Math.abs(dLng) : 0.5;
+      const clampedFrac = Math.min(1, Math.max(0, frac));
+      const crossLat = Math.round((prevLat + (lat - prevLat) * clampedFrac) * 10000) / 10000;
+      const curLine = lines[lines.length - 1];
+      if (Math.abs(prevWrapped - boundary) > 1e-4) {
+        curLine.push([boundary, crossLat]);
+      }
+      const nextStartLng = -boundary;
+      lines.push([[nextStartLng, crossLat]]);
+      if (Math.abs(currWrapped - nextStartLng) > 1e-4) {
+        lines[lines.length - 1].push([Math.round(currWrapped * 10000) / 10000, Math.round(lat * 10000) / 10000]);
+      }
+    } else {
+      lines[lines.length - 1].push([Math.round(currWrapped * 10000) / 10000, Math.round(lat * 10000) / 10000]);
+    }
+  }
+  return lines.filter((line) => line.length >= 2);
+}
+
+/**
+ * Convert continuous [lat, lng] sea points into RFC 7946 GeoJSON (splitting cleanly at +/-180 deg).
+ */
+export function toSeaGeoJson(seaPoints = []) {
+  const lines = splitAntimeridianSegments(seaPoints);
+  if (!lines.length) return null;
+  if (lines.length === 1) {
+    return {
+      type: "Feature",
+      properties: { antimeridian_split: false },
+      geometry: { type: "LineString", coordinates: lines[0] }
+    };
+  }
+  return {
+    type: "Feature",
+    properties: { antimeridian_split: true },
+    geometry: { type: "MultiLineString", coordinates: lines }
+  };
+}
+
 export function createMaritimeRouter({ maxCacheEntries = 2500, oceanPathFinder = findOceanPath } = {}) {
   const pairCache = new Map();
 
@@ -302,10 +360,30 @@ export function createMaritimeRouter({ maxCacheEntries = 2500, oceanPathFinder =
       };
     }
 
+    const landAudit = auditSeaPathAgainstLand(finalPath);
+    if (landAudit.status === "FAIL") {
+      return {
+        ok: false,
+        reason: landAudit.reason || "INDEPENDENT_LAND_INTERSECTION_FAIL",
+        land_audit: landAudit,
+        from_port: a.code,
+        to_port: b.code,
+        points: [],
+        distance_km: 0
+      };
+    }
+
     const entry = {
       ok: true,
       points: finalPath,
-      distance_km: pathDistanceKm(finalPath)
+      distance_km: pathDistanceKm(finalPath),
+      land_audit: {
+        status: landAudit.status,
+        dataset: landAudit.dataset,
+        max_depth_km: landAudit.max_depth_km,
+        max_span_km: landAudit.max_span_km,
+        warnings: landAudit.warnings
+      }
     };
     if (pairCache.size >= maxCacheEntries) {
       const oldest = pairCache.keys().next().value;
@@ -321,6 +399,7 @@ export function createMaritimeRouter({ maxCacheEntries = 2500, oceanPathFinder =
         sea_route_status: "unavailable",
         sea_route_reason: "INSUFFICIENT_STOPS",
         sea_route_source: "arcnautical_ocean_grid_0.05deg",
+        sea_land_audit: null,
         sea_points: [],
         sea_segments: [],
         sea_distance_km: 0
@@ -329,6 +408,7 @@ export function createMaritimeRouter({ maxCacheEntries = 2500, oceanPathFinder =
 
     const merged = [];
     const segments = [];
+    const segAudits = [];
     let totalKm = 0;
     let cursorLng = seedLng;
 
@@ -339,6 +419,7 @@ export function createMaritimeRouter({ maxCacheEntries = 2500, oceanPathFinder =
           sea_route_status: "unavailable",
           sea_route_reason: res.reason || "SEA_PATH_FAILED",
           sea_route_source: "arcnautical_ocean_grid_0.05deg",
+          sea_land_audit: res.land_audit || null,
           sea_points: [],
           sea_segments: [...segments, res],
           sea_distance_km: 0
@@ -346,11 +427,13 @@ export function createMaritimeRouter({ maxCacheEntries = 2500, oceanPathFinder =
       }
       const aligned = unwrapLatLngSeries(res.points, cursorLng);
       cursorLng = aligned[aligned.length - 1][1];
+      if (res.land_audit) segAudits.push(res.land_audit);
       segments.push({
         from_port: res.from_port,
         to_port: res.to_port,
         status: "ok",
         distance_km: res.distance_km,
+        land_audit: res.land_audit || null,
         points: aligned
       });
       totalKm += res.distance_km;
@@ -366,6 +449,7 @@ export function createMaritimeRouter({ maxCacheEntries = 2500, oceanPathFinder =
       sea_route_status: "ok",
       sea_route_reason: null,
       sea_route_source: "arcnautical_ocean_grid_0.05deg",
+      sea_land_audit: mergeLandAudits(segAudits),
       sea_points: merged,
       sea_segments: segments,
       sea_distance_km: Math.round(totalKm * 10) / 10
@@ -378,12 +462,14 @@ export function createMaritimeRouter({ maxCacheEntries = 2500, oceanPathFinder =
     let allOk = true;
     let failReason = null;
     let totalKm = 0;
+    const legAudits = [];
 
     const enrichedLegs = schedule.legs.map((leg) => {
       const stops = Array.isArray(leg.portCalls) && leg.portCalls.length >= 2
         ? leg.portCalls
         : [leg.from, leg.to].filter(Boolean);
       const res = routePortSequence(stops, registry, seedLng);
+      if (res.sea_land_audit) legAudits.push(res.sea_land_audit);
       if (res.sea_route_status !== "ok") {
         allOk = false;
         failReason = failReason || res.sea_route_reason;
@@ -395,6 +481,7 @@ export function createMaritimeRouter({ maxCacheEntries = 2500, oceanPathFinder =
         ...leg,
         sea_path_status: res.sea_route_status,
         sea_path_reason: res.sea_route_reason,
+        sea_land_audit: res.sea_land_audit || null,
         sea_points: res.sea_points,
         sea_segments: res.sea_segments,
         sea_distance_km: res.sea_distance_km
@@ -406,6 +493,7 @@ export function createMaritimeRouter({ maxCacheEntries = 2500, oceanPathFinder =
       sea_route_status: allOk ? "ok" : "unavailable",
       sea_route_reason: allOk ? null : failReason,
       sea_route_source: "arcnautical_ocean_grid_0.05deg",
+      sea_land_audit: allOk ? mergeLandAudits(legAudits) : (legAudits.find((a) => a.status === "FAIL") || legAudits[0] || null),
       sea_total_distance_km: allOk ? Math.round(totalKm * 10) / 10 : 0,
       legs: enrichedLegs
     };
@@ -441,6 +529,7 @@ export function createMaritimeRouter({ maxCacheEntries = 2500, oceanPathFinder =
     routePortSequence,
     enrichSchedule,
     enrichSchedulesResult,
+    toSeaGeoJson,
     isOpenOceanCoord,
     clearCache: () => pairCache.clear()
   };

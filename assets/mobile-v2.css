@@ -158,6 +158,25 @@ textarea{
     display:none!important;
   }
 
+  body[data-mobile-screen="map"] .leaflet-control-attribution{
+    display:block!important;
+    position:fixed!important;
+    top:calc(var(--v2-mobile-header-height) + env(safe-area-inset-top) + 6px)!important;
+    left:8px!important;
+    right:auto!important;
+    bottom:auto!important;
+    margin:0!important;
+    padding:2px 7px!important;
+    border-radius:8px!important;
+    font-size:8.5px!important;
+    line-height:1.25!important;
+    max-width:calc(100vw - 84px);
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    z-index:1800!important;
+  }
+
   /* Replace the dense desktop toolbar with a native-style mobile app bar. */
   .topbar{
     display:none!important;
