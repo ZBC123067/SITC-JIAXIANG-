@@ -10,8 +10,7 @@ import {
   normalizePortCalls,
   normalizeDateTime,
   parseSitcTimestampMs,
-  compareCrossPortTimestamps,
-  comparePlannedVsActualTimestamp,
+  hasCalendarTimePrecision,
   mergePortCalls,
   splitVoyagePortCallBranches,
   classifyVoyageCarrier,
@@ -19,6 +18,7 @@ import {
   createSitcSyncService
 } from "../server/lib/sitc-sync.mjs";
 import { createSitcClient, SitcApiError } from "../server/lib/sitc-client.mjs";
+import { createEbusinessClient } from "../server/lib/ebusiness-client.mjs";
 import { createAppServer } from "../server/index.mjs";
 
 test("normalizeDateTime converts Java LocalDateTime array and comma strings to ISO 8601", () => {
@@ -404,7 +404,7 @@ test("buildSchedulesQuery sorts by ETD ascending within tier, enforces 8-sailing
 test("P9: parseSitcTimestampMs rejects invalid calendar dates and is invariant across host TZ settings", () => {
   assert.equal(parseSitcTimestampMs("2026-02-30T10:00:00"), null);
   assert.equal(parseSitcTimestampMs("2026-13-01"), null);
-  assert.equal(parseSitcTimestampMs("2026-12-20T08:00:00"), Date.parse("2026-12-20T08:00:00+08:00"));
+  assert.equal(parseSitcTimestampMs("2026-12-20T08:00:00"), Date.UTC(2026, 11, 20, 8, 0, 0));
   assert.equal(parseSitcTimestampMs("2026-12-20T00:00:00Z"), Date.parse("2026-12-20T00:00:00Z"));
 
   const probeScript = `
@@ -629,93 +629,97 @@ test("P9: HTTP /api/sitc/schedules returns explicit 504/502 error on V21 failure
   }
 });
 
-test("P9-R2 Fix A: preserves raw V21 strings, marks TZ UNKNOWN, and isolates UNCERTAIN_TZ_BOUNDARY cross-port/hub comparisons", () => {
-  // 1. Raw V21 strings preserved faithfully on normalizePortCalls
-  const rawCalls = normalizePortCalls([
-    { itemNo: 1, portId: "JPTYO", eta: "2026,12,20,8,0", etd: "2026-12-20T14:00:00" },
-    { itemNo: 2, portId: "INMAA", eta: "2026-12-29T10:30:00", etd: "2026-12-30T18:00:00" }
+test("P9-R4 Time Semantics: official raw calendar comparisons without TZ conversion across JP->CN, CN->VN, IN->CN, same-port, OS TZ, EBUS, boundaries, and date-only fallback", () => {
+  // 8a. Incomplete date-only precision is preserved verbatim without fabricating T00:00:00
+  assert.equal(normalizeDateTime([2026, 12, 20]), "2026-12-20");
+  assert.equal(normalizeDateTime("2026,12,20"), "2026-12-20");
+  assert.equal(normalizeDateTime("2026-12-20"), "2026-12-20");
+  assert.equal(hasCalendarTimePrecision("2026-12-20"), false);
+  assert.equal(hasCalendarTimePrecision("2026-12-20T08:00:00"), true);
+
+  // Raw V21 strings retained cleanly
+  const calls = normalizePortCalls([
+    { itemNo: 1, portId: "JPTYO", eta: "2026,12,31,18,0", etd: "2026-12-31T23:30:00" },
+    { itemNo: 2, portId: "CNSHA", eta: "2027-01-03T05:30:00", etd: "2027-01-03T18:00:00" },
+    { itemNo: 3, portId: "VNHPH", eta: "2027-01-07T10:30:00", etd: "2027-01-08T10:30:00" }
   ]);
-  assert.equal(rawCalls[0].eta_raw, "2026,12,20,8,0");
-  assert.equal(rawCalls[0].eta, "2026-12-20T08:00:00");
-  assert.equal(rawCalls[1].eta_raw, "2026-12-29T10:30:00");
+  assert.equal(calls[0].eta_raw, "2026,12,31,18,0");
+  assert.equal(calls[0].etd_raw, "2026-12-31T23:30:00");
 
-  // 2. Cross-port comparison explicitly detects TZ boundary uncertainty vs verified clear margins
-  const jpBorderline = compareCrossPortTimestamps({
-    tsA: "2026-12-20T08:00:00",
-    portA: "JPTYO",
-    tsB: "2026-12-20T14:30:00",
-    portB: "JPTYO",
-    minGapHours: 6,
-    crossSource: true
-  });
-  assert.equal(jpBorderline.status, "UNCERTAIN_TZ_BOUNDARY");
-  assert.equal(jpBorderline.tzAssumed, false);
-  assert.equal(jpBorderline.uncertaintyHours, 1);
+  // 5. Cross-OS TZ invariance (UTC, America/New_York, Asia/Shanghai) for 1/2/3/4/6/7
+  const probe = `
+    import { createSitcSyncService, parseSitcTimestampMs } from "./server/lib/sitc-sync.mjs";
+    const sync = createSitcSyncService({ client: {} });
+    const snap = {
+      fetched_at: "2026-12-12T00:00:00Z",
+      voyages: [
+        // JP -> CN -> VN (crossing midnight, Dec 31 -> Jan 01 month/year boundary, no TZ offset shifts!)
+        {
+          voyage_id: "SITC R4A|1", vessel_name: "SITC R4A", voyage_number: "1N", carrier_name: "SITC",
+          port_calls: [
+            { itemNo: 1, portCode: "JPTYO", eta: "2026-12-31T18:00:00", etd: "2026-12-31T23:30:00", etd_raw: "2026-12-31T23:30:00" },
+            { itemNo: 2, portCode: "CNSHA", eta: "2027-01-03T05:30:00", etd: "2027-01-03T18:00:00", eta_raw: "2027-01-03T05:30:00" },
+            { itemNo: 3, portCode: "VNHPH", eta: "2027-01-07T10:30:00", etd: "2027-01-08T10:30:00", eta_raw: "2027-01-07T10:30:00" }
+          ]
+        },
+        // IN -> CN direct + 6.5h same-port JPTYO transfer (must accept exact 6.5h >= 6h without artificial TZ uncertainty!)
+        {
+          voyage_id: "SITC R4B|2", vessel_name: "SITC R4B", voyage_number: "2S", carrier_name: "SITC",
+          port_calls: [
+            { itemNo: 1, portCode: "INMAA", eta: "2026-12-20T06:00:00", etd: "2026-12-20T14:00:00" },
+            { itemNo: 2, portCode: "JPTYO", eta: "2026-12-31T17:00:00", etd: "2026-12-31T18:00:00" },
+            { itemNo: 3, portCode: "CNSHA", eta: "2027-01-05T14:00:00", etd: "2027-01-06T08:00:00" }
+          ]
+        },
+        // Insufficient date-only precision on sub-day hop (must degrade safely instead of guessing 00:00:00)
+        {
+          voyage_id: "SITC R4C|3", vessel_name: "SITC R4C", voyage_number: "3N", carrier_name: "SITC",
+          port_calls: [
+            { itemNo: 1, portCode: "CNSHA", eta: "2027-01-04", etd: "2027-01-04" },
+            { itemNo: 2, portCode: "KRPUS", eta: "2027-01-07T12:00:00", etd: "2027-01-08T12:00:00" }
+          ]
+        }
+      ]
+    };
+    const jpCn = sync.buildSchedulesQuery(snap, { origin: "JPTYO", destination: "CNSHA", dateFrom: "2026-12-30" });
+    const cnVn = sync.buildSchedulesQuery(snap, { origin: "CNSHA", destination: "VNHPH", dateFrom: "2027-01-01" });
+    const inCn = sync.buildSchedulesQuery(snap, { origin: "INMAA", destination: "CNSHA", dateFrom: "2026-12-19" });
+    const inToCnViaJp = sync.buildSchedulesQuery(snap, { origin: "INMAA", destination: "VNHPH", dateFrom: "2026-12-19" });
+    const dateOnlySubday = sync.buildSchedulesQuery(snap, { origin: "JPTYO", destination: "KRPUS", dateFrom: "2026-12-30" });
+    const ebusDiffHours = (parseSitcTimestampMs("2026-12-31T19:00:00") - parseSitcTimestampMs("2026-12-31T18:00:00")) / 3600000;
+    const r4a = jpCn.direct.find((d) => d.legs[0].vessel === "SITC R4A");
+    console.log(JSON.stringify({
+      basis: jpCn.routingRules.time_basis,
+      jpCnHours: r4a.total_transit_hours,
+      cnVnHours: cnVn.direct[0].total_transit_hours,
+      inCnHours: inCn.direct[0].total_transit_hours,
+      sameHubWait: inToCnViaJp.transshipment1[0].total_wait_hours,
+      impreciseSkipped: dateOnlySubday.imprecise_date_transfers_skipped,
+      dateOnlyKrpusCount: dateOnlySubday.transshipment1.length,
+      ebusDiffHours,
+      hasUncertainField: "uncertain_connections" in jpCn
+    }));
+  `;
+  const runTz = (tz) => JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", probe], {
+    cwd: process.cwd(),
+    env: { ...process.env, TZ: tz },
+    encoding: "utf8"
+  }));
+  const sh = runTz("Asia/Shanghai");
+  const ny = runTz("America/New_York");
+  const utc = runTz("UTC");
+  assert.deepEqual(utc, sh);
+  assert.deepEqual(ny, sh);
 
-  const inClear = compareCrossPortTimestamps({
-    tsA: "2026-12-20T08:00:00",
-    portA: "INMAA",
-    tsB: "2026-12-20T18:00:00",
-    portB: "INMAA",
-    minGapHours: 6,
-    crossSource: true
-  });
-  assert.equal(inClear.status, "WITHIN_BOUNDS_TZ_UNVERIFIED");
-  assert.equal(inClear.uncertaintyHours, 2.5);
-
-  const etaVsAtaBorder = comparePlannedVsActualTimestamp({
-    plannedTs: "2026-12-20T10:00:00",
-    actualTs: "2026-12-20T09:30:00",
-    portCode: "JPTYO"
-  });
-  assert.equal(etaVsAtaBorder.status, "UNCERTAIN_TZ_BOUNDARY");
-
-  // 3. buildSchedulesQuery isolates borderline non-+08:00 hub connections instead of forcing yes/no
-  const sync = createSitcSyncService({ client: {} });
-  const snap = {
-    fetched_at: "2026-12-12T00:00:00Z",
-    voyages: [
-      {
-        voyage_id: "SITC A|1",
-        vessel_name: "SITC A",
-        voyage_number: "1",
-        carrier_name: "SITC",
-        port_calls: [
-          { itemNo: 1, portCode: "CNSHA", eta: "2026-12-18T08:00:00", etd: "2026-12-18T14:00:00", etd_raw: "2026-12-18T14:00:00" },
-          { itemNo: 2, portCode: "JPTYO", eta: "2026-12-21T08:00:00", etd: "2026-12-21T16:00:00", eta_raw: "2026-12-21T08:00:00" }
-        ]
-      },
-      {
-        voyage_id: "SITC B|2", // 6.5h at JPTYO (+09:00): straddles 6h +/- 1h uncertainty band -> UNCERTAIN_TZ_BOUNDARY
-        vessel_name: "SITC B",
-        voyage_number: "2",
-        carrier_name: "SITC",
-        port_calls: [
-          { itemNo: 1, portCode: "JPTYO", eta: "2026-12-21T12:00:00", etd: "2026-12-21T14:30:00", etd_raw: "2026-12-21T14:30:00" },
-          { itemNo: 2, portCode: "KRPUS", eta: "2026-12-24T08:00:00", etd: "2026-12-24T16:00:00", eta_raw: "2026-12-24T08:00:00" }
-        ]
-      },
-      {
-        voyage_id: "SITC C|3", // 12h at JPTYO: clearly above 6h + 1h band -> connectible (WITHIN_BOUNDS_TZ_UNVERIFIED)
-        vessel_name: "SITC C",
-        voyage_number: "3",
-        carrier_name: "SITC",
-        port_calls: [
-          { itemNo: 1, portCode: "JPTYO", eta: "2026-12-21T15:00:00", etd: "2026-12-21T20:00:00", etd_raw: "2026-12-21T20:00:00" },
-          { itemNo: 2, portCode: "KRPUS", eta: "2026-12-25T08:00:00", etd: "2026-12-25T16:00:00", eta_raw: "2026-12-25T08:00:00" }
-        ]
-      }
-    ]
-  };
-  const qRes = sync.buildSchedulesQuery(snap, { origin: "CNSHA", destination: "KRPUS", dateFrom: "2026-12-18" });
-  assert.ok(qRes.routingRules.time_basis.includes("V21 untagged LocalDateTime; timezone UNKNOWN"));
-  assert.equal(qRes.routingRules.tz_semantics_known, false);
-  assert.equal(qRes.transshipment1.length, 1);
-  assert.equal(qRes.transshipment1[0].legs[1].vessel, "SITC C");
-  assert.equal(qRes.transshipment1[0].time_semantics.tz_known, false);
-  assert.equal(qRes.uncertain_connections_count, 1);
-  assert.equal(qRes.uncertain_connections[0].hub, "JPTYO");
-  assert.equal(qRes.uncertain_connections[0].comparison.status, "UNCERTAIN_TZ_BOUNDARY");
+  assert.equal(sh.basis, "SITC official published schedule time; timezone conversion disabled; raw calendar time preserved.");
+  assert.equal(sh.jpCnHours, 54); // 2026-12-31 23:30 -> 2027-01-03 05:30 = exact 54h across year boundary!
+  assert.equal(sh.cnVnHours, 88.5); // 2027-01-03 18:00 -> 2027-01-07 10:30 = exact 88.5h!
+  assert.equal(sh.inCnHours, 384); // 16 days exact calendar time, zero UTC shift!
+  assert.equal(sh.sameHubWait, 6.5); // 17:00 -> 23:30 = 6.5h accepted cleanly with zero artificial TZ uncertainty!
+  assert.ok(sh.impreciseSkipped >= 1); // CNSHA 05:30 -> date-only 2027-01-04 (18.5h) skipped safely without inventing 00:00:00!
+  assert.equal(sh.dateOnlyKrpusCount, 0);
+  assert.equal(sh.ebusDiffHours, 1); // V21 vs EBUS direct comparison adds 0 offset
+  assert.equal(sh.hasUncertainField, false);
 });
 
 test("P9-R2 Fix B: fixes all 4 false-drop/speed-bias cases (QINGDAO/XIN/CEBU/OSAKA), supports EBUS turnaround format, and preserves parallel splits", async () => {
@@ -936,6 +940,139 @@ test("P9-R2 Fix C: carrier classification covers all 4 categories and removes SI
     const qRes = sync.buildSchedulesQuery(dirtySnap, { origin: "MYKCH", destination: "CNSHK", dateFrom: "2026-12-14" });
     assert.equal(qRes.direct.length, 1);
     assert.equal(qRes.direct[0].legs[0].vessel, "SITC SHANGHAI");
+
+    // A route whose ONLY matching sailings are excluded/unverified MUST surface carrier_filter transparency
+    const hiddenOnly = sync.buildSchedulesQuery(res.snapshot, { origin: "MYKCH", destination: "VNSGN", dateFrom: "2026-12-14" });
+    assert.equal(hiddenOnly.auto_tier, "none");
+    assert.ok(hiddenOnly.carrier_filter.excluded_unverified_count >= 1);
+    assert.equal(hiddenOnly.carrier_filter.hidden_by_carrier_filter_only, true);
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("P9-R4 Audit A & B: dynamic partial-fleet supplemental fetch recovers excluded vessels (OSAKA) and rejects stale/partial EBUS as CONFIRMED", async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "sitc-p9r4-ab-"));
+  const today = new Date().toISOString().slice(0, 10);
+  const addDays = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  const depDay = addDays(today, 5);
+  const arrDay = addDays(today, 8);
+
+  // 1. Audit A: maxShipsPerSync=1 omits SITC OSAKA from snapshot even though JPTYO & CNSHA are in snap.ports!
+  const mockClient = {
+    isConfigured: () => true,
+    async getAuthMeta() { return { configured: true, tokenValid: true }; },
+    async getShips() {
+      return {
+        items: [
+          { shipCode: "TOP", shipName: "SITC TOP" },
+          { shipCode: "OSA", shipName: "SITC OSAKA" }
+        ]
+      };
+    },
+    async getCities() { return { items: [] }; },
+    async getVoyages({ portId, shipName } = {}) {
+      // MYKCH is the first hub in DISCOVERY_HUBS and gives SITC TOP strictly higher hub rank than SITC OSAKA
+      if (portId === "MYKCH") {
+        return {
+          items: [{ shipName: "SITC TOP", shipCode: "TOP", voyNo: "2601N", carrierName: "SITC" }],
+          hasMore: false
+        };
+      }
+      if (portId === "JPTYO" || portId === "CNSHA") {
+        return {
+          items: [
+            {
+              shipName: "SITC TOP", shipCode: "TOP", voyNo: "2601N", carrierName: "SITC",
+              ports: [
+                { itemNo: 1, portId: "JPTYO", eta: `${depDay}T06:00:00`, etd: `${depDay}T10:00:00` },
+                { itemNo: 2, portId: "CNSHA", eta: `${arrDay}T08:00:00`, etd: `${arrDay}T18:00:00` }
+              ]
+            },
+            {
+              shipName: "SITC OSAKA", shipCode: "OSA", voyNo: "2662W", carrierName: "SITC",
+              ports: [
+                { itemNo: 1, portId: "JPTYO", eta: `${depDay}T12:00:00`, etd: `${depDay}T18:00:00` },
+                { itemNo: 2, portId: "CNSHA", eta: `${arrDay}T12:00:00`, etd: `${arrDay}T20:00:00` }
+              ]
+            }
+          ],
+          hasMore: false
+        };
+      }
+      if (shipName === "SITC TOP") {
+        return {
+          items: [{
+            shipName: "SITC TOP", shipCode: "TOP", voyNo: "2601N", carrierName: "SITC",
+            ports: [
+              { itemNo: 1, portId: "JPTYO", eta: `${depDay}T06:00:00`, etd: `${depDay}T10:00:00` },
+              { itemNo: 2, portId: "CNSHA", eta: `${arrDay}T08:00:00`, etd: `${arrDay}T18:00:00` }
+            ]
+          }],
+          hasMore: false
+        };
+      }
+      return { items: [], hasMore: false };
+    }
+  };
+
+  // 2. Audit B: partial EBUS hole (SITC YIHE missing VNDAD) & stale_on_error must NOT yield CONFIRMED / EBUS_VERIFIED
+  const yiheRaw = [
+    { itemNo: 1, portId: "JPTYO", eta: "2026-12-24T01:00:00", etd: "2026-12-24T19:00:00" },
+    { itemNo: 4, portId: "JPNGO", eta: "2026-12-26T06:00:00", etd: "2026-12-26T20:00:00" },
+    { itemNo: 5, portId: "CNXMN", eta: "2027-01-02T07:00:00", etd: "2027-01-03T16:00:00" },
+    { itemNo: 6, portId: "HKHKG", eta: "2027-01-02T01:00:00", etd: "2027-01-02T14:00:00" },
+    { itemNo: 7, portId: "VNDAD", eta: "2027-01-03T23:00:00", etd: "2027-01-04T12:00:00" },
+    { itemNo: 6, portId: "VNHPH", eta: "2027-01-05T09:00:00", etd: "2027-01-06T12:00:00" }
+  ];
+  const yihePartial = splitVoyagePortCallBranches(yiheRaw, {
+    verifiedPortCodes: new Set(["JPTYO", "JPNGO", "CNXMN", "VNHPH"]) // VNDAD omitted between CNXMN & VNHPH!
+  });
+  assert.equal(yihePartial.branch_details[0].branch_status, "EBUS_PARTIAL");
+  assert.equal(yihePartial.branch_details[0].confidence, "AMBIGUOUS");
+  assert.deepEqual(yihePartial.branch_details[0].ebus_unverified_stops, ["VNDAD"]);
+
+  try {
+    const sync = createSitcSyncService({ client: mockClient, maxShipsPerSync: 1, ebusPaceMs: 0, cacheDir: tmp });
+    const res = await sync.syncNow({ force: true });
+    assert.equal(res.snapshot.coverage.partial_fleet, true);
+    assert.equal(res.snapshot.coverage.discovered_ships_total, 2);
+    assert.equal(res.snapshot.coverage.synced_ships_total, 1);
+
+    // Even inside snapshot window with both ports present, partial_fleet triggers live_supplemental_merged to recover SITC OSAKA
+    const supp = await sync.queryExtendedSchedules(res.snapshot, {
+      origin: "JPTYO",
+      destination: "CNSHA",
+      dateFrom: today,
+      dateTo: addDays(today, 15)
+    });
+    assert.equal(supp.query_window.mode, "live_supplemental_merged");
+    assert.equal(supp.direct.length, 2);
+    assert.ok(supp.direct.some((d) => d.legs[0].vessel === "SITC OSAKA"));
+
+    // ebusinessClient with allowStaleOnError=false rejects cached data when upstream fails
+    let callCount = 0;
+    const ebusClient = createEbusinessClient({
+      cacheTtlMs: 1,
+      fetchImpl: async () => {
+        callCount += 1;
+        if (callCount <= 2) {
+          return {
+            ok: true,
+            status: 200,
+            async text() {
+              if (callCount === 1) return JSON.stringify({ success: true, data: { records: [{ vesselCode: "YIHE", vesselName: "SITC YIHE" }] } });
+              return JSON.stringify({ success: true, data: { result1: [], result2: [{ voyageNo: "2642S", portCode: "CNXMN" }] } });
+            }
+          };
+        }
+        return { ok: false, status: 429, async text() { return JSON.stringify({ errorMessages: ["需要验证"] }); } };
+      }
+    });
+    const freshMv = await ebusClient.getVesselMovement({ vesselName: "SITC YIHE", allowStaleOnError: false });
+    assert.equal(freshMv.ok, true);
+    await new Promise((r) => setTimeout(r, 5));
+    await assert.rejects(() => ebusClient.getVesselMovement({ vesselName: "SITC YIHE", allowStaleOnError: false }), /429/);
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }
