@@ -592,6 +592,51 @@ function extractEbusVerifiedPortsForVoyage(mv, voyageNumber) {
   return codes.size ? codes : null;
 }
 
+function extractEbusRotationCallsForVoyage(mv, voyageNumber, coords = {}, snapPorts = null) {
+  if (!mv || mv.ok === false || mv.stale_on_error) return [];
+  const calls = Array.isArray(mv.calls) ? mv.calls : [];
+  if (!calls.length) return [];
+  const targetVoy = String(voyageNumber || "").trim().toUpperCase();
+  const hasVoyTags = calls.some((c) => c?.voyageNo && String(c.voyageNo).trim());
+  const relevant = hasVoyTags && targetVoy
+    ? calls.filter((c) => {
+        const rawVoy = String(c.voyageNo || "").trim().toUpperCase();
+        if (!rawVoy) return false;
+        if (rawVoy === targetVoy) return true;
+        return rawVoy.split(/[:/,\s]+/).includes(targetVoy);
+      })
+    : calls;
+
+  return relevant
+    .map((c, idx) => {
+      const portCode = String(c?.portCode || "").trim().toUpperCase();
+      if (!portCode) return null;
+      const rawArr = c?.arrivalResolved?.time || c?.eta || c?.departureResolved?.time || c?.etd || null;
+      const rawDep = c?.departureResolved?.time || c?.etd || c?.arrivalResolved?.time || c?.eta || null;
+      const eta = normalizeDateTime(rawArr);
+      const etd = normalizeDateTime(rawDep);
+      if (!eta && !etd) return null;
+      const reg = coords?.[portCode] || null;
+      const sp = snapPorts?.[portCode] || null;
+      return {
+        itemNo: Number.isFinite(Number(c?.itemNo)) ? Number(c.itemNo) : idx + 1,
+        portCode,
+        portName: sp?.port_name || reg?.port_name || c?.portName || portCode,
+        portNameCn: sp?.port_name_cn || reg?.port_name_cn || c?.portNameCn || c?.portName || portCode,
+        countryCode: sp?.country_code || reg?.country_code || portCode.slice(0, 2),
+        region: sp?.region || reg?.region || REGION_BY_COUNTRY[portCode.slice(0, 2)] || "OTHER",
+        eta: eta || etd,
+        etd: etd || eta,
+        eta_raw: rawArr ? String(rawArr) : (eta || etd),
+        etd_raw: rawDep ? String(rawDep) : (etd || eta),
+        ata: c?.ata ? normalizeDateTime(c.ata) : null,
+        atd: c?.atd ? normalizeDateTime(c.atd) : null,
+        source_evidence: "ebus_vessel_movement"
+      };
+    })
+    .filter(Boolean);
+}
+
 function sleepMs(ms) {
   return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
 }
@@ -664,17 +709,72 @@ function materializeVoyageEntries(rawEntries, { verifiedPortsByBaseId = new Map(
 
       const voyageId = branchIdx === 0 ? entry.baseId : `${entry.baseId}#B${branchIdx + 1}`;
       const isSingleStop = branchCalls.length < 2;
+      const rotationEvidence = isSingleStop
+        ? "single_stop_incomplete"
+        : (entry.rotation_evidence || "full_rotation");
+      const isQueryPairOnly = rotationEvidence === "query_pair_only";
+      const missingEbusIntermediates = Array.isArray(entry.ebus_missing_stops) && entry.ebus_missing_stops.length > 0;
+
+      let finalConfidence = detail.confidence;
+      let finalBranchStatus = detail.branch_status;
+      let finalAmbiguityReason = detail.ambiguity_reason || null;
+      let evidenceLevel = "FULL_ROTATION_VERIFIED";
+      let fullRotationVerified = false;
+      let mapFullRouteAllowed = false;
+
+      if (isSingleStop) {
+        finalConfidence = "AMBIGUOUS";
+        evidenceLevel = "INCOMPLETE_SINGLE_STOP";
+        fullRotationVerified = false;
+        mapFullRouteAllowed = false;
+      } else if (isQueryPairOnly) {
+        finalConfidence = "AMBIGUOUS";
+        finalBranchStatus = entry.ebus_missing_intermediate ? "EBUS_PARTIAL" : "QUERY_PAIR_ONLY";
+        finalAmbiguityReason = entry.query_pair_downgrade_reason
+          || detail.ambiguity_reason
+          || "仅命中查询港对(portId)片段记录，尚未取得整船完整挂靠港序或分支核验，不能视为完整航次";
+        evidenceLevel = "QUERY_PAIR_EVIDENCE_ONLY";
+        fullRotationVerified = false;
+        mapFullRouteAllowed = false;
+      } else if (missingEbusIntermediates || entry.ebus_missing_intermediate) {
+        finalConfidence = "AMBIGUOUS";
+        finalBranchStatus = "EBUS_PARTIAL";
+        finalAmbiguityReason = entry.query_pair_downgrade_reason
+          || detail.ambiguity_reason
+          || `EBUS missing intermediate confirmation for stop(s): ${(entry.ebus_missing_stops || []).join(", ") || "unknown"}`;
+        evidenceLevel = "EBUS_PARTIAL";
+        fullRotationVerified = false;
+        mapFullRouteAllowed = true;
+      } else if (detail.confidence === "AMBIGUOUS") {
+        evidenceLevel = detail.branch_status === "EBUS_PARTIAL" ? "EBUS_PARTIAL" : "AMBIGUOUS_CONFLICT";
+        fullRotationVerified = false;
+        mapFullRouteAllowed = true;
+      } else {
+        evidenceLevel = entry.ebus_rotation_recovered
+          ? "EBUS_FULL_ROTATION_RECOVERED"
+          : (detail.branch_status === "EBUS_VERIFIED" ? "EBUS_VERIFIED" : "FULL_ROTATION_VERIFIED");
+        fullRotationVerified = true;
+        mapFullRouteAllowed = true;
+      }
+
       const completeness = isSingleStop
         ? (detail.confidence === "AMBIGUOUS" ? "ambiguous_conflict_candidate" : "single_stop_unpaired")
-        : (detail.branch_status === "EBUS_VERIFIED"
-          ? "branch_split_ebus_verified"
-          : detail.branch_status === "EBUS_PARTIAL"
-            ? "branch_split_ebus_partial"
-            : detail.branch_status === "AMBIGUOUS"
-              ? "branch_conflict_ambiguous"
-              : detail.branch_status === "VERIFIED_CHRONOLOGICAL"
-                ? "complete_itemno_reordered"
-                : "complete");
+        : isQueryPairOnly
+          ? "query_pair_only"
+          : (finalBranchStatus === "EBUS_VERIFIED"
+            ? "branch_split_ebus_verified"
+            : finalBranchStatus === "EBUS_PARTIAL"
+              ? "branch_split_ebus_partial"
+              : finalBranchStatus === "AMBIGUOUS"
+                ? "branch_conflict_ambiguous"
+                : finalBranchStatus === "VERIFIED_CHRONOLOGICAL"
+                  ? "complete_itemno_reordered"
+                  : "complete");
+
+      const combinedUnverifiedStops = [...new Set([
+        ...(detail.ebus_unverified_stops || []),
+        ...(entry.ebus_missing_stops || [])
+      ])];
 
       const payload = {
         voyage_id: voyageId,
@@ -689,14 +789,20 @@ function materializeVoyageEntries(rawEntries, { verifiedPortsByBaseId = new Map(
         eta: branchCalls[branchCalls.length - 1]?.eta || entry.fallbackEta,
         port_calls: branchCalls,
         incomplete_rotation: isSingleStop,
+        incomplete_evidence: Boolean(isSingleStop || isQueryPairOnly),
+        rotation_evidence: rotationEvidence,
+        full_rotation_verified: fullRotationVerified,
+        evidence_level: evidenceLevel,
+        map_full_route_allowed: mapFullRouteAllowed,
+        ebus_recovery_status: entry.ebus_recovery_status || null,
         completeness,
         branch_split: splitRes.hadConflict,
-        branch_confidence: detail.confidence,
-        branch_status: detail.branch_status,
+        branch_confidence: finalConfidence,
+        branch_status: finalBranchStatus,
         itemno_reordered: Boolean(detail.itemno_reordered),
-        ambiguity_reason: detail.ambiguity_reason || null,
+        ambiguity_reason: finalAmbiguityReason,
         conflict_candidates: detail.conflict_candidates || [],
-        ebus_unverified_stops: detail.ebus_unverified_stops || [],
+        ebus_unverified_stops: combinedUnverifiedStops,
         verified_port_codes: verifiedPortCodes ? [...verifiedPortCodes] : [],
         status: "planned",
         actual_events_available: false,
@@ -801,7 +907,8 @@ export function createSitcSyncService({
   staleAfterMs = Number(process.env.SITC_STALE_AFTER_MS || 60 * 60 * 1000),
   pastDays = Number(process.env.SITC_VOYAGE_PAST_DAYS || 21),
   futureDays = Number(process.env.SITC_VOYAGE_FUTURE_DAYS || 56),
-  maxShipsPerSync = Number(process.env.SITC_MAX_SHIPS_PER_SYNC || 80)
+  maxShipsPerSync = Number(process.env.SITC_MAX_SHIPS_PER_SYNC || 80),
+  extendedBudgetMax = Number(process.env.SITC_EXTENDED_BUDGET_MAX || 18)
 } = {}) {
   const snapshotPath = path.join(cacheDir, "sitc-snapshot.json");
   let snapshot = null;
@@ -1040,6 +1147,7 @@ export function createSitcSyncService({
           fallbackEtd: normalizeDateTime(item.etd) || prev?.fallbackEtd || null,
           fallbackEta: normalizeDateTime(item.eta) || prev?.fallbackEta || null,
           rawCalls: mergedCalls,
+          rotation_evidence: "full_rotation",
           source: "sitc_ilog_voyages"
         });
       };
@@ -1335,18 +1443,49 @@ export function createSitcSyncService({
   function annotateScheduleMetadata(legs) {
     const reasons = [];
     let isAmbiguous = false;
+    let isQueryPairOnly = false;
+    let hasEbusPartial = false;
+    let allFullRotationVerified = legs.length > 0;
+    let mapFullRouteAllowed = legs.length > 0;
     let hasDateOnlyPrecision = false;
 
     for (const l of legs) {
+      if (l.rotation_evidence === "query_pair_only" || l.evidence_level === "QUERY_PAIR_EVIDENCE_ONLY") {
+        isQueryPairOnly = true;
+        isAmbiguous = true;
+      }
       if (l.branch_confidence === "AMBIGUOUS") isAmbiguous = true;
+      if (l.branch_status === "EBUS_PARTIAL" || l.evidence_level === "EBUS_PARTIAL") hasEbusPartial = true;
+      if (l.full_rotation_verified === false) allFullRotationVerified = false;
+      if (l.map_full_route_allowed === false) mapFullRouteAllowed = false;
       if (l.ambiguity_reason && !reasons.includes(l.ambiguity_reason)) reasons.push(l.ambiguity_reason);
       if (!hasCalendarTimePrecision(l.depart) || !hasCalendarTimePrecision(l.arrive)) {
         hasDateOnlyPrecision = true;
       }
     }
 
+    let evidenceLevel = "FULL_ROTATION_VERIFIED";
+    if (isQueryPairOnly) {
+      evidenceLevel = "QUERY_PAIR_EVIDENCE_ONLY";
+      allFullRotationVerified = false;
+      mapFullRouteAllowed = false;
+    } else if (hasEbusPartial) {
+      evidenceLevel = "EBUS_PARTIAL";
+      allFullRotationVerified = false;
+    } else if (isAmbiguous) {
+      evidenceLevel = "AMBIGUOUS";
+      allFullRotationVerified = false;
+    } else if (legs.some((l) => l.evidence_level === "EBUS_FULL_ROTATION_RECOVERED")) {
+      evidenceLevel = "EBUS_FULL_ROTATION_RECOVERED";
+    } else if (legs.some((l) => l.evidence_level === "EBUS_VERIFIED")) {
+      evidenceLevel = "EBUS_VERIFIED";
+    }
+
     return {
       schedule_confidence: isAmbiguous ? "AMBIGUOUS" : "CONFIRMED",
+      evidence_level: evidenceLevel,
+      full_rotation_verified: Boolean(allFullRotationVerified && !isAmbiguous && !isQueryPairOnly),
+      map_full_route_allowed: Boolean(mapFullRouteAllowed && !isQueryPairOnly),
       ambiguity_reason: reasons.length ? reasons.join("; ") : null,
       time_semantics: {
         tz_known: false,
@@ -1448,6 +1587,9 @@ export function createSitcSyncService({
       incomplete_voyages_count: 0,
       imprecise_date_transfers_skipped: 0,
       ambiguous_schedules_count: 0,
+      query_pair_only_count: 0,
+      query_pair_only_schedules_count: 0,
+      full_rotation_verified_count: 0,
       carrier_filter: emptyCarrierFilter,
       routingRules
     };
@@ -1467,6 +1609,7 @@ export function createSitcSyncService({
     const seenEdgeSignatures = new Set();
     let incompleteVoyagesCount = 0;
     let impreciseTransfersSkipped = 0;
+    const queryPairOnlyVoyages = new Set();
     const inSnapRejected = { unverified: 0, thirdParty: 0, directPair: 0, carriers: new Set() };
 
     for (const v of snap.voyages) {
@@ -1489,6 +1632,11 @@ export function createSitcSyncService({
       if (calls.length < 2) {
         if (touchesTargetPort) incompleteVoyagesCount += 1;
         continue;
+      }
+
+      const isQueryPairOnly = v.rotation_evidence === "query_pair_only" || v.evidence_level === "QUERY_PAIR_EVIDENCE_ONLY";
+      if (isQueryPairOnly && touchesTargetPort) {
+        queryPairOnlyVoyages.add(v.voyage_id);
       }
 
       for (let i = 0; i < calls.length - 1; i += 1) {
@@ -1525,8 +1673,12 @@ export function createSitcSyncService({
             shipCode: v.vessel_code,
             voyage: v.voyage_number,
             carrier_name: carrierMeta.carrierName,
-            branch_confidence: v.branch_confidence || "CONFIRMED",
-            branch_status: v.branch_status || "CLEAN",
+            branch_confidence: isQueryPairOnly ? "AMBIGUOUS" : (v.branch_confidence || "CONFIRMED"),
+            branch_status: isQueryPairOnly ? (v.branch_status || "QUERY_PAIR_ONLY") : (v.branch_status || "CLEAN"),
+            rotation_evidence: v.rotation_evidence || (v.incomplete_rotation ? "single_stop_incomplete" : "full_rotation"),
+            full_rotation_verified: v.full_rotation_verified !== undefined ? Boolean(v.full_rotation_verified) : (!isQueryPairOnly && v.branch_confidence !== "AMBIGUOUS" && !v.incomplete_rotation),
+            evidence_level: v.evidence_level || (isQueryPairOnly ? "QUERY_PAIR_EVIDENCE_ONLY" : (v.branch_confidence === "AMBIGUOUS" ? "AMBIGUOUS_CONFLICT" : "FULL_ROTATION_VERIFIED")),
+            map_full_route_allowed: v.map_full_route_allowed !== undefined ? Boolean(v.map_full_route_allowed) : (!isQueryPairOnly && !v.incomplete_rotation),
             ambiguity_reason: v.ambiguity_reason || null,
             from: fromCode,
             to: toCode,
@@ -1542,8 +1694,11 @@ export function createSitcSyncService({
             source: v.source || "sitc_ilog_voyages"
           };
 
-          if (!edgesByFrom.has(fromCode)) edgesByFrom.set(fromCode, []);
-          edgesByFrom.get(fromCode).push(edge);
+          // Strictly forbid unverified query-pair-only stubs from participating as transshipment hubs/legs
+          if (!isQueryPairOnly) {
+            if (!edgesByFrom.has(fromCode)) edgesByFrom.set(fromCode, []);
+            edgesByFrom.get(fromCode).push(edge);
+          }
 
           const depDate = depart.slice(0, 10);
           if (fromCode === orig && (!minDate || depDate >= minDate) && (!maxDate || depDate <= maxDate)) {
@@ -1572,12 +1727,12 @@ export function createSitcSyncService({
                 source: edge.source,
                 fetched_at: snap.fetched_at
               });
-            } else {
+            } else if (!isQueryPairOnly) {
               edgesFromOrigin.push(edge);
             }
           }
 
-          if (toCode === dest && fromCode !== orig) {
+          if (toCode === dest && fromCode !== orig && !isQueryPairOnly) {
             if (!edgesToDestByFrom.has(fromCode)) edgesToDestByFrom.set(fromCode, []);
             edgesToDestByFrom.get(fromCode).push(edge);
           }
@@ -1767,6 +1922,9 @@ export function createSitcSyncService({
       incomplete_voyages_count: incompleteVoyagesCount,
       imprecise_date_transfers_skipped: impreciseTransfersSkipped,
       ambiguous_schedules_count: activeTierList.filter((s) => s.schedule_confidence === "AMBIGUOUS").length,
+      query_pair_only_count: queryPairOnlyVoyages.size,
+      query_pair_only_schedules_count: activeTierList.filter((s) => s.evidence_level === "QUERY_PAIR_EVIDENCE_ONLY").length,
+      full_rotation_verified_count: activeTierList.filter((s) => s.full_rotation_verified === true).length,
       carrier_filter: {
         ...carrierBase,
         hidden_by_carrier_filter_only: totalAnyTier === 0 && carrierBase.excluded_total > 0
@@ -1777,7 +1935,11 @@ export function createSitcSyncService({
 
   const extendedRangeCache = new Map();
   const extendedPortChunkCache = new Map();
+  const extendedVoyageRotationCache = new Map();
   const RANGE_CACHE_TTL_MS = 5 * 60 * 1000;
+  const defaultBudgetMax = Number.isFinite(Number(extendedBudgetMax)) && Number(extendedBudgetMax) > 0
+    ? Math.trunc(Number(extendedBudgetMax))
+    : 18;
 
   function addIsoDays(isoDate, deltaDays) {
     const ms = Date.parse(`${String(isoDate).slice(0, 10)}T00:00:00Z`);
@@ -1796,11 +1958,15 @@ export function createSitcSyncService({
     const cleanPort = String(portCode || "").trim().toUpperCase();
     const collected = [];
     const MAX_CHUNK_DAYS = 84; // V21 enforces hard 90-day ceiling per request
+    const markBudgetExhausted = (scope) => {
+      budgetRef.exhausted = true;
+      if (scope && budgetRef.exhaustedScopes) budgetRef.exhaustedScopes.add(scope);
+    };
 
     async function fetchSlice(sFrom, sTo, depth = 0) {
-      if (budgetRef.used >= budgetRef.max) return;
       let anyHasMore = false;
-      for (let page = 1; page <= 3 && budgetRef.used < budgetRef.max; page += 1) {
+      const span = diffIsoDays(sFrom, sTo);
+      for (let page = 1; page <= 3; page += 1) {
         const cacheKey = `${cleanPort}|${sFrom}|${sTo}|p${page}`;
         const cached = extendedPortChunkCache.get(cacheKey);
         let res;
@@ -1808,6 +1974,10 @@ export function createSitcSyncService({
           res = cached.data;
           statsObj.cache_hits += 1;
         } else {
+          if (budgetRef.used >= budgetRef.max) {
+            markBudgetExhausted(`port:${cleanPort}(${sFrom}..${sTo}#p${page})`);
+            break;
+          }
           budgetRef.used += 1;
           statsObj.chunks_queried += 1;
           try {
@@ -1826,7 +1996,8 @@ export function createSitcSyncService({
           } catch (err) {
             statsObj.chunks_failed += 1;
             statsObj.warnings.push(`${cleanPort} (${sFrom}..${sTo} p${page}): ${err.message}`);
-            if (err.code) statsObj.error_codes.add(err.code);
+            const errCode = err?.code || (err?.statusCode === 429 ? "ILG_429" : (/timed out|timeout/i.test(err?.message || "") ? "TIMEOUT" : "HTTP_ERROR"));
+            statsObj.error_codes.add(errCode);
             return;
           }
         }
@@ -1838,11 +2009,12 @@ export function createSitcSyncService({
           break;
         }
         anyHasMore = true;
+        // Fast-bisect coarse dense slices after page 1 instead of wasting pages 2-3 before splitting
+        if (page === 1 && span > 6 && depth < 3) break;
       }
 
       // If V21 still indicates saturation after pagination, adaptively subdivide date window
-      const span = diffIsoDays(sFrom, sTo);
-      if (anyHasMore && span > 6 && depth < 3 && budgetRef.used < budgetRef.max) {
+      if (anyHasMore && span > 6 && depth < 3) {
         const mid = addIsoDays(sFrom, Math.floor(span / 2));
         const nextDay = addIsoDays(mid, 1);
         await fetchSlice(sFrom, mid, depth + 1);
@@ -1851,7 +2023,7 @@ export function createSitcSyncService({
     }
 
     let cursor = rangeFrom;
-    while (cursor <= rangeTo && budgetRef.used < budgetRef.max) {
+    while (cursor <= rangeTo) {
       const endCandidate = addIsoDays(cursor, MAX_CHUNK_DAYS);
       const chunkTo = endCandidate < rangeTo ? endCandidate : rangeTo;
       await fetchSlice(cursor, chunkTo, 0);
@@ -1926,6 +2098,15 @@ export function createSitcSyncService({
           chunks_queried: 0,
           chunks_succeeded: 0,
           chunks_failed: 0,
+          cache_hits: 0,
+          budget_used: 0,
+          budget_max: defaultBudgetMax,
+          budget_exhausted: false,
+          unfetched_scopes: [],
+          query_pair_only_count: baseRes.query_pair_only_count || 0,
+          full_rotation_recovered_count: 0,
+          ebus_recovered_count: 0,
+          ebus_error_count: 0,
           partial_failure: false,
           all_failed: false,
           supplemental_partial_fleet: false,
@@ -1946,7 +2127,8 @@ export function createSitcSyncService({
 
     const coords = await loadCoordRegistry();
     const queryStats = { chunks_queried: 0, chunks_failed: 0, cache_hits: 0, warnings: [], error_codes: new Set() };
-    const budgetRef = { used: 0, max: 18 };
+    const recoveryStats = { v21Recovered: 0, ebusRecovered: 0, ebusErrors: 0 };
+    const budgetRef = { used: 0, max: defaultBudgetMax, exhausted: false, exhaustedScopes: new Set() };
     const canReuseSnapPrefix = Boolean(
       !partialFleet &&
       !snapMissingPort &&
@@ -1955,10 +2137,12 @@ export function createSitcSyncService({
     );
     const fetchFrom = canReuseSnapPrefix ? addIsoDays(snapTo, -14) : addIsoDays(effFrom, -7);
     const fetchTo = clampedTo;
+    const destFetchFrom = canReuseSnapPrefix ? addIsoDays(snapTo, -14) : effFrom;
+    const destFetchTo = addIsoDays(fetchTo, maxTransfers === 0 ? 14 : 21);
 
     const [origRaw, destRaw] = await Promise.all([
       fetchPortVoyagesSegmented(orig, fetchFrom, fetchTo, queryStats, budgetRef),
-      fetchPortVoyagesSegmented(dest, fetchFrom, addIsoDays(fetchTo, 21), queryStats, budgetRef)
+      fetchPortVoyagesSegmented(dest, destFetchFrom, destFetchTo, queryStats, budgetRef)
     ]);
 
     const mergedByBaseId = new Map();
@@ -1984,12 +2168,20 @@ export function createSitcSyncService({
         fallbackEtd: v.etd || existing?.fallbackEtd || null,
         fallbackEta: v.eta || existing?.fallbackEta || null,
         rawCalls: mergedCalls,
+        rotation_evidence: v.rotation_evidence || (v.incomplete_rotation ? "single_stop_incomplete" : "full_rotation"),
+        from_port_query: Boolean(existing?.from_port_query),
+        v21_full_rotation: Boolean(existing?.v21_full_rotation),
+        ebus_rotation_recovered: Boolean(v.evidence_level === "EBUS_FULL_ROTATION_RECOVERED" || existing?.ebus_rotation_recovered),
+        ebus_missing_intermediate: Boolean(existing?.ebus_missing_intermediate),
+        ebus_missing_stops: existing?.ebus_missing_stops || [],
+        ebus_recovery_status: v.ebus_recovery_status || existing?.ebus_recovery_status || null,
+        query_pair_downgrade_reason: existing?.query_pair_downgrade_reason || null,
         source: v.source || "sitc_ilog_voyages"
       });
     }
 
     const extExcludedTracker = createExcludedCarrierTracker();
-    const mergeExtendedItems = (items) => {
+    const mergeExtendedItems = (items, sourceScope = "port_query") => {
       for (const item of items) {
         const carrierCheck = extExcludedTracker.record(item);
         if (!carrierCheck.isSitcOperated) continue;
@@ -1998,7 +2190,10 @@ export function createSitcSyncService({
         if (!shipName || !voyNo) continue;
         const baseId = `${shipName.toUpperCase()}|${voyNo.toUpperCase()}`;
         const existing = mergedByBaseId.get(baseId);
-        const mergedCalls = mergePortCalls(existing?.rawCalls || [], item.ports || []).map((pc) => {
+        const mergedCalls = mergePortCalls(
+          sourceScope === "full_voyage_recovery" ? (item.ports || []) : (existing?.rawCalls || []),
+          sourceScope === "full_voyage_recovery" ? (existing?.rawCalls || []) : (item.ports || [])
+        ).map((pc) => {
           const reg = coords[pc.portCode] || null;
           return {
             ...pc,
@@ -2008,6 +2203,10 @@ export function createSitcSyncService({
           };
         });
         if (!mergedCalls.length) continue;
+
+        const nextEvidence = sourceScope === "full_voyage_recovery"
+          ? "full_rotation"
+          : (existing?.rotation_evidence === "full_rotation" ? "full_rotation" : "query_pair_only");
 
         mergedByBaseId.set(baseId, {
           baseId,
@@ -2019,12 +2218,219 @@ export function createSitcSyncService({
           fallbackEtd: normalizeDateTime(item.etd) || existing?.fallbackEtd || null,
           fallbackEta: normalizeDateTime(item.eta) || existing?.fallbackEta || null,
           rawCalls: mergedCalls,
-          source: "sitc_ilog_voyages_extended"
+          rotation_evidence: nextEvidence,
+          from_port_query: sourceScope === "port_query" ? true : Boolean(existing?.from_port_query),
+          v21_full_rotation: sourceScope === "full_voyage_recovery" ? true : Boolean(existing?.v21_full_rotation),
+          ebus_rotation_recovered: Boolean(existing?.ebus_rotation_recovered),
+          ebus_missing_intermediate: Boolean(existing?.ebus_missing_intermediate),
+          ebus_missing_stops: existing?.ebus_missing_stops || [],
+          ebus_recovery_status: existing?.ebus_recovery_status || null,
+          query_pair_downgrade_reason: existing?.query_pair_downgrade_reason || null,
+          source: existing?.source || "sitc_ilog_voyages_extended"
         });
       }
     };
 
-    mergeExtendedItems([...origRaw, ...destRaw]);
+    const ebusMvByShipKey = new Map();
+    const recoverCandidateVoyages = async (candidateFilter = null) => {
+      const candidates = [...mergedByBaseId.values()]
+        .filter((e) => {
+          if (typeof candidateFilter === "function" && !candidateFilter(e)) return false;
+          const needsRot = e.rotation_evidence === "query_pair_only";
+          const needsConflictArbitration = Boolean(
+            e.rotation_evidence === "full_rotation" &&
+            (e.from_port_query || e.v21_full_rotation) &&
+            hasRawChronologicalOverlap(e.rawCalls) &&
+            !verifiedPortsByBaseId.has(e.baseId)
+          );
+          return needsRot || needsConflictArbitration;
+        })
+        .map((e) => {
+          const norm = normalizePortCalls(e.rawCalls);
+          const hasO = norm.some((c) => c.portCode === orig);
+          const hasD = norm.some((c) => c.portCode === dest);
+          const origCall = norm.find((c) => c.portCode === orig);
+          const depMs = origCall ? (parseSitcTimestampMs(origCall.etd || origCall.eta) ?? Number.MAX_SAFE_INTEGER) : Number.MAX_SAFE_INTEGER;
+          return { entry: e, touchesBoth: hasO && hasD, touchesOne: hasO || hasD, depMs };
+        })
+        .filter((x) => x.touchesOne)
+        .sort((a, b) => Number(b.touchesBoth) - Number(a.touchesBoth) || a.depMs - b.depMs)
+        .slice(0, 12);
+
+      // Step R1: Recover full multi-port rotation via V21 getVoyages({ shipName, voyNo })
+      for (const { entry } of candidates) {
+        if (entry.rotation_evidence !== "query_pair_only") continue;
+        const dates = entry.rawCalls
+          .map((c) => String(c.etd || c.eta || "").slice(0, 10))
+          .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+          .sort();
+        const anchorDate = dates[0] || effFrom;
+        const rotFrom = addIsoDays(anchorDate, -21);
+        const rotTargetTo = addIsoDays(anchorDate > clampedTo ? anchorDate : clampedTo, 21);
+        const rotTo = diffIsoDays(rotFrom, rotTargetTo) > 84 ? addIsoDays(rotFrom, 84) : rotTargetTo;
+        const rotCacheKey = `${entry.vessel_key}|${entry.voyage_number}|${rotFrom}|${rotTo}`;
+        const cachedRot = extendedVoyageRotationCache.get(rotCacheKey);
+
+        let rotItems = null;
+        if (cachedRot && (Date.now() - cachedRot.at) < RANGE_CACHE_TTL_MS) {
+          rotItems = cachedRot.items;
+          queryStats.cache_hits += 1;
+        } else {
+          if (budgetRef.used >= budgetRef.max) {
+            budgetRef.exhausted = true;
+            budgetRef.exhaustedScopes.add(`rotation:${entry.baseId}`);
+            entry.query_pair_downgrade_reason = entry.query_pair_downgrade_reason || "补拉预算耗尽，未完成 V21 整船全挂靠港序恢复，仅保留港对片段证据";
+            continue;
+          }
+          budgetRef.used += 1;
+          queryStats.chunks_queried += 1;
+          try {
+            const rotRes = await client.getVoyages({
+              etdFrom: rotFrom,
+              etdTo: rotTo,
+              shipName: entry.vessel_name,
+              voyNo: entry.voyage_number,
+              page: 1,
+              pageSize: 50
+            });
+            rotItems = Array.isArray(rotRes?.items) ? rotRes.items : [];
+            if (extendedVoyageRotationCache.size >= 300) {
+              const rk0 = extendedVoyageRotationCache.keys().next().value;
+              if (rk0 !== undefined) extendedVoyageRotationCache.delete(rk0);
+            }
+            extendedVoyageRotationCache.set(rotCacheKey, { at: Date.now(), items: rotItems });
+          } catch (err) {
+            queryStats.chunks_failed += 1;
+            const errCode = err?.code || (err?.statusCode === 429 ? "ILG_429" : (/timed out|timeout/i.test(err?.message || "") ? "TIMEOUT" : "HTTP_ERROR"));
+            queryStats.error_codes.add(errCode);
+            queryStats.warnings.push(`v21_rotation_failed(${entry.baseId}): ${err?.message || "unknown"}`);
+            entry.query_pair_downgrade_reason = `V21 整船港序请求失败 (${errCode})，仅保留港对证据`;
+            continue;
+          }
+        }
+
+        if (rotItems && rotItems.length) {
+          const existingPortSet = new Set(entry.rawCalls.map((c) => c.portCode));
+          const hasMultiPortItem = rotItems.some((it) => Array.isArray(it?.ports) && it.ports.length >= 2);
+          const rotPortSet = new Set(normalizePortCalls(rotItems.flatMap((it) => it.ports || [])).map((c) => c.portCode));
+          const addsNonPairStop = [...rotPortSet].some((pc) => pc && !existingPortSet.has(pc));
+          if (hasMultiPortItem || addsNonPairStop) {
+            mergeExtendedItems(rotItems, "full_voyage_recovery");
+            recoveryStats.v21Recovered += 1;
+          } else {
+            entry.query_pair_downgrade_reason = "V21 船名+航次查询未返回完整多港挂靠序列，保留为港对片段证据";
+          }
+        } else {
+          entry.query_pair_downgrade_reason = entry.query_pair_downgrade_reason || "V21 船名+航次查询未返回完整挂靠序列，仅保留港对证据";
+        }
+      }
+
+      // Step R2: Consult EBUS Vessel Movement for conflicted rotations or remaining query_pair_only fallback
+      if (ebusinessClient && typeof ebusinessClient.getVesselMovement === "function") {
+        const refreshedCandidates = candidates.map((c) => mergedByBaseId.get(c.entry.baseId)).filter(Boolean);
+        let ebusCallsUsed = 0;
+        for (const entry of refreshedCandidates) {
+          const stillQueryPair = entry.rotation_evidence === "query_pair_only";
+          const needsConflictCheck = entry.rotation_evidence === "full_rotation" && hasRawChronologicalOverlap(entry.rawCalls) && !verifiedPortsByBaseId.has(entry.baseId);
+          if (!stillQueryPair && !needsConflictCheck) continue;
+
+          if (!ebusMvByShipKey.has(entry.vessel_key)) {
+            if (ebusCallsUsed > 0 && ebusPaceMs > 0) await sleepMs(ebusPaceMs);
+            ebusCallsUsed += 1;
+            try {
+              const mv = await ebusinessClient.getVesselMovement({
+                vesselName: entry.vessel_name,
+                dateFrom: addIsoDays(fetchFrom, -14),
+                dateTo: addIsoDays(destFetchTo, 7),
+                coordRegistry: coords,
+                allowStaleOnError: false
+              });
+              ebusMvByShipKey.set(entry.vessel_key, { mv, errCode: null, errMsg: null });
+            } catch (err) {
+              recoveryStats.ebusErrors += 1;
+              const rawMsg = err?.message || "EBUS unavailable";
+              const ebusCode = err?.code || (/429/.test(rawMsg) ? "EBUS_429" : (/timed out|timeout|abort/i.test(rawMsg) ? "EBUS_TIMEOUT" : "EBUS_ERROR"));
+              queryStats.warnings.push(`ebus_recovery_failed(${entry.baseId}:${ebusCode}): ${rawMsg}`);
+              ebusMvByShipKey.set(entry.vessel_key, { mv: null, errCode: ebusCode, errMsg: rawMsg });
+            }
+          }
+
+          const ebusRes = ebusMvByShipKey.get(entry.vessel_key);
+          if (!ebusRes || ebusRes.errCode || !ebusRes.mv || ebusRes.mv.ok === false || ebusRes.mv.stale_on_error) {
+            const codeTag = ebusRes?.mv?.stale_on_error ? "EBUS_STALE_REJECTED" : (ebusRes?.errCode || "EBUS_UNAVAILABLE");
+            if (ebusRes?.mv?.stale_on_error) {
+              queryStats.warnings.push(`ebus_disambig_stale_rejected(${entry.baseId})`);
+            }
+            entry.ebus_recovery_status = codeTag;
+            if (stillQueryPair) {
+              entry.query_pair_downgrade_reason = `未获取有效整船航序 (${codeTag})，降级为港对片段证据`;
+            }
+            continue;
+          }
+
+          const vPorts = extractEbusVerifiedPortsForVoyage(ebusRes.mv, entry.voyage_number);
+          if (vPorts) {
+            const set = verifiedPortsByBaseId.get(entry.baseId) || new Set();
+            for (const pc of vPorts) set.add(pc);
+            verifiedPortsByBaseId.set(entry.baseId, set);
+          }
+
+          if (stillQueryPair) {
+            const ebusCalls = extractEbusRotationCallsForVoyage(ebusRes.mv, entry.voyage_number, coords, snap?.ports);
+            const curNorm = normalizePortCalls(entry.rawCalls);
+            const curOrigIdx = curNorm.findIndex((c) => c.portCode === orig);
+            const curDestIdx = curNorm.findIndex((c) => c.portCode === dest);
+            const curMidStops = (curOrigIdx >= 0 && curDestIdx > curOrigIdx)
+              ? curNorm.slice(curOrigIdx + 1, curDestIdx).map((c) => c.portCode)
+              : [];
+            const missingInEbus = curMidStops.filter((pc) => !vPorts || !vPorts.has(pc));
+            if (missingInEbus.length > 0) {
+              entry.ebus_missing_intermediate = true;
+              entry.ebus_missing_stops = missingInEbus;
+              entry.ebus_recovery_status = "EBUS_PARTIAL";
+              entry.query_pair_downgrade_reason = `EBUS 缺少中间挂靠港 [${missingInEbus.join(", ")}]，无法验证完整挂靠港序`;
+              continue;
+            }
+
+            const ebOrigIdx = ebusCalls.findIndex((c) => c.portCode === orig);
+            const ebDestIdx = ebusCalls.findIndex((c) => c.portCode === dest);
+            const ebMidStops = (ebOrigIdx >= 0 && ebDestIdx > ebOrigIdx)
+              ? ebusCalls.slice(ebOrigIdx + 1, ebDestIdx)
+              : [];
+            const curPortSet = new Set(curNorm.map((c) => c.portCode));
+            const addsNewEbusStop = ebusCalls.some((c) => !curPortSet.has(c.portCode));
+
+            if (ebOrigIdx >= 0 && ebDestIdx > ebOrigIdx && ebMidStops.length >= 1 && addsNewEbusStop) {
+              const curByPort = new Map(curNorm.map((c) => [c.portCode, c]));
+              const completedCalls = ebusCalls.map((ec, idx) => {
+                const prev = curByPort.get(ec.portCode);
+                return {
+                  ...ec,
+                  itemNo: idx + 1,
+                  eta: prev?.eta || ec.eta,
+                  etd: prev?.etd || ec.etd,
+                  eta_raw: prev?.eta_raw || ec.eta_raw,
+                  etd_raw: prev?.etd_raw || ec.etd_raw
+                };
+              });
+              entry.rawCalls = completedCalls;
+              entry.rotation_evidence = "full_rotation";
+              entry.ebus_rotation_recovered = true;
+              entry.ebus_recovery_status = "EBUS_ROTATION_RECOVERED";
+              entry.query_pair_downgrade_reason = null;
+              recoveryStats.ebusRecovered += 1;
+            } else {
+              entry.ebus_missing_intermediate = true;
+              entry.ebus_recovery_status = "EBUS_NO_INTERMEDIATE_RECOVERY";
+              entry.query_pair_downgrade_reason = "EBUS 未提供完整中间挂靠序列（仅端点或缺失中间港），保留为港对片段证据";
+            }
+          }
+        }
+      }
+    };
+
+    mergeExtendedItems([...origRaw, ...destRaw], "port_query");
+    await recoverCandidateVoyages();
 
     const buildMergedAndQuery = () => {
       const { materialized: materializedVoyages } = materializeVoyageEntries([...mergedByBaseId.values()], {
@@ -2075,9 +2481,10 @@ export function createSitcSyncService({
     // If no direct/1-T/S/2-T/S found yet on partial-fleet or uncovered fetch, adaptively inspect up to 2 downstream hubs from origin
     const totalInit = (computed.total_found?.direct || 0) + (computed.total_found?.transshipment1 || 0) + (computed.total_found?.transshipment2 || 0);
     let dynamicHubsProbed = [];
-    if (totalInit === 0 && maxTransfers >= 1 && budgetRef.used + 2 <= budgetRef.max) {
+    if (totalInit === 0 && maxTransfers >= 1) {
       const hubCandidates = new Map();
       for (const entry of mergedByBaseId.values()) {
+        if (entry.rotation_evidence === "query_pair_only") continue;
         const calls = normalizePortCalls(entry.rawCalls);
         const origIdx = calls.findIndex((c) => c.portCode === orig);
         if (origIdx < 0) continue;
@@ -2089,20 +2496,34 @@ export function createSitcSyncService({
       }
       const topHubs = [...hubCandidates.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([h]) => h);
       if (topHubs.length) {
-        dynamicHubsProbed = topHubs;
-        const hubFetches = await Promise.all(
-          topHubs.map((h) => fetchPortVoyagesSegmented(h, fetchFrom, addIsoDays(fetchTo, 14), queryStats, budgetRef))
-        );
-        mergeExtendedItems(hubFetches.flat());
-        ({ mergedSnap, computed } = buildMergedAndQuery());
+        if (budgetRef.used >= budgetRef.max) {
+          budgetRef.exhausted = true;
+          for (const h of topHubs) budgetRef.exhaustedScopes.add(`hub:${h}`);
+        } else {
+          dynamicHubsProbed = topHubs;
+          const hubFetches = [];
+          for (const h of topHubs) {
+            const hItems = await fetchPortVoyagesSegmented(h, fetchFrom, addIsoDays(fetchTo, 14), queryStats, budgetRef);
+            hubFetches.push(hItems);
+          }
+          mergeExtendedItems(hubFetches.flat(), "port_query");
+          await recoverCandidateVoyages((e) => e.rotation_evidence === "query_pair_only");
+          ({ mergedSnap, computed } = buildMergedAndQuery());
+        }
       }
     }
 
+    const totalAnyTier =
+      (computed.total_found?.direct || 0) +
+      (computed.total_found?.transshipment1 || 0) +
+      (computed.total_found?.transshipment2 || 0);
     const chunksSucceeded = Math.max(0, queryStats.chunks_queried - queryStats.chunks_failed);
     const allFailed = queryStats.chunks_queried > 0 && queryStats.chunks_failed >= queryStats.chunks_queried && queryStats.cache_hits === 0;
     const dataCompleteness = allFailed
       ? (snap?.voyages?.length ? "stale_snapshot_fallback" : "api_failed")
-      : (queryStats.chunks_failed > 0 || computed.incomplete_voyages_count > 0 ? "partial" : "complete");
+      : budgetRef.exhausted
+        ? (totalAnyTier > 0 ? "partial_budget_exhausted" : "budget_exhausted_empty")
+        : (queryStats.chunks_failed > 0 || computed.incomplete_voyages_count > 0 || (computed.query_pair_only_count || 0) > 0 ? "partial" : "complete");
 
     const result = {
       ...computed,
@@ -2117,6 +2538,14 @@ export function createSitcSyncService({
         chunks_succeeded: chunksSucceeded,
         chunks_failed: queryStats.chunks_failed,
         cache_hits: queryStats.cache_hits,
+        budget_used: budgetRef.used,
+        budget_max: budgetRef.max,
+        budget_exhausted: Boolean(budgetRef.exhausted),
+        unfetched_scopes: [...budgetRef.exhaustedScopes].slice(0, 12),
+        query_pair_only_count: computed.query_pair_only_count || 0,
+        full_rotation_recovered_count: recoveryStats.v21Recovered + recoveryStats.ebusRecovered,
+        ebus_recovered_count: recoveryStats.ebusRecovered,
+        ebus_error_count: recoveryStats.ebusErrors,
         partial_failure: queryStats.chunks_failed > 0,
         all_failed: allFailed,
         error_codes: [...queryStats.error_codes],
@@ -2129,7 +2558,7 @@ export function createSitcSyncService({
       }
     };
 
-    if (queryStats.chunks_failed === 0) {
+    if (queryStats.chunks_failed === 0 && !budgetRef.exhausted) {
       if (extendedRangeCache.size >= 120) {
         const oldestKey = extendedRangeCache.keys().next().value;
         if (oldestKey !== undefined) extendedRangeCache.delete(oldestKey);

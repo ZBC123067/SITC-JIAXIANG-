@@ -1077,3 +1077,423 @@ test("P9-R4 Audit A & B: dynamic partial-fleet supplemental fetch recovers exclu
     await fs.rm(tmp, { recursive: true, force: true });
   }
 });
+
+test("P9-R4.1 Integrity A1-A9: query-pair evidence vs full-rotation recovery, EBUS 429/timeout/missing-stop, conflict split, T/S exclusion, and HTTP map route block", async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "sitc-r41-int-"));
+  const dep = "2027-02-10";
+  const mid1 = "2027-02-11";
+  const mid2 = "2027-02-12";
+  const arr = "2027-02-14";
+
+  // Helper to build a fragment-only V21 mock (portId returns single port only unless custom handlers supplied)
+  function makeV21FragmentClient({ withFullShipVoy = null, extraHubVoy = false } = {}) {
+    return {
+      isConfigured: () => true,
+      async getShips() { return { items: [{ shipCode: "GAP", shipName: "SITC SNAP" }] }; },
+      async getCities() { return { items: [] }; },
+      async getVoyages({ portId, shipName, voyNo } = {}) {
+        if (typeof withFullShipVoy === "function" && shipName && voyNo) {
+          return withFullShipVoy({ shipName, voyNo });
+        }
+        if (portId === "MYKCH") {
+          return { items: [{ shipName: "SITC SNAP", shipCode: "GAP", voyNo: "9001N", carrierName: "SITC" }], hasMore: false };
+        }
+        if (portId === "JPTYO") {
+          return {
+            items: [{
+              shipName: "SITC OSAKA", shipCode: "OSA", voyNo: "2662W", carrierName: "SITC",
+              ports: [{ itemNo: 1, portId: "JPTYO", eta: `${dep}T09:00:00`, etd: `${dep}T18:00:00` }]
+            }],
+            hasMore: false
+          };
+        }
+        if (portId === "CNSHA") {
+          const items = [{
+            shipName: "SITC OSAKA", shipCode: "OSA", voyNo: "2662W", carrierName: "SITC",
+            ports: [{ itemNo: 4, portId: "CNSHA", eta: `${arr}T10:00:00`, etd: `${arr}T20:00:00` }]
+          }];
+          if (extraHubVoy) {
+            items.push({
+              shipName: "SITC BRIDGE", shipCode: "BRG", voyNo: "2670W", carrierName: "SITC",
+              ports: [
+                { itemNo: 1, portId: "CNSHA", eta: "2027-02-15T10:00:00", etd: "2027-02-15T18:00:00" },
+                { itemNo: 2, portId: "VNHPH", eta: "2027-02-18T08:00:00", etd: "2027-02-18T16:00:00" }
+              ]
+            });
+          }
+          return { items, hasMore: false };
+        }
+        return { items: [], hasMore: false };
+      }
+    };
+  }
+
+  try {
+    // A1 + A7 + A8 + A9: Query-pair only (no full rotation recovery) stays downgraded, blocks T/S bridging, blocks map trajectory
+    const syncA1 = createSitcSyncService({ client: makeV21FragmentClient({ extraHubVoy: true }), cacheDir: path.join(tmp, "a1"), ebusPaceMs: 0 });
+    const resA1 = await syncA1.queryExtendedSchedules(
+      { fetched_at: "2027-02-01T00:00:00Z", coverage: { partial_fleet: true }, ports: {}, voyages: [] },
+      { origin: "JPTYO", destination: "CNSHA", dateFrom: dep, dateTo: "2027-02-20" }
+    );
+    assert.equal(resA1.direct.length, 1);
+    const osakaA1 = resA1.direct[0];
+    assert.equal(osakaA1.schedule_confidence, "AMBIGUOUS");
+    assert.equal(osakaA1.evidence_level, "QUERY_PAIR_EVIDENCE_ONLY");
+    assert.equal(osakaA1.full_rotation_verified, false);
+    assert.equal(osakaA1.map_full_route_allowed, false);
+    assert.equal(resA1.query_window.data_completeness, "partial");
+    assert.equal(resA1.query_pair_only_schedules_count, 1);
+    assert.equal(resA1.query_window.query_pair_only_count, 2);
+
+    // A8: Incomplete query-pair voyage JPTYO->CNSHA MUST NOT bridge onto full voyage CNSHA->VNHPH to form fake 1-T/S
+    const resA8 = await syncA1.queryExtendedSchedules(
+      {
+        fetched_at: "2027-02-01T00:00:00Z",
+        coverage: { partial_fleet: true },
+        ports: {},
+        voyages: [{
+          voyage_id: "SITC BRIDGE|2670W",
+          vessel_key: "SITC BRIDGE",
+          vessel_name: "SITC BRIDGE",
+          voyage_number: "2670W",
+          carrier_name: "SITC",
+          rotation_evidence: "full_rotation",
+          port_calls: [
+            { itemNo: 1, portCode: "CNSHA", eta: "2027-02-15T10:00:00", etd: "2027-02-15T18:00:00" },
+            { itemNo: 2, portCode: "VNHPH", eta: "2027-02-18T08:00:00", etd: "2027-02-18T16:00:00" }
+          ]
+        }]
+      },
+      { origin: "JPTYO", destination: "VNHPH", dateFrom: dep, dateTo: "2027-02-25", maxTransfers: 2 }
+    );
+    assert.equal(resA8.transshipment1.length, 0, "Query-pair-only Leg 1 must never fabricate a 1-T/S combination");
+    assert.equal(resA8.transshipment2.length, 0);
+
+    // A9: HTTP /api/sitc/schedules enforces sea_route_status='blocked_incomplete_rotation' and empty sea_points
+    const { server } = createAppServer({
+      rootDir: process.cwd(),
+      syncService: syncA1,
+      client: makeV21FragmentClient()
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const httpRes = await fetch(`http://127.0.0.1:${server.address().port}/api/sitc/schedules?origin=JPTYO&destination=CNSHA&dateFrom=${dep}&dateTo=2027-02-20`);
+      assert.equal(httpRes.status, 200);
+      const body = await httpRes.json();
+      assert.equal(body.direct[0].evidence_level, "QUERY_PAIR_EVIDENCE_ONLY");
+      assert.equal(body.direct[0].map_full_route_allowed, false);
+      assert.equal(body.direct[0].sea_route_status, "blocked_incomplete_rotation");
+      assert.equal(body.direct[0].legs[0].sea_path_status, "blocked_incomplete_rotation");
+      assert.deepEqual(body.direct[0].legs[0].sea_points, []);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+
+    // A2: V21 fragment + EBUS recovers full intermediate sequence [JPTYO, JPYOK, JPNGO, CNSHA]
+    const syncA2 = createSitcSyncService({
+      client: makeV21FragmentClient(),
+      ebusinessClient: {
+        async getVesselMovement({ vesselName }) {
+          assert.equal(vesselName, "SITC OSAKA");
+          return {
+            ok: true,
+            calls: [
+              { portCode: "JPTYO", portName: "TOKYO", voyageNo: "2661E:2662W", eta: `${dep} 09:00`, etd: `${dep} 18:00` },
+              { portCode: "JPYOK", portName: "YOKOHAMA", voyageNo: "2661E:2662W", eta: `${mid1} 06:00`, etd: `${mid1} 14:00` },
+              { portCode: "JPNGO", portName: "NAGOYA", voyageNo: "2662W", eta: `${mid2} 08:00`, etd: `${mid2} 19:00` },
+              { portCode: "CNSHA", portName: "SHANGHAI", voyageNo: "2662W:2663E", eta: `${arr} 10:00`, etd: `${arr} 20:00` }
+            ]
+          };
+        }
+      },
+      cacheDir: path.join(tmp, "a2"),
+      ebusPaceMs: 0
+    });
+    const resA2 = await syncA2.queryExtendedSchedules(
+      { fetched_at: "2027-02-01T00:00:00Z", coverage: { partial_fleet: true }, ports: {}, voyages: [] },
+      { origin: "JPTYO", destination: "CNSHA", dateFrom: dep, dateTo: "2027-02-20" }
+    );
+    assert.equal(resA2.direct.length, 1);
+    assert.deepEqual(resA2.direct[0].legs[0].fullRotation.map((c) => c.portCode), ["JPTYO", "JPYOK", "JPNGO", "CNSHA"]);
+    assert.equal(resA2.direct[0].schedule_confidence, "CONFIRMED");
+    assert.equal(resA2.direct[0].evidence_level, "EBUS_FULL_ROTATION_RECOVERED");
+    assert.equal(resA2.direct[0].full_rotation_verified, true);
+    assert.equal(resA2.direct[0].map_full_route_allowed, true);
+    assert.equal(resA2.query_window.ebus_recovered_count, 1);
+
+    // A3 & A4: EBUS 429 and EBUS Timeout degrade safely (never CONFIRMED)
+    for (const [tag, errFactory] of [
+      ["EBUS_429", () => Object.assign(new Error("SITC ebusiness error (429): rate limited"), { status: 429, code: "EBUS_429" })],
+      ["EBUS_TIMEOUT", () => Object.assign(new Error("SITC ebusiness request timed out (15000ms)"), { status: 504, code: "EBUS_TIMEOUT" })]
+    ]) {
+      const syncErr = createSitcSyncService({
+        client: makeV21FragmentClient(),
+        ebusinessClient: { async getVesselMovement() { throw errFactory(); } },
+        cacheDir: path.join(tmp, `err-${tag}`),
+        ebusPaceMs: 0
+      });
+      const resErr = await syncErr.queryExtendedSchedules(
+        { fetched_at: "2027-02-01T00:00:00Z", coverage: { partial_fleet: true }, ports: {}, voyages: [] },
+        { origin: "JPTYO", destination: "CNSHA", dateFrom: dep, dateTo: "2027-02-20" }
+      );
+      assert.equal(resErr.direct[0].schedule_confidence, "AMBIGUOUS", `${tag} must stay AMBIGUOUS`);
+      assert.equal(resErr.direct[0].evidence_level, "QUERY_PAIR_EVIDENCE_ONLY");
+      assert.equal(resErr.direct[0].map_full_route_allowed, false);
+      assert.ok(resErr.query_window.ebus_error_count >= 1);
+      assert.ok(resErr.query_window.warnings.some((w) => w.includes(tag)), `${tag} warning expected`);
+    }
+
+    // A5 & A6: V21 ship+voyNo recovers full rotation with conflict (JPTYO->JPYOK->JPNGO->CNSHA vs 4:CNTAG):
+    // (a) With EBUS lacking intermediate JPYOK -> EBUS_PARTIAL & AMBIGUOUS
+    const conflictedFullClient = makeV21FragmentClient({
+      withFullShipVoy: ({ shipName, voyNo }) => {
+        if (shipName === "SITC OSAKA" && voyNo === "2662W") {
+          return {
+            items: [{
+              shipName: "SITC OSAKA", shipCode: "OSA", voyNo: "2662W", carrierName: "SITC",
+              ports: [
+                { itemNo: 1, portId: "JPTYO", eta: `${dep}T09:00:00`, etd: `${dep}T18:00:00` },
+                { itemNo: 2, portId: "JPYOK", eta: `${mid1}T06:00:00`, etd: `${mid1}T14:00:00` },
+                { itemNo: 3, portId: "JPNGO", eta: `${mid2}T08:00:00`, etd: `${mid2}T19:00:00` },
+                { itemNo: 4, portId: "CNSHA", eta: `${arr}T10:00:00`, etd: "2027-02-16T16:00:00" },
+                { itemNo: 4, portId: "CNTAG", eta: "2027-02-16T14:00:00", etd: "2027-02-17T04:00:00" }
+              ]
+            }],
+            hasMore: false
+          };
+        }
+        return { items: [], hasMore: false };
+      }
+    });
+    const syncA5 = createSitcSyncService({
+      client: conflictedFullClient,
+      ebusinessClient: {
+        async getVesselMovement() {
+          // Omits JPYOK internal intermediate stop!
+          return {
+            ok: true,
+            calls: [
+              { portCode: "JPTYO", voyageNo: "2662W" },
+              { portCode: "JPNGO", voyageNo: "2662W" },
+              { portCode: "CNSHA", voyageNo: "2662W" }
+            ]
+          };
+        }
+      },
+      cacheDir: path.join(tmp, "a5"),
+      ebusPaceMs: 0
+    });
+    const resA5 = await syncA5.queryExtendedSchedules(
+      { fetched_at: "2027-02-01T00:00:00Z", coverage: { partial_fleet: true }, ports: {}, voyages: [] },
+      { origin: "JPTYO", destination: "CNSHA", dateFrom: dep, dateTo: "2027-02-20" }
+    );
+    assert.equal(resA5.direct[0].schedule_confidence, "AMBIGUOUS");
+    assert.equal(resA5.direct[0].evidence_level, "EBUS_PARTIAL");
+    assert.equal(resA5.direct[0].full_rotation_verified, false);
+
+    // (b) A6: With full EBUS confirmation [JPTYO, JPYOK, JPNGO, CNSHA] excluding CNTAG -> OSAKA primary confirmed & CNTAG isolated
+    const syncA6 = createSitcSyncService({
+      client: conflictedFullClient,
+      ebusinessClient: {
+        async getVesselMovement() {
+          return {
+            ok: true,
+            calls: [
+              { portCode: "JPTYO", voyageNo: "2661E:2662W" },
+              { portCode: "JPYOK", voyageNo: "2661E:2662W" },
+              { portCode: "JPNGO", voyageNo: "2662W" },
+              { portCode: "CNSHA", voyageNo: "2662W:2663E" }
+            ]
+          };
+        }
+      },
+      cacheDir: path.join(tmp, "a6"),
+      ebusPaceMs: 0
+    });
+    const resA6 = await syncA6.queryExtendedSchedules(
+      { fetched_at: "2027-02-01T00:00:00Z", coverage: { partial_fleet: true }, ports: {}, voyages: [] },
+      { origin: "JPTYO", destination: "CNSHA", dateFrom: dep, dateTo: "2027-02-20" }
+    );
+    assert.equal(resA6.direct.length, 1);
+    assert.equal(resA6.direct[0].schedule_confidence, "CONFIRMED");
+    assert.equal(resA6.direct[0].evidence_level, "EBUS_VERIFIED");
+    assert.equal(resA6.direct[0].full_rotation_verified, true);
+    assert.deepEqual(resA6.direct[0].legs[0].fullRotation.map((c) => c.portCode), ["JPTYO", "JPYOK", "JPNGO", "CNSHA"]);
+    assert.equal(resA6.query_window.data_completeness, "complete");
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("P9-R4.1 Budget B1-B8: 18-request cap completion, exhaustion with partial/empty results, cache hits, HTTP 429, timeout, and partial chunk failure", async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "sitc-r41-bud-"));
+
+  try {
+    // B1 & B3: <=18 requests complete normally + cache hits shrink chunks_queried on second query
+    let apiCalls1 = 0;
+    const clientB1 = {
+      isConfigured: () => true,
+      async getVoyages({ portId, shipName, voyNo } = {}) {
+        apiCalls1 += 1;
+        if (shipName === "SITC OK" && voyNo === "2701N") {
+          return {
+            items: [{
+              shipName: "SITC OK", shipCode: "SOK", voyNo: "2701N", carrierName: "SITC",
+              ports: [
+                { itemNo: 1, portId: "MYKCH", eta: "2027-03-01T06:00:00", etd: "2027-03-01T14:00:00" },
+                { itemNo: 2, portId: "CNSHA", eta: "2027-03-06T08:00:00", etd: "2027-03-06T18:00:00" }
+              ]
+            }],
+            hasMore: false
+          };
+        }
+        if (portId === "MYKCH") {
+          return {
+            items: [{
+              shipName: "SITC OK", shipCode: "SOK", voyNo: "2701N", carrierName: "SITC",
+              ports: [{ itemNo: 1, portId: "MYKCH", eta: "2027-03-01T06:00:00", etd: "2027-03-01T14:00:00" }]
+            }],
+            hasMore: false
+          };
+        }
+        return { items: [], hasMore: false };
+      }
+    };
+    const syncB1 = createSitcSyncService({ client: clientB1, cacheDir: path.join(tmp, "b1") });
+    const resB1 = await syncB1.queryExtendedSchedules(
+      { fetched_at: "2027-02-01T00:00:00Z", window: { from: "2027-02-01", to: "2027-02-10" }, voyages: [] },
+      { origin: "MYKCH", destination: "CNSHA", dateFrom: "2027-03-01", dateTo: "2027-03-20" }
+    );
+    assert.ok(resB1.query_window.budget_used <= 18);
+    assert.equal(resB1.query_window.budget_exhausted, false);
+    assert.deepEqual(resB1.query_window.unfetched_scopes, []);
+    assert.equal(resB1.query_window.data_completeness, "complete");
+
+    // B3: Different dateTo/limit misses top-level cache, reuses port/rotation chunk caches!
+    const callsBeforeB3 = apiCalls1;
+    const resB3 = await syncB1.queryExtendedSchedules(
+      { fetched_at: "2027-02-01T00:00:00Z", window: { from: "2027-02-01", to: "2027-02-10" }, voyages: [] },
+      { origin: "MYKCH", destination: "CNSHA", dateFrom: "2027-03-01", dateTo: "2027-03-20", limit: 10 }
+    );
+    assert.ok(resB3.query_window.cache_hits >= 2);
+    assert.equal(apiCalls1, callsBeforeB3, "Chunk cache hits should eliminate duplicate upstream V21 calls");
+
+    // B2 & B4: Dense saturation exceeds default 18-request cap with partial direct result retained
+    let denseCalls = 0;
+    const clientB4 = {
+      isConfigured: () => true,
+      async getVoyages({ portId, page = 1 } = {}) {
+        denseCalls += 1;
+        if (portId === "MYKCH" && page === 1) {
+          return {
+            items: [{
+              shipName: "SITC EARLY", shipCode: "SEA", voyNo: "2702N", carrierName: "SITC",
+              ports: [
+                { itemNo: 1, portId: "MYKCH", eta: "2027-04-02T06:00:00", etd: "2027-04-02T14:00:00" },
+                { itemNo: 2, portId: "CNSHA", eta: "2027-04-07T08:00:00", etd: "2027-04-07T18:00:00" }
+              ]
+            }],
+            hasMore: true
+          };
+        }
+        return { items: [{ shipName: "SITC OTHER", shipCode: "OTH", voyNo: "999N", carrierName: "SITC", ports: [] }], hasMore: true };
+      }
+    };
+    const syncB4 = createSitcSyncService({ client: clientB4, cacheDir: path.join(tmp, "b4") });
+    const resB4 = await syncB4.queryExtendedSchedules(
+      { fetched_at: "2027-02-01T00:00:00Z", window: { from: "2027-02-01", to: "2027-02-10" }, voyages: [] },
+      { origin: "MYKCH", destination: "CNSHA", dateFrom: "2027-04-01", dateTo: "2027-11-30" }
+    );
+    assert.equal(denseCalls, 18);
+    assert.equal(resB4.query_window.budget_used, 18);
+    assert.equal(resB4.query_window.budget_max, 18);
+    assert.equal(resB4.query_window.budget_exhausted, true);
+    assert.ok(resB4.query_window.unfetched_scopes.length > 0);
+    assert.equal(resB4.query_window.chunks_failed, 0);
+    assert.equal(resB4.query_window.all_failed, false);
+    assert.equal(resB4.direct.length, 1);
+    assert.equal(resB4.query_window.data_completeness, "partial_budget_exhausted");
+
+    // B5: Budget exhausted with 0 matches -> data_completeness='budget_exhausted_empty' and HTTP 200 distinct state
+    const clientB5 = {
+      isConfigured: () => true,
+      async getVoyages() {
+        return { items: [{ shipName: "SITC EMPTY", shipCode: "EMP", voyNo: "1N", carrierName: "SITC", ports: [] }], hasMore: true };
+      }
+    };
+    const syncB5 = createSitcSyncService({ client: clientB5, cacheDir: path.join(tmp, "b5") });
+    const { server: srvB5 } = createAppServer({ rootDir: process.cwd(), syncService: syncB5, client: clientB5 });
+    await new Promise((resolve) => srvB5.listen(0, "127.0.0.1", resolve));
+    try {
+      const rB5 = await fetch(`http://127.0.0.1:${srvB5.address().port}/api/sitc/schedules?origin=MYKCH&destination=CNSHA&dateFrom=2027-04-01&dateTo=2027-11-30`);
+      assert.equal(rB5.status, 200);
+      const b5Body = await rB5.json();
+      assert.equal(b5Body.direct.length, 0);
+      assert.equal(b5Body.query_window.budget_exhausted, true);
+      assert.equal(b5Body.query_window.all_failed, false);
+      assert.equal(b5Body.query_window.data_completeness, "budget_exhausted_empty");
+    } finally {
+      await new Promise((resolve) => srvB5.close(resolve));
+    }
+
+    // B6 & B7: HTTP 429 and Timeout report explicit error codes (never confused with budget_exhausted)
+    for (const [code, status] of [["ILG_429", 429], ["TIMEOUT", 504]]) {
+      const failClient = {
+        isConfigured: () => true,
+        async getVoyages() { throw new SitcApiError(`Upstream ${code}`, { code, statusCode: status }); }
+      };
+      const syncFail = createSitcSyncService({ client: failClient, cacheDir: path.join(tmp, `fail-${code}`) });
+      const resFail = await syncFail.queryExtendedSchedules(
+        { fetched_at: "2027-02-01T00:00:00Z", window: { from: "2027-02-01", to: "2027-02-10" }, voyages: [] },
+        { origin: "MYKCH", destination: "CNSHA", dateFrom: "2027-05-01", dateTo: "2027-05-20" }
+      );
+      assert.equal(resFail.query_window.budget_exhausted, false);
+      assert.equal(resFail.query_window.all_failed, true);
+      assert.ok(resFail.query_window.error_codes.includes(code));
+      assert.equal(resFail.query_window.data_completeness, "api_failed");
+    }
+
+    // B8: Partial upstream failure retains succeeded schedules and marks partial_failure=true
+    const partialClient = {
+      isConfigured: () => true,
+      async getVoyages({ portId, shipName, voyNo } = {}) {
+        if (shipName === "SITC PART" && voyNo === "2708N") {
+          return {
+            items: [{
+              shipName: "SITC PART", shipCode: "PRT", voyNo: "2708N", carrierName: "SITC",
+              ports: [
+                { itemNo: 1, portId: "MYKCH", eta: "2027-06-01T06:00:00", etd: "2027-06-01T14:00:00" },
+                { itemNo: 2, portId: "CNSHA", eta: "2027-06-06T08:00:00", etd: "2027-06-06T18:00:00" }
+              ]
+            }],
+            hasMore: false
+          };
+        }
+        if (portId === "MYKCH") {
+          return {
+            items: [{
+              shipName: "SITC PART", shipCode: "PRT", voyNo: "2708N", carrierName: "SITC",
+              ports: [{ itemNo: 1, portId: "MYKCH", eta: "2027-06-01T06:00:00", etd: "2027-06-01T14:00:00" }]
+            }],
+            hasMore: false
+          };
+        }
+        throw new SitcApiError("Dest port timeout", { code: "TIMEOUT", statusCode: 504 });
+      }
+    };
+    const syncB8 = createSitcSyncService({ client: partialClient, cacheDir: path.join(tmp, "b8") });
+    const resB8 = await syncB8.queryExtendedSchedules(
+      { fetched_at: "2027-02-01T00:00:00Z", window: { from: "2027-02-01", to: "2027-02-10" }, voyages: [] },
+      { origin: "MYKCH", destination: "CNSHA", dateFrom: "2027-06-01", dateTo: "2027-06-15" }
+    );
+    assert.equal(resB8.direct.length, 1);
+    assert.equal(resB8.query_window.partial_failure, true);
+    assert.equal(resB8.query_window.all_failed, false);
+    assert.equal(resB8.query_window.budget_exhausted, false);
+    assert.equal(resB8.query_window.chunks_failed, 1);
+    assert.ok(resB8.query_window.chunks_succeeded >= 1);
+    assert.equal(resB8.query_window.data_completeness, "partial");
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
