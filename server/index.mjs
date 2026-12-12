@@ -201,29 +201,61 @@ export function createAppServer({
           return;
         }
 
-        const result = useExtended
-          ? await sitcSync.queryExtendedSchedules(snapshot, {
-              origin,
-              destination,
-              date,
-              dateFrom,
-              dateTo,
-              maxTransfers,
-              limit,
-              minTransferHours,
-              maxTransferHours
-            })
-          : sitcSync.buildSchedulesQuery(snapshot, {
-              origin,
-              destination,
-              date,
-              dateFrom,
-              dateTo,
-              maxTransfers,
-              limit,
-              minTransferHours,
-              maxTransferHours
-            });
+        let result;
+        try {
+          result = useExtended
+            ? await sitcSync.queryExtendedSchedules(snapshot, {
+                origin,
+                destination,
+                date,
+                dateFrom,
+                dateTo,
+                maxTransfers,
+                limit,
+                minTransferHours,
+                maxTransferHours
+              })
+            : sitcSync.buildSchedulesQuery(snapshot, {
+                origin,
+                destination,
+                date,
+                dateFrom,
+                dateTo,
+                maxTransfers,
+                limit,
+                minTransferHours,
+                maxTransferHours
+              });
+        } catch (err) {
+          const code = err?.code || "SITC_API_ERROR";
+          const status = err?.statusCode || (code === "TIMEOUT" ? 504 : code === "AUTH_COOLDOWN" ? 503 : 502);
+          sendJson(res, status, {
+            ok: false,
+            code,
+            message: err?.message || "SITC schedule upstream request failed.",
+            meta
+          });
+          return;
+        }
+
+        const totalMatched =
+          (result?.total_found?.direct || 0) +
+          (result?.total_found?.transshipment1 || 0) +
+          (result?.total_found?.transshipment2 || 0);
+
+        if (result?.query_window?.all_failed && totalMatched === 0) {
+          const errCodes = result.query_window.error_codes || [];
+          const primaryCode = errCodes[0] || "SITC_API_FAILED";
+          const status = primaryCode === "TIMEOUT" ? 504 : (primaryCode === "AUTH_COOLDOWN" ? 503 : 502);
+          sendJson(res, status, {
+            ok: false,
+            code: primaryCode,
+            message: result.query_window.warnings?.[0] || "SITC V21 API 请求失败或超时，无法确认该日期区间是否存在船期",
+            query_window: result.query_window,
+            meta
+          });
+          return;
+        }
 
         const registry = typeof sitcSync.loadCoordRegistry === "function" ? await sitcSync.loadCoordRegistry() : {};
         const mergedRegistry = { ...(snapshot?.ports || {}), ...(registry || {}) };
@@ -243,6 +275,7 @@ export function createAppServer({
           transshipment1: enriched.transshipment1 || [],
           transshipment2: enriched.transshipment2 || [],
           transshipment: enriched.transshipment,
+          incomplete_voyages_count: result.incomplete_voyages_count || 0,
           routing_rules: enriched.routingRules || null,
           query_window: enriched.query_window || null,
           sea_routing: {

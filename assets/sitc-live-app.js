@@ -165,6 +165,10 @@
       noScheduleAfterDateHint: "请选择更早日期、切换起运/目的港，或点击“刷新同步”获取最新航次。",
       apiUnavailableTitle: "SITC 官方船期数据暂不可用",
       apiUnavailableHint: "请确认服务端代理已启动且 SITC API 凭据有效，系统不会回退显示旧演示数据。",
+      scheduleApiErrorTitle: "SITC 船期接口请求失败（非无船期）",
+      scheduleApiErrorTimeout: "SITC API 响应超时，当前无法确认是否存在船期，请重试。",
+      scheduleApiErrorAuth: "SITC API 鉴权凭据失效或暂无访问权限，请联系管理员核查。",
+      retryQuery: "重试查询",
       portSelected: "已选择目的港",
       originSelected: "已选择起运港",
       samePortNotice: "起运港与目的港不能相同",
@@ -323,6 +327,10 @@
       noScheduleAfterDateHint: "Choose an earlier date, switch ports, or click Refresh Sync.",
       apiUnavailableTitle: "SITC Official Schedule Data Unavailable",
       apiUnavailableHint: "Ensure the backend proxy is running with valid SITC credentials. Legacy demo schedules will never be shown as fallback.",
+      scheduleApiErrorTitle: "SITC Schedule API Error (Not Empty Result)",
+      scheduleApiErrorTimeout: "SITC API request timed out; unable to verify schedules right now.",
+      scheduleApiErrorAuth: "SITC API token or permission check failed.",
+      retryQuery: "Retry",
       portSelected: "Destination selected",
       originSelected: "Origin selected",
       samePortNotice: "Origin and destination cannot be the same port",
@@ -364,6 +372,8 @@
     queryWindow: null,
     scheduleFilter: "all",
     routingRules: null,
+    scheduleError: null,
+    incompleteVoyagesCount: 0,
     portSearchCache: new Map(),
     portSuggestCtrl: {},
     vesselSuggestCache: new Map(),
@@ -1977,7 +1987,9 @@
     if (badgeEl) badgeEl.textContent = labelBadge || "V21";
 
     if (!rotation || !rotation.length) {
-      linksBox.innerHTML = `<span>${escapeHtml(state.lang === "zh" ? "同步航次后自动展示真实港口挂靠顺序" : "Port rotation appears after live sync")}</span>`;
+      linksBox.innerHTML = state.scheduleError
+        ? `<span style="color:var(--red);">${escapeHtml(t("scheduleApiErrorTitle"))}</span>`
+        : `<span>${escapeHtml(state.lang === "zh" ? "同步航次后自动展示真实港口挂靠顺序" : "Port rotation appears after live sync")}</span>`;
       return;
     }
 
@@ -2135,8 +2147,14 @@
     const from = $("departureDate")?.value || new Date().toISOString().slice(0, 10);
     const to = $("departureDateTo")?.value || addIsoDaysLocal(from, 45);
     const span = Math.max(1, diffIsoDaysLocal(from, to) + 1);
-    const qw = state.queryWindow;
     const zh = state.lang === "zh";
+    if (state.scheduleError) {
+      el.textContent = zh
+        ? `查询区间：${from} ~ ${to} · ⚠️ 接口查询失败 (${state.scheduleError.code || state.scheduleError.status || "ERROR"})`
+        : `Window: ${from} ~ ${to} · ⚠️ API Error (${state.scheduleError.code || state.scheduleError.status || "ERROR"})`;
+      return;
+    }
+    const qw = state.queryWindow;
     if (!qw) {
       el.textContent = zh
         ? `查询区间：${from} ~ ${to}（共 ${span} 天）· 直达优先 · 按开船时间(ETD)排序 · 最多 8 条`
@@ -2147,10 +2165,13 @@
       ? (zh ? `已分段拉取 ${qw.chunks_queried} 次合并` : `${qw.chunks_queried} live segments merged`)
       : (zh ? "已命中实时快照窗口" : "Covered by synced window");
     const warnPart = qw.partial_failure ? (zh ? ` · ⚠️ 部分分片失败 (${qw.chunks_failed})` : ` · Partial failure (${qw.chunks_failed})`) : "";
+    const incompletePart = state.incompleteVoyagesCount > 0
+      ? (zh ? ` · ⚠️ 已跳过 ${state.incompleteVoyagesCount} 条不完整航次` : ` · ${state.incompleteVoyagesCount} incomplete skipped`)
+      : "";
     const upd = state.syncMeta?.fetched_at ? formatSyncTimestamp(state.syncMeta.fetched_at) : "—";
     el.textContent = zh
-      ? `查询区间：${qw.date_from} ~ ${qw.date_to}（${qw.span_days} 天 · ${modeLabel}${warnPart}）· 更新于 ${upd}`
-      : `Window: ${qw.date_from} ~ ${qw.date_to} (${qw.span_days}d · ${modeLabel}${warnPart}) · Updated ${upd}`;
+      ? `查询区间：${qw.date_from} ~ ${qw.date_to}（${qw.span_days} 天 · ${modeLabel}${warnPart}${incompletePart}）· 更新于 ${upd}`
+      : `Window: ${qw.date_from} ~ ${qw.date_to} (${qw.span_days}d · ${modeLabel}${warnPart}${incompletePart}) · Updated ${upd}`;
   }
 
   function activeTierSchedules() {
@@ -2216,21 +2237,60 @@
     const allList = activeTierSchedules();
     const list = filteredSchedulesList();
     const rate = destination ? selectedRate(destination) : { hasRate: false };
-    $("scheduleCount").textContent = `${list.length} ${t("options")}`;
+    const zh = state.lang === "zh";
+    $("scheduleCount").textContent = state.scheduleError
+      ? (zh ? "请求失败" : "API Error")
+      : `${list.length} ${t("options")}`;
     updateAgreementState(rate);
     renderScheduleFilterBar();
 
+    if (state.scheduleError) {
+      const errCode = state.scheduleError.code || "";
+      const errMsg = state.scheduleError.message || t("apiUnavailableHint");
+      const title = errCode === "TIMEOUT"
+        ? t("scheduleApiErrorTimeout")
+        : (errCode === "AUTH_COOLDOWN" || errCode === "AUTH_FAILED" || state.scheduleError.status === 401 || state.scheduleError.status === 403)
+          ? t("scheduleApiErrorAuth")
+          : t("scheduleApiErrorTitle");
+      $("scheduleList").innerHTML = `
+        <div class="empty-schedule-card" data-error-card="api-failure" style="border-color:rgba(220,38,38,.42);background:rgba(220,38,38,.06);">
+          <strong style="color:var(--red);">⚠️ ${escapeHtml(title)}</strong>
+          <p>${escapeHtml(errCode ? `[${errCode}] ${errMsg}` : errMsg)}</p>
+          <div style="margin-top:8px">
+            <button type="button" class="schedule-map-btn" id="retryScheduleQueryBtn">↻ ${escapeHtml(t("retryQuery"))}</button>
+          </div>
+        </div>`;
+      $("retryScheduleQueryBtn")?.addEventListener("click", () => searchSchedules());
+      return;
+    }
+
     if (!Object.keys(PORTS).length) {
       $("scheduleList").innerHTML = `
-        <div class="empty-schedule-card">
+        <div class="empty-schedule-card" data-error-card="api-unavailable">
           <strong>${escapeHtml(t("apiUnavailableTitle"))}</strong>
           <p>${escapeHtml(state.syncMeta.last_error || t("apiUnavailableHint"))}</p>
         </div>`;
       return;
     }
 
+    const partialWarnings = [];
+    if (state.queryWindow?.partial_failure) {
+      partialWarnings.push(zh
+        ? `部分 V21 扩展窗口分片请求失败 (${state.queryWindow.chunks_failed}/${state.queryWindow.chunks_queried})，以下仅展示成功拉取/缓存结果，数据可能不完整。`
+        : `Partial V21 fetch failure (${state.queryWindow.chunks_failed}/${state.queryWindow.chunks_queried} failed); results may be incomplete.`);
+    }
+    if (state.incompleteVoyagesCount > 0) {
+      partialWarnings.push(zh
+        ? `监测到 ${state.incompleteVoyagesCount} 条关联航次缺乏完整挂靠港序或有效时间戳，已排除不可靠计算。`
+        : `${state.incompleteVoyagesCount} incomplete voyage records excluded from route assembly.`);
+    }
+    const warningBannerHtml = partialWarnings.length
+      ? `<div class="empty-schedule-card" data-warning-card="incomplete-data" style="border-color:rgba(245,158,11,.45);background:rgba(245,158,11,.08);margin-bottom:8px;text-align:left;padding:8px 10px;"><strong style="color:#b45309;font-size:11px;">⚠️ ${escapeHtml(zh ? "数据完整性提示" : "Data Completeness Notice")}</strong><p style="margin:3px 0 0;font-size:11px;">${escapeHtml(partialWarnings.join(" "))}</p></div>`
+      : "";
+
     if (!allList.length) {
       $("scheduleList").innerHTML = `
+        ${warningBannerHtml}
         <div class="empty-schedule-card">
           <strong>${escapeHtml(portName($("originSelect").value))} → ${escapeHtml(portName(destination))} · ${escapeHtml(t("noScheduleData"))}</strong>
           <p>${escapeHtml(t("noScheduleAfterDateHint"))}</p>
@@ -2240,14 +2300,14 @@
 
     if (!list.length) {
       $("scheduleList").innerHTML = `
+        ${warningBannerHtml}
         <div class="empty-schedule-card">
           <strong>${escapeHtml(state.lang === "zh" ? "该中转层级暂无可用方案，请切换“全部”查看" : "No options in this transfer tier")}</strong>
         </div>`;
       return;
     }
 
-    const zh = state.lang === "zh";
-    $("scheduleList").innerHTML = list.map((s) => {
+    $("scheduleList").innerHTML = warningBannerHtml + list.map((s) => {
       const stopsHtml = (s.legs || []).map((leg, legIdx) => {
         const calls = leg.portCalls || [];
         const handoffNotice = (legIdx > 0 && Number.isFinite(leg.waitBeforeHours))
@@ -2360,6 +2420,9 @@
     const dateTo = $("departureDateTo")?.value || addIsoDaysLocal(dateFrom, 45);
     updateDateRangePresetsUi(dateFrom, dateTo);
 
+    state.scheduleError = null;
+    state.incompleteVoyagesCount = 0;
+
     if (!origin || !destination || origin === destination) {
       state.schedulesList = [];
       state.directSchedules = [];
@@ -2387,24 +2450,34 @@
       const qs = new URLSearchParams({ origin, destination, date: dateFrom, dateFrom, dateTo, maxTransfers: "2", limit: "8" });
       const resp = await fetch(`./api/sitc/schedules?${qs.toString()}`, { cache: "no-store" });
       if (seq !== state.scheduleSearchSequence) return;
-      if (!resp.ok) {
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data || data.ok === false) {
+        const errCode = data?.code || `HTTP_${resp.status}`;
+        const errMsg = data?.message || `SITC API request failed (HTTP ${resp.status})`;
+        state.syncMeta = data?.meta || state.syncMeta;
+        state.scheduleError = { code: errCode, message: errMsg, status: resp.status };
         state.schedulesList = [];
         state.directSchedules = [];
         state.trans1Schedules = [];
         state.trans2Schedules = [];
         state.autoTier = "none";
-        state.queryWindow = null;
+        state.queryWindow = data?.query_window || null;
         state.selectedSchedule = null;
         state.routingRules = null;
+        updateSyncStatusUi();
         updateQueryWindowBadge();
+        setBookingButtonState();
+        renderRotationWidget([], errCode);
         renderSchedules();
         clearMapRoute();
+        $("floatingCard").classList.remove("show");
+        setStatus(`${t("scheduleApiErrorTitle")}: ${errMsg}`, "error");
         return;
       }
-      const data = await resp.json();
       state.syncMeta = data.meta || state.syncMeta;
       state.routingRules = data.routing_rules || null;
       state.queryWindow = data.query_window || null;
+      state.incompleteVoyagesCount = Number(data.incomplete_voyages_count || data.query_window?.incomplete_voyages_count || 0);
       state.totalFound = data.total_found || null;
       state.directSchedules = Array.isArray(data.direct) ? data.direct : [];
       state.trans1Schedules = Array.isArray(data.transshipment1) ? data.transshipment1 : [];
@@ -2423,6 +2496,7 @@
         selectSchedule(state.schedulesList[0].id, state.view === "schedule" && desktopMapEnabled(), { fit: true });
       } else {
         state.selectedSchedule = null;
+        renderRotationWidget([], "0");
         setBookingButtonState();
         if (state.view === "schedule") {
           clearMapRoute();
@@ -2432,13 +2506,20 @@
       }
     } catch (err) {
       console.error("[sitc-live] Schedule query failed:", err);
+      state.scheduleError = { code: "NETWORK_OR_PARSE_ERROR", message: err?.message || "Network error", status: 0 };
       state.schedulesList = [];
       state.directSchedules = [];
       state.trans1Schedules = [];
       state.trans2Schedules = [];
+      state.queryWindow = null;
+      state.selectedSchedule = null;
       updateQueryWindowBadge();
+      renderRotationWidget([], "ERR");
+      setBookingButtonState();
       renderSchedules();
-      setStatus(err.message, "error");
+      clearMapRoute();
+      $("floatingCard").classList.remove("show");
+      setStatus(`${t("scheduleApiErrorTitle")}: ${err.message}`, "error");
     }
   }
 
@@ -2718,13 +2799,15 @@ OF 20GP/40HC: ${rate.hasRate ? `USD ${rate.rate20} / ${rate.rate40}` : t("noRate
 
     try {
       const resp = await fetch(`./api/sitc/vessel-movement?${qs.toString()}`, { cache: "no-store" });
-      const data = await resp.json();
-      if (!resp.ok || !data.ok) {
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data?.ok) {
+        const isApiErr = resp.status >= 500 || !data;
         state.vesselMovementData = null;
         renderVesselMovement();
         if (state.view === "vessel") clearMapRoute();
-        showToast(data.message || "未查询到该船舶动态");
-        setStatus(data.message || "Vessel movement not found", "warn");
+        const msg = data?.message || (isApiErr ? `SITC 船舶动态接口错误 (HTTP ${resp.status})` : "未查询到该船舶动态");
+        showToast(msg);
+        setStatus(msg, isApiErr ? "error" : "warn");
         return;
       }
       state.vesselMovementData = data;
@@ -3185,10 +3268,13 @@ OF 20GP/40HC: ${rate.hasRate ? `USD ${rate.rate20} / ${rate.rate40}` : t("noRate
 
     try {
       const resp = await fetch(`./api/sitc/tracking?${qs.toString()}`, { cache: "no-store" });
-      const data = await resp.json();
-      if (!resp.ok || !data.found) {
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data?.found) {
+        const isApiErr = resp.status >= 500 || !data;
         $("trackingResult")?.classList.add("hidden");
-        showToast(data.message || t("notFound"));
+        const msg = data?.message || (isApiErr ? `SITC 提单跟踪接口错误 (HTTP ${resp.status})` : t("notFound"));
+        showToast(msg);
+        setStatus(msg, isApiErr ? "error" : "warn");
         return;
       }
       state.selectedContainerNo = null;
