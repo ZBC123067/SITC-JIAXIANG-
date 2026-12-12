@@ -4,7 +4,17 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { normalizePortCalls, normalizeDateTime, isSitcOperatedVoyage, createSitcSyncService } from "../server/lib/sitc-sync.mjs";
+import { execFileSync } from "node:child_process";
+
+import {
+  normalizePortCalls,
+  normalizeDateTime,
+  parseSitcTimestampMs,
+  mergePortCalls,
+  splitVoyagePortCallBranches,
+  isSitcOperatedVoyage,
+  createSitcSyncService
+} from "../server/lib/sitc-sync.mjs";
 import { createSitcClient, SitcApiError } from "../server/lib/sitc-client.mjs";
 import { createAppServer } from "../server/index.mjs";
 
@@ -36,8 +46,11 @@ test("normalizePortCalls sorts by itemNo, normalizes portId, and deduplicates mi
 
 test("isSitcOperatedVoyage distinguishes SITC from third-party carriers", () => {
   assert.equal(isSitcOperatedVoyage({ carrierName: "SITC", shipName: "NYK FUTAGO" }), true);
+  assert.equal(isSitcOperatedVoyage({ carrierName: "SITC CONTAINER LINES", shipName: "SITC XIN" }), true);
   assert.equal(isSitcOperatedVoyage({ carrierName: "EVERGREEN SHIPPING", shipName: "EVER CLEVER" }), false);
   assert.equal(isSitcOperatedVoyage({ carrierName: "深圳外订舱", shipName: "SITC HAKATA" }), false);
+  assert.equal(isSitcOperatedVoyage({ carrierName: "青岛海利安", shipName: "SITC RENDE" }), false);
+  assert.equal(isSitcOperatedVoyage({ carrierName: "海伦达贸易", shipName: "SITC YOKKAICHI" }), false);
 });
 
 test("SitcClient enforces 90-day voyages window and unconfigured check", async () => {
@@ -381,6 +394,234 @@ test("buildSchedulesQuery sorts by ETD ascending within tier, enforces 8-sailing
     assert.equal(ext.direct[0].legs[0].vessel, "SITC EARLY SLOWER");
     assert.equal(ext.direct[1].legs[0].vessel, "SITC LATER FASTER");
   } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("P9: parseSitcTimestampMs rejects invalid calendar dates and is invariant across host TZ settings", () => {
+  assert.equal(parseSitcTimestampMs("2026-02-30T10:00:00"), null);
+  assert.equal(parseSitcTimestampMs("2026-13-01"), null);
+  assert.equal(parseSitcTimestampMs("2026-12-20T08:00:00"), Date.parse("2026-12-20T08:00:00+08:00"));
+  assert.equal(parseSitcTimestampMs("2026-12-20T00:00:00Z"), Date.parse("2026-12-20T00:00:00Z"));
+
+  const probeScript = `
+    import { parseSitcTimestampMs, createSitcSyncService } from "./server/lib/sitc-sync.mjs";
+    const sync = createSitcSyncService({ client: {} });
+    const res = sync.buildSchedulesQuery({
+      fetched_at: "2026-12-10T00:00:00Z",
+      voyages: [{
+        voyage_id: "TZ|1", vessel_name: "SITC TZ", voyage_number: "1N", carrier_name: "SITC",
+        port_calls: [
+          { itemNo: 1, portCode: "MYKCH", eta: "2026-12-10T02:00:00", etd: "2026-12-10T10:00:00" },
+          { itemNo: 2, portCode: "CNSHK", eta: "2026-12-14T16:00:00", etd: "2026-12-14T22:00:00" }
+        ]
+      }]
+    }, { origin: "MYKCH", destination: "CNSHK", date: "2026-12-10" });
+    console.log(JSON.stringify({ ms: parseSitcTimestampMs("2026-12-10T10:00:00"), h: res.direct[0].total_transit_hours }));
+  `;
+  const runTz = (tz) => JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", probeScript], {
+    cwd: process.cwd(),
+    env: { ...process.env, TZ: tz },
+    encoding: "utf8"
+  }));
+  const utcOut = runTz("UTC");
+  const nyOut = runTz("America/New_York");
+  const shOut = runTz("Asia/Shanghai");
+  assert.deepEqual(utcOut, shOut);
+  assert.deepEqual(nyOut, shOut);
+  assert.equal(utcOut.h, 102);
+});
+
+test("P9: normalizePortCalls never uses alphabetical tie-break on same itemNo and mergePortCalls unions cross-window stops", () => {
+  // Real SITC KEELUNG 2629N pattern: CNSHK (Dec 13-14, itemNo 5) precedes CNQZJ (Dec 24-25, itemNo 5) despite 'CNQZJ' < 'CNSHK'
+  const keelungCalls = normalizePortCalls([
+    { itemNo: 4, portId: "CNNSA", eta: "2026-12-12T04:00:00", etd: "2026-12-13T08:00:00" },
+    { itemNo: 5, portId: "CNQZJ", eta: "2026-12-24T17:00:00", etd: "2026-12-25T04:00:00" },
+    { itemNo: 5, portId: "CNSHK", eta: "2026-12-13T17:00:00", etd: "2026-12-14T14:00:00" },
+    { itemNo: 6, portId: "CNXMN", eta: "2026-12-25T10:00:00", etd: "2026-12-26T08:00:00" }
+  ]);
+  assert.deepEqual(keelungCalls.map((c) => `${c.itemNo}:${c.portCode}`), [
+    "4:CNNSA",
+    "5:CNSHK",
+    "5:CNQZJ",
+    "6:CNXMN"
+  ]);
+
+  const merged = mergePortCalls(
+    [
+      { itemNo: 1, portCode: "CNTAO", eta: "2026-12-10T00:00:00", etd: "2026-12-10T00:00:00" },
+      { itemNo: 2, portCode: "CNSHA", eta: "2026-12-12T06:00:00", etd: "2026-12-12T18:00:00" }
+    ],
+    [
+      { itemNo: 1, portCode: "CNTAO", eta: "2026-12-10T04:00:00", etd: "2026-12-10T16:00:00" },
+      { itemNo: 3, portCode: "HKHKG", eta: "2026-12-15T08:00:00", etd: "2026-12-15T20:00:00" }
+    ]
+  );
+  assert.deepEqual(merged.map((c) => `${c.itemNo}:${c.portCode}`), ["1:CNTAO", "2:CNSHA", "3:HKHKG"]);
+  assert.equal(merged[0].etd, "2026-12-10T16:00:00");
+});
+
+test("P9: splitVoyagePortCallBranches isolates conflicting merged services and buildSchedulesQuery forbids intra-vessel cross-branch legs", async () => {
+  const coords = JSON.parse(await fs.readFile(path.resolve(process.cwd(), "server/data/port-coordinates.json"), "utf8")).ports;
+  // Real SITC TAICANG 2672S mixed China (CNLYG->CNTAO) + Japan-VN (JPTYO..VNHPH) pattern
+  const mixedTaicang = [
+    { itemNo: 1, portId: "CNLYG", eta: "2026-12-31T21:00:00", etd: "2027-01-01T20:00:00" },
+    { itemNo: 1, portId: "JPTYO", eta: "2026-12-31T01:00:00", etd: "2026-12-31T19:00:00" },
+    { itemNo: 2, portId: "CNTAO", eta: "2027-01-02T06:00:00", etd: "2027-01-02T23:00:00" },
+    { itemNo: 2, portId: "JPYOK", eta: "2026-12-31T20:00:00", etd: "2027-01-01T04:00:00" },
+    { itemNo: 3, portId: "JPKWS", eta: "2027-01-01T05:00:00", etd: "2027-01-01T16:00:00" },
+    { itemNo: 4, portId: "JPNGO", eta: "2027-01-02T06:00:00", etd: "2027-01-02T20:00:00" }
+  ];
+  const { branches, hadConflict } = splitVoyagePortCallBranches(mixedTaicang, coords);
+  assert.equal(hadConflict, true);
+  assert.equal(branches.length, 2);
+  assert.deepEqual(branches[0].map((c) => c.portCode), ["JPTYO", "JPYOK", "JPKWS", "JPNGO"]);
+  assert.deepEqual(branches[1].map((c) => c.portCode), ["CNLYG", "CNTAO"]);
+
+  // Real SITC KWANGYANG 2640W conflict: 5:JPOSA -> 6:JPUKB -> 7:JPMOJ vs overlapping 5:CNTAG
+  const mixedKwang = [
+    { itemNo: 1, portId: "JPTYO", eta: "2026-12-16T18:00:00", etd: "2026-12-17T05:00:00" },
+    { itemNo: 3, portId: "JPYOK", eta: "2026-12-17T18:00:00", etd: "2026-12-18T04:00:00" },
+    { itemNo: 5, portId: "CNTAG", eta: "2026-12-21T16:00:00", etd: "2026-12-23T12:00:00" },
+    { itemNo: 5, portId: "JPOSA", eta: "2026-12-23T01:00:00", etd: "2026-12-24T03:00:00" },
+    { itemNo: 6, portId: "JPUKB", eta: "2026-12-24T05:00:00", etd: "2026-12-24T14:00:00" }
+  ];
+  const kwangSplit = splitVoyagePortCallBranches(mixedKwang, coords);
+  assert.equal(kwangSplit.hadConflict, true);
+  assert.deepEqual(kwangSplit.branches[0].map((c) => c.portCode), ["JPTYO", "JPYOK", "JPOSA", "JPUKB"]);
+
+  const sync = createSitcSyncService({ client: {} });
+  const fakeSnap = {
+    fetched_at: "2026-12-30T00:00:00Z",
+    voyages: [
+      {
+        voyage_id: "SITC TAICANG|2672S",
+        vessel_name: "SITC TAICANG",
+        voyage_number: "2672S",
+        carrier_name: "SITC",
+        port_calls: branches[0]
+      },
+      {
+        voyage_id: "SITC TAICANG|2672S#B2",
+        vessel_name: "SITC TAICANG",
+        voyage_number: "2672S",
+        carrier_name: "SITC",
+        port_calls: branches[1]
+      }
+    ]
+  };
+  // Must NOT build fake JPTYO -> CNTAO direct voyage
+  const badDirect = sync.buildSchedulesQuery(fakeSnap, { origin: "JPTYO", destination: "CNTAO", dateFrom: "2026-12-30", dateTo: "2027-01-10" });
+  assert.equal(badDirect.direct.length, 0);
+  // Real JPTYO -> JPNGO works cleanly, real CNLYG -> CNTAO works cleanly
+  assert.equal(sync.buildSchedulesQuery(fakeSnap, { origin: "JPTYO", destination: "JPNGO", dateFrom: "2026-12-30", dateTo: "2027-01-10" }).direct.length, 1);
+  assert.equal(sync.buildSchedulesQuery(fakeSnap, { origin: "CNLYG", destination: "CNTAO", dateFrom: "2026-12-30", dateTo: "2027-01-10" }).direct.length, 1);
+});
+
+test("P9: syncNow paginates hasMore, backfills boundary single-stop voyages without fabricating stops, and queryExtendedSchedules respects window.etdFrom", async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "sitc-p9-bf-"));
+  const today = new Date().toISOString().slice(0, 10);
+  const addDays = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  const clippedDay = addDays(today, 55);
+  const destDay = addDays(today, 62);
+  let backfillQueried = 0;
+
+  const mockClient = {
+    isConfigured: () => true,
+    async getAuthMeta() { return { configured: true, tokenValid: true }; },
+    async getShips() { return { items: [{ shipCode: "STK", shipName: "SITC BOUNDARY" }] }; },
+    async getCities() { return { items: [] }; },
+    async getVoyages({ portId, shipName, voyNo, page = 1 } = {}) {
+      if (portId === "MYKCH") {
+        if (page === 1) return { items: [{ shipName: "SITC BOUNDARY", shipCode: "STK", voyNo: "2699N", carrierName: "SITC" }], hasMore: true };
+        return { items: [{ shipName: "SITC UNPAIRED", shipCode: "SUP", voyNo: "2698N", carrierName: "SITC" }], hasMore: false };
+      }
+      if (shipName === "SITC BOUNDARY" && !voyNo) {
+        return {
+          items: [{
+            shipName: "SITC BOUNDARY", shipCode: "STK", voyNo: "2699N", carrierName: "SITC",
+            ports: [{ itemNo: 1, portId: "MYKCH", portName: "KUCHING", eta: `${clippedDay}T06:00:00`, etd: `${clippedDay}T12:00:00` }]
+          }],
+          hasMore: false
+        };
+      }
+      if (shipName === "SITC BOUNDARY" && voyNo === "2699N") {
+        backfillQueried += 1;
+        return {
+          items: [{
+            shipName: "SITC BOUNDARY", shipCode: "STK", voyNo: "2699N", carrierName: "SITC",
+            ports: [
+              { itemNo: 1, portId: "MYKCH", portName: "KUCHING", eta: `${clippedDay}T06:00:00`, etd: `${clippedDay}T12:00:00` },
+              { itemNo: 2, portId: "CNSHK", portName: "SHEKOU", eta: `${destDay}T08:00:00`, etd: `${destDay}T16:00:00` }
+            ]
+          }],
+          hasMore: false
+        };
+      }
+      if (shipName === "SITC UNPAIRED") {
+        return {
+          items: [{
+            shipName: "SITC UNPAIRED", shipCode: "SUP", voyNo: "2698N", carrierName: "SITC",
+            ports: [{ itemNo: 1, portId: "MYKCH", portName: "KUCHING", eta: `${clippedDay}T02:00:00`, etd: `${clippedDay}T04:00:00` }]
+          }],
+          hasMore: false
+        };
+      }
+      return { items: [], hasMore: false };
+    }
+  };
+
+  try {
+    const sync = createSitcSyncService({ client: mockClient, cacheDir: tmp });
+    const res = await sync.syncNow({ force: true });
+    assert.equal(backfillQueried, 1);
+    const recovered = res.snapshot.voyages.find((v) => v.voyage_id === "SITC BOUNDARY|2699N");
+    assert.equal(recovered.port_calls.length, 2);
+    assert.equal(recovered.incomplete_rotation, false);
+
+    // Unpaired single-stop stays honestly flagged incomplete instead of fabricating stops
+    const unpaired = res.snapshot.voyages.find((v) => v.voyage_id === "SITC UNPAIRED|2698N");
+    assert.equal(unpaired.port_calls.length, 1);
+    assert.equal(unpaired.incomplete_rotation, true);
+    assert.equal(unpaired.completeness, "single_stop_unpaired");
+
+    // Snapshots with window.etdFrom/etdTo MUST hit snapshot_covered without redundant V21 fetches
+    const extHit = await sync.queryExtendedSchedules(res.snapshot, {
+      origin: "MYKCH",
+      destination: "CNSHK",
+      dateFrom: addDays(today, 1),
+      dateTo: addDays(today, 20)
+    });
+    assert.equal(extHit.query_window.mode, "snapshot_covered");
+    assert.equal(extHit.query_window.chunks_queried, 0);
+    assert.equal(extHit.incomplete_voyages_count, 1);
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("P9: HTTP /api/sitc/schedules returns explicit 504/502 error on V21 failure/timeout instead of masquerading as empty schedules", async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "sitc-p9-err-"));
+  const failingClient = {
+    isConfigured: () => true,
+    async getAuthMeta() { return { configured: true, tokenValid: true }; },
+    async getVoyages() {
+      throw new SitcApiError("SITC upstream timed out", { code: "TIMEOUT", statusCode: 504 });
+    }
+  };
+  const sync = createSitcSyncService({ client: failingClient, cacheDir: tmp });
+  const { server } = createAppServer({ rootDir: process.cwd(), syncService: sync, client: failingClient });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const resp = await fetch(`${base}/api/sitc/schedules?origin=MYKCH&destination=CNSHA&dateFrom=2027-02-01&dateTo=2027-03-15`);
+    assert.equal(resp.status, 504);
+    const body = await resp.json();
+    assert.equal(body.ok, false);
+    assert.equal(body.code, "TIMEOUT");
+    assert.equal(body.query_window.all_failed, true);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
     await fs.rm(tmp, { recursive: true, force: true });
   }
 });
