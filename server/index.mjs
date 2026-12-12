@@ -103,8 +103,10 @@ export function createAppServer({
   const sitcClient = client || createSitcClient({
     cacheDir: path.join(rootDir, "server/.cache")
   });
+  const ebusClient = ebusinessClient || createEbusinessClient({});
   const sitcSync = syncService || createSitcSyncService({
     client: sitcClient,
+    ebusinessClient: ebusClient,
     coordFilePath: path.join(rootDir, "server/data/port-coordinates.json"),
     cacheDir: path.join(rootDir, "server/.cache")
   });
@@ -113,7 +115,6 @@ export function createAppServer({
     getNetworkSnapshot: () => sitcSync.getNetworkSnapshot(),
     getCoordRegistry: () => (typeof sitcSync.loadCoordRegistry === "function" ? sitcSync.loadCoordRegistry() : {})
   });
-  const ebusClient = ebusinessClient || createEbusinessClient({});
   const seaRouter = maritimeRouter || createMaritimeRouter({});
 
   const server = http.createServer(async (req, res) => {
@@ -276,6 +277,9 @@ export function createAppServer({
           transshipment2: enriched.transshipment2 || [],
           transshipment: enriched.transshipment,
           incomplete_voyages_count: result.incomplete_voyages_count || 0,
+          uncertain_connections: result.uncertain_connections || [],
+          uncertain_connections_count: result.uncertain_connections_count || 0,
+          ambiguous_schedules_count: result.ambiguous_schedules_count || 0,
           routing_rules: enriched.routingRules || null,
           query_window: enriched.query_window || null,
           sea_routing: {

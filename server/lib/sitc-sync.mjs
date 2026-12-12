@@ -31,7 +31,23 @@ const SUBREGION_BY_COUNTRY = {
   MO: "Hong Kong / Macau", JP: "Japan", KR: "South Korea"
 };
 
-const NOMINAL_SITC_TZ_OFFSET = "+08:00";
+// Internal fixed comparison offset (+08:00) used ONLY to prevent host process.env.TZ / DST drift.
+// IMPORTANT: NOT a verified SITC API business timezone; V21 & ebusiness timestamps have UNKNOWN timezone semantics.
+const INTERNAL_TZ_COMPARISON_OFFSET = "+08:00";
+
+const NOMINAL_PORT_TZ_HOURS_BY_COUNTRY = {
+  CN: 8, HK: 8, TW: 8, MO: 8, MY: 8, SG: 8, PH: 8, BN: 8,
+  VN: 7, TH: 7, KH: 7, LA: 7, ID: 7,
+  JP: 9, KR: 9,
+  IN: 5.5, BD: 6, MM: 6.5, RU: 10
+};
+
+export function getNominalPortOffsetHours(portCode) {
+  const cc = String(portCode || "").trim().toUpperCase().slice(0, 2);
+  return Object.prototype.hasOwnProperty.call(NOMINAL_PORT_TZ_HOURS_BY_COUNTRY, cc)
+    ? NOMINAL_PORT_TZ_HOURS_BY_COUNTRY[cc]
+    : null;
+}
 
 function isValidCalendarDate(year, month, day, hour = 0, minute = 0, second = 0) {
   if (![year, month, day, hour, minute, second].every(Number.isInteger)) return false;
@@ -44,7 +60,8 @@ function isValidCalendarDate(year, month, day, hour = 0, minute = 0, second = 0)
 /**
  * Deterministic timestamp parser invariant to server process.env.TZ.
  * SITC V21 Base Data returns offsetless Java LocalDateTime strings/arrays without IANA TZ metadata;
- * anchoring offsetless strings to nominal +08:00 prevents host TZ / DST drift while preserving explicit offsets.
+ * anchoring offsetless strings to INTERNAL_TZ_COMPARISON_OFFSET prevents host TZ / DST drift without
+ * claiming that +08:00 is the true port or business timezone.
  */
 export function parseSitcTimestampMs(value) {
   if (!value || typeof value !== "string") return null;
@@ -55,7 +72,7 @@ export function parseSitcTimestampMs(value) {
   if (dateOnly) {
     const [, y, m, d] = dateOnly.map(Number);
     if (!isValidCalendarDate(y, m, d)) return null;
-    const ms = Date.parse(`${dateOnly[0]}T00:00:00${NOMINAL_SITC_TZ_OFFSET}`);
+    const ms = Date.parse(`${dateOnly[0]}T00:00:00${INTERNAL_TZ_COMPARISON_OFFSET}`);
     return Number.isFinite(ms) ? ms : null;
   }
 
@@ -69,7 +86,7 @@ export function parseSitcTimestampMs(value) {
     const ss = Number(localIso[6] || "0");
     if (!isValidCalendarDate(y, m, d, hh, mm, ss)) return null;
     const pad = (n) => String(n).padStart(2, "0");
-    const ms = Date.parse(`${localIso[1]}-${pad(m)}-${pad(d)}T${pad(hh)}:${pad(mm)}:${pad(ss)}${NOMINAL_SITC_TZ_OFFSET}`);
+    const ms = Date.parse(`${localIso[1]}-${pad(m)}-${pad(d)}T${pad(hh)}:${pad(mm)}:${pad(ss)}${INTERNAL_TZ_COMPARISON_OFFSET}`);
     return Number.isFinite(ms) ? ms : null;
   }
 
@@ -83,6 +100,83 @@ export function parseSitcTimestampMs(value) {
 
   const ms = Date.parse(s);
   return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * Evaluate comparison between two V21/ebusiness timestamps while explicitly tracking UNKNOWN TZ uncertainty.
+ * Prevents borderline differences within possible cross-port / mixed-convention timezone divergence from being
+ * silently marked definitively connectible or definitely impossible.
+ */
+export function compareCrossPortTimestamps({
+  tsA,
+  portA = "",
+  tsB,
+  portB = "",
+  minGapHours = 0,
+  maxGapHours = Infinity,
+  crossSource = false
+} = {}) {
+  const msA = typeof tsA === "number" ? tsA : parseSitcTimestampMs(tsA);
+  const msB = typeof tsB === "number" ? tsB : parseSitcTimestampMs(tsB);
+  const pA = String(portA || "").trim().toUpperCase();
+  const pB = String(portB || "").trim().toUpperCase();
+  const offA = getNominalPortOffsetHours(pA);
+  const offB = getNominalPortOffsetHours(pB);
+
+  let uncertaintyHours = 0;
+  if (pA && pB && pA !== pB) {
+    uncertaintyHours = (offA !== null && offB !== null) ? Math.abs(offA - offB) : 16;
+  } else if (crossSource && pA) {
+    uncertaintyHours = offA !== null ? Math.abs(offA - 8) : 4;
+  }
+
+  const baseMeta = {
+    tzAssumed: false,
+    tzSemantics: "V21 untagged LocalDateTime; timezone UNKNOWN",
+    uncertaintyHours
+  };
+
+  if (!Number.isFinite(msA) || !Number.isFinite(msB)) {
+    return {
+      ...baseMeta,
+      nominalDiffHours: null,
+      status: "MISSING_TIMESTAMP",
+      reason: "Missing or invalid calendar timestamp"
+    };
+  }
+
+  const nominalDiffHours = Math.round(((msB - msA) / 3_600_000) * 10) / 10;
+
+  if (uncertaintyHours > 0) {
+    const straddlesMin = nominalDiffHours >= (minGapHours - uncertaintyHours) && nominalDiffHours < (minGapHours + uncertaintyHours);
+    const straddlesMax = Number.isFinite(maxGapHours) && nominalDiffHours > (maxGapHours - uncertaintyHours) && nominalDiffHours <= (maxGapHours + uncertaintyHours);
+    if (straddlesMin || straddlesMax) {
+      return {
+        ...baseMeta,
+        nominalDiffHours,
+        status: "UNCERTAIN_TZ_BOUNDARY",
+        reason: `Nominal diff ${nominalDiffHours}h straddles cutoff within ±${uncertaintyHours}h unknown-TZ uncertainty (${pA || "?"} vs ${pB || "?"})`
+      };
+    }
+  }
+
+  if (nominalDiffHours < minGapHours || (Number.isFinite(maxGapHours) && nominalDiffHours > maxGapHours)) {
+    return {
+      ...baseMeta,
+      nominalDiffHours,
+      status: nominalDiffHours < minGapHours ? "BELOW_MIN_GAP" : "ABOVE_MAX_GAP",
+      reason: `Nominal diff ${nominalDiffHours}h outside [${minGapHours}h, ${Number.isFinite(maxGapHours) ? `${maxGapHours}h` : "∞"}]`
+    };
+  }
+
+  return {
+    ...baseMeta,
+    nominalDiffHours,
+    status: uncertaintyHours > 0 ? "WITHIN_BOUNDS_TZ_UNVERIFIED" : "WITHIN_BOUNDS_NOMINAL",
+    reason: uncertaintyHours > 0
+      ? `Nominal diff ${nominalDiffHours}h clears ±${uncertaintyHours}h boundary margin (timezone still UNKNOWN)`
+      : `Nominal diff ${nominalDiffHours}h within bounds (single meridian offset region, timezone untagged)`
+  };
 }
 
 function isoDateOffset(days) {
@@ -119,21 +213,14 @@ export function normalizeDateTime(val) {
   return s;
 }
 
-function isMidnightTimestamp(ts) {
-  return typeof ts === "string" && /T00:00:00(?:\.0+)?$/.test(ts.trim());
+function preserveRawTimestampString(val) {
+  if (val === null || val === undefined || val === "") return null;
+  if (Array.isArray(val)) return val.join(",");
+  return String(val).trim() || null;
 }
 
-function haversineKmCoords(a, b) {
-  if (!a || !b) return null;
-  const lat1 = Number(a.latitude ?? a.lat);
-  const lon1 = Number(a.longitude ?? a.lon);
-  const lat2 = Number(b.latitude ?? b.lat);
-  const lon2 = Number(b.longitude ?? b.lon);
-  if (![lat1, lon1, lat2, lon2].every(Number.isFinite)) return null;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
-  return 2 * 6371 * Math.asin(Math.sqrt(h));
+function isMidnightTimestamp(ts) {
+  return typeof ts === "string" && /T00:00:00(?:\.0+)?$/.test(ts.trim());
 }
 
 export function normalizePortCalls(rawPorts = []) {
@@ -152,6 +239,8 @@ export function normalizePortCalls(rawPorts = []) {
       portName: String(row.portName || "").trim(),
       etd: normalizeDateTime(row.etd),
       eta: normalizeDateTime(row.eta),
+      etd_raw: row.etd_raw ?? preserveRawTimestampString(row.etd),
+      eta_raw: row.eta_raw ?? preserveRawTimestampString(row.eta),
       // V21 base-data/voyages has no ATA/ATD fields; never fabricate actual times
       ata: normalizeDateTime(row.ata),
       atd: normalizeDateTime(row.atd),
@@ -209,89 +298,345 @@ export function mergePortCalls(existingCalls = [], incomingCalls = []) {
   ]);
 }
 
+function scoreCandidateChain(chain, verifiedPortCodes = null) {
+  let ebusHits = 0;
+  let itemNoInversions = 0;
+  let sameItemNoCollisions = 0;
+  let countryTransitions = 0;
+  for (let i = 0; i < chain.length; i += 1) {
+    if (verifiedPortCodes && verifiedPortCodes.has(chain[i].call.portCode)) {
+      ebusHits += 1;
+    }
+    if (i > 0) {
+      if (chain[i].call.itemNo < chain[i - 1].call.itemNo) itemNoInversions += 1;
+      else if (chain[i].call.itemNo === chain[i - 1].call.itemNo) sameItemNoCollisions += 1;
+      const prevCc = String(chain[i - 1].call.portCode || "").slice(0, 2);
+      const curCc = String(chain[i].call.portCode || "").slice(0, 2);
+      if (prevCc && curCc && prevCc !== curCc) countryTransitions += 1;
+    }
+  }
+  return {
+    ebusHits,
+    length: chain.length,
+    itemNoAnomalies: itemNoInversions + sameItemNoCollisions,
+    countryTransitions
+  };
+}
+
+function compareEvidenceScores(a, b) {
+  if (a.ebusHits !== b.ebusHits) return b.ebusHits - a.ebusHits;
+  if (a.length !== b.length) return b.length - a.length;
+  if (a.itemNoAnomalies !== b.itemNoAnomalies) return a.itemNoAnomalies - b.itemNoAnomalies;
+  return a.countryTransitions - b.countryTransitions;
+}
+
+function enumerateMaximalNonOverlappingChains(nodes) {
+  const n = nodes.length;
+  if (!n) return [];
+  const canFollow = (u, v) => u.depMs === null || v.arrMs === null || v.arrMs >= u.depMs;
+  const hasPrev = new Array(n).fill(false);
+  const nextEdges = Array.from({ length: n }, () => []);
+  for (let i = 0; i < n; i += 1) {
+    for (let j = i + 1; j < n; j += 1) {
+      if (canFollow(nodes[i], nodes[j])) {
+        nextEdges[i].push(j);
+        hasPrev[j] = true;
+      }
+    }
+  }
+  const results = [];
+  const cap = 64;
+  const dfs = (idx, path) => {
+    if (results.length >= cap) return;
+    if (!nextEdges[idx].length) {
+      results.push([...path]);
+      return;
+    }
+    for (const nxt of nextEdges[idx]) {
+      path.push(nodes[nxt]);
+      dfs(nxt, path);
+      path.pop();
+    }
+  };
+  for (let i = 0; i < n && results.length < cap; i += 1) {
+    if (!hasPrev[i]) dfs(i, [nodes[i]]);
+  }
+  return results;
+}
+
 /**
- * Detect and separate conflicting parallel/office branches merged by V21 under a single (shipName, voyNo).
- * Uses longest strictly monotonic (itemNo + timestamp) chain partitioning; equal-length ties prefer lower
- * implied geographic hop speed when coordinates exist.
+ * Evidence-separated voyage branch resolution (fixes P9-R1 false drops & speed heuristic bias).
+ * Layer 1 (Chronological consistency): if timestamps have ZERO overlaps, keep ALL ports even if itemNo is slightly out of order
+ *         (prevents false deletion of SITC QINGDAO|2632S VNDAD and SITC XIN|2628S KRPUS).
+ * Layer 2 (When real timestamp overlaps exist): decompose into maximal non-overlapping chains scored strictly by separated
+ *         evidence (official ebusiness Vessel Movement matches -> chain coverage -> itemNo continuity; ZERO speed heuristic).
+ *         Tied/ambiguous conflicting stops are explicitly retained as AMBIGUOUS candidates rather than silently dropped.
  */
-export function splitVoyagePortCallBranches(rawPorts = [], coordRegistry = {}) {
+export function splitVoyagePortCallBranches(rawPorts = [], options = {}) {
+  const opts = options && typeof options === "object" ? options : {};
+  const verifiedPortCodes = opts.verifiedPortCodes instanceof Set ? opts.verifiedPortCodes : null;
+
   const normalized = normalizePortCalls(rawPorts);
   if (normalized.length <= 1) {
-    return { branches: normalized.length ? [normalized] : [], hadConflict: false };
+    const calls = normalized;
+    return {
+      branches: calls.length ? [calls] : [],
+      branch_details: calls.length ? [{
+        calls,
+        confidence: "CONFIRMED",
+        branch_status: "SINGLE_STOP",
+        itemno_reordered: false,
+        ambiguity_reason: null,
+        conflict_candidates: []
+      }] : [],
+      hadConflict: false,
+      conflictStatus: "NONE"
+    };
   }
 
-  const annotated = normalized.map((c, idx) => ({
+  const chronological = normalized.map((c, idx) => ({
     call: c,
     idx,
     arrMs: parseSitcTimestampMs(c.eta || c.etd),
     depMs: parseSitcTimestampMs(c.etd || c.eta)
+  })).sort((a, b) => {
+    const ta = a.arrMs ?? a.depMs ?? Infinity;
+    const tb = b.arrMs ?? b.depMs ?? Infinity;
+    if (ta !== tb) return ta - tb;
+    if (a.call.itemNo !== b.call.itemNo) return a.call.itemNo - b.call.itemNo;
+    return a.idx - b.idx;
+  });
+
+  let hasTimeOverlap = false;
+  let itemNoInversions = 0;
+  for (let k = 1; k < chronological.length; k += 1) {
+    const prev = chronological[k - 1];
+    const cur = chronological[k];
+    if (cur.call.itemNo < prev.call.itemNo) itemNoInversions += 1;
+    if (prev.depMs !== null && cur.arrMs !== null && cur.arrMs < prev.depMs) {
+      hasTimeOverlap = true;
+    }
+  }
+
+  if (!hasTimeOverlap) {
+    const calls = chronological.map((x) => x.call);
+    return {
+      branches: [calls],
+      branch_details: [{
+        calls,
+        confidence: "CONFIRMED",
+        branch_status: itemNoInversions > 0 ? "VERIFIED_CHRONOLOGICAL" : "CLEAN",
+        itemno_reordered: itemNoInversions > 0,
+        ambiguity_reason: null,
+        conflict_candidates: []
+      }],
+      hadConflict: false,
+      conflictStatus: "NONE"
+    };
+  }
+
+  // Real chronological overlap exists -> score non-overlapping chains via separate evidence layers (zero speed metric)
+  const candidates = enumerateMaximalNonOverlappingChains(chronological).map((chain) => ({
+    chain,
+    score: scoreCandidateChain(chain, verifiedPortCodes)
+  }));
+  candidates.sort((a, b) => compareEvidenceScores(a.score, b.score));
+
+  const best = candidates[0];
+  const bestScore = best.score;
+  const bestCalls = best.chain.map((x) => x.call);
+  const pickedIndices = new Set(best.chain.map((x) => x.idx));
+  const tiedTopChains = candidates.filter((cand, idx) =>
+    idx > 0 &&
+    cand.score.ebusHits === bestScore.ebusHits &&
+    cand.score.length === bestScore.length &&
+    cand.score.itemNoAnomalies === bestScore.itemNoAnomalies &&
+    cand.score.countryTransitions === bestScore.countryTransitions &&
+    cand.chain.some((x) => !pickedIndices.has(x.idx))
+  );
+
+  const remainingNodes = chronological.filter((x) => !pickedIndices.has(x.idx));
+  const secondaryChains = [];
+  if (tiedTopChains.length > 0) {
+    const altChain = tiedTopChains[0].chain;
+    secondaryChains.push({
+      calls: altChain.map((x) => x.call),
+      reason: "Tied overlapping V21 candidate branch (no EBUS disambiguation available)"
+    });
+    for (const x of altChain) pickedIndices.add(x.idx);
+  }
+
+  let tailNodes = chronological.filter((x) => !pickedIndices.has(x.idx));
+  while (tailNodes.length) {
+    const subCands = enumerateMaximalNonOverlappingChains(tailNodes).map((chain) => ({
+      chain,
+      score: scoreCandidateChain(chain, verifiedPortCodes)
+    }));
+    subCands.sort((a, b) => compareEvidenceScores(a.score, b.score));
+    const pick = subCands[0]?.chain || [tailNodes[0]];
+    const pickSet = new Set(pick.map((x) => x.idx));
+    if (pick.length === 1) {
+      const singletonIdx = pick[0].idx;
+      const altThroughSingleton = candidates.find((cand, idx) =>
+        idx > 0 && cand.chain.some((x) => x.idx === singletonIdx) && cand.chain.length >= 2
+      );
+      if (altThroughSingleton) {
+        secondaryChains.push({
+          calls: altThroughSingleton.chain.map((x) => x.call),
+          reason: `Overlapping alternative candidate containing ${pick[0].call.itemNo}:${pick[0].call.portCode} (unverified conflict)`
+        });
+        tailNodes = tailNodes.filter((x) => !pickSet.has(x.idx));
+        continue;
+      }
+    }
+    secondaryChains.push({
+      calls: pick.map((x) => x.call),
+      reason: "Separate overlapping V21 port-call sub-sequence"
+    });
+    tailNodes = tailNodes.filter((x) => !pickSet.has(x.idx));
+  }
+
+  const conflictCandidates = remainingNodes.map((x) => ({
+    itemNo: x.call.itemNo,
+    portCode: x.call.portCode,
+    portName: x.call.portName,
+    eta: x.call.eta,
+    etd: x.call.etd,
+    ebus_verified: Boolean(verifiedPortCodes && verifiedPortCodes.has(x.call.portCode)),
+    reason: verifiedPortCodes && !verifiedPortCodes.has(x.call.portCode)
+      ? "timestamp_overlap_not_in_ebus"
+      : "timestamp_overlap_with_primary_chain"
   }));
 
-  const isCompatibleEdge = (u, v) => {
-    if (v.call.itemNo < u.call.itemNo) return false;
-    if (u.depMs !== null && v.arrMs !== null && v.arrMs < u.depMs) return false;
-    return true;
-  };
+  const ebusDistinguished = Boolean(
+    verifiedPortCodes &&
+    conflictCandidates.length > 0 &&
+    bestScore.ebusHits > 0 &&
+    conflictCandidates.every((c) => !c.ebus_verified)
+  );
+  const isAmbiguous = !ebusDistinguished;
+  const ambiguityReason = isAmbiguous
+    ? `Timestamp overlap conflict across ${conflictCandidates.map((c) => `${c.itemNo}:${c.portCode}`).join(", ")}${verifiedPortCodes ? " (partially present or unconfirmed in EBUS)" : " (EBUS verification unavailable)"}`
+    : null;
 
-  const hopPenaltySpeed = (u, v) => {
-    const km = haversineKmCoords(coordRegistry?.[u.call.portCode], coordRegistry?.[v.call.portCode]);
-    if (!Number.isFinite(km) || u.depMs === null || v.arrMs === null) return 0;
-    const hours = Math.max(0.5, (v.arrMs - u.depMs) / 3_600_000);
-    return km / 1.852 / hours;
-  };
-
-  let remaining = [...annotated];
-  const branches = [];
-
-  while (remaining.length) {
-    const n = remaining.length;
-    const dpLen = new Array(n).fill(1);
-    const dpMaxKts = new Array(n).fill(0);
-    const prev = new Array(n).fill(-1);
-
-    for (let i = 0; i < n; i += 1) {
-      for (let j = 0; j < i; j += 1) {
-        if (!isCompatibleEdge(remaining[j], remaining[i])) continue;
-        const candLen = dpLen[j] + 1;
-        const candMaxKts = Math.max(dpMaxKts[j], hopPenaltySpeed(remaining[j], remaining[i]));
-        if (candLen > dpLen[i] || (candLen === dpLen[i] && candMaxKts < dpMaxKts[i])) {
-          dpLen[i] = candLen;
-          dpMaxKts[i] = candMaxKts;
-          prev[i] = j;
-        }
-      }
+  const branchDetails = [
+    {
+      calls: bestCalls,
+      confidence: isAmbiguous ? "AMBIGUOUS" : "CONFIRMED",
+      branch_status: ebusDistinguished ? "EBUS_VERIFIED" : "AMBIGUOUS",
+      itemno_reordered: false,
+      ambiguity_reason: ambiguityReason,
+      conflict_candidates: conflictCandidates
     }
+  ];
+  const branches = [bestCalls];
 
-    let bestIdx = 0;
-    for (let i = 1; i < n; i += 1) {
-      if (dpLen[i] > dpLen[bestIdx] || (dpLen[i] === dpLen[bestIdx] && dpMaxKts[i] < dpMaxKts[bestIdx])) {
-        bestIdx = i;
-      }
+  for (const sec of secondaryChains) {
+    if (ebusDistinguished && sec.calls.every((c) => c.portCode && !verifiedPortCodes.has(c.portCode) || bestCalls.some((b) => b.itemNo === c.itemNo && b.portCode === c.portCode))) {
+      const onlyUnverifiedDelta = sec.calls.some((c) => !verifiedPortCodes.has(c.portCode) && remainingNodes.some((r) => r.call.itemNo === c.itemNo && r.call.portCode === c.portCode));
+      if (onlyUnverifiedDelta) continue;
     }
-
-    const picked = new Set();
-    const chain = [];
-    for (let cur = bestIdx; cur !== -1; cur = prev[cur]) {
-      picked.add(cur);
-      chain.push(remaining[cur].call);
+    if (sec.calls.length >= 2 || tiedTopChains.length > 0) {
+      branches.push(sec.calls);
+      branchDetails.push({
+        calls: sec.calls,
+        confidence: "AMBIGUOUS",
+        branch_status: "AMBIGUOUS",
+        itemno_reordered: false,
+        ambiguity_reason: sec.reason,
+        conflict_candidates: conflictCandidates
+      });
     }
-    chain.reverse();
-    branches.push(chain);
-    remaining = remaining.filter((_, i) => !picked.has(i));
   }
 
   return {
     branches,
-    hadConflict: branches.length > 1
+    branch_details: branchDetails,
+    hadConflict: true,
+    conflictStatus: isAmbiguous ? "AMBIGUOUS" : "EBUS_DISAMBIGUATED"
   };
 }
 
-export function isSitcOperatedVoyage(voyage, knownSitcShips = new Set()) {
-  const carrier = String(voyage?.carrierName || "").trim().toUpperCase();
-  const ship = String(voyage?.shipName || "").trim().toUpperCase();
-  if (carrier === "SITC" || carrier === "SITC CONTAINER LINES") return true;
-  if (!carrier && (ship.startsWith("SITC ") || knownSitcShips.has(ship))) return true;
+const VERIFIED_SITC_CARRIERS = new Set(["SITC", "SITC CONTAINER LINES"]);
+
+export function classifyVoyageCarrier(voyage) {
+  const rawCarrier = String(voyage?.carrierName ?? voyage?.carrier_name ?? "").trim();
+  const upper = rawCarrier.toUpperCase();
+  if (!upper || upper === "-" || upper === "UNKNOWN") {
+    return { isSitcOperated: false, status: "UNVERIFIED_CARRIER", carrierName: null };
+  }
+  if (VERIFIED_SITC_CARRIERS.has(upper)) {
+    return { isSitcOperated: true, status: "VERIFIED_SITC", carrierName: rawCarrier };
+  }
+  return { isSitcOperated: false, status: "THIRD_PARTY_CARRIER", carrierName: rawCarrier };
+}
+
+export function isSitcOperatedVoyage(voyage) {
+  return classifyVoyageCarrier(voyage).isSitcOperated;
+}
+
+export function comparePlannedVsActualTimestamp({
+  plannedTs,
+  actualTs,
+  portCode = "",
+  onTimeToleranceHours = 0
+} = {}) {
+  return compareCrossPortTimestamps({
+    tsA: plannedTs,
+    portA: portCode,
+    tsB: actualTs,
+    portB: portCode,
+    minGapHours: -Math.abs(Number(onTimeToleranceHours) || 0),
+    maxGapHours: Math.abs(Number(onTimeToleranceHours) || 0),
+    crossSource: true
+  });
+}
+
+function hasRawChronologicalOverlap(rawCalls = []) {
+  const normalized = normalizePortCalls(rawCalls);
+  if (normalized.length <= 1) return false;
+  const chronological = normalized.map((c, idx) => ({
+    call: c,
+    idx,
+    arrMs: parseSitcTimestampMs(c.eta || c.etd),
+    depMs: parseSitcTimestampMs(c.etd || c.eta)
+  })).sort((a, b) => {
+    const ta = a.arrMs ?? a.depMs ?? Infinity;
+    const tb = b.arrMs ?? b.depMs ?? Infinity;
+    if (ta !== tb) return ta - tb;
+    if (a.call.itemNo !== b.call.itemNo) return a.call.itemNo - b.call.itemNo;
+    return a.idx - b.idx;
+  });
+  for (let k = 1; k < chronological.length; k += 1) {
+    const prev = chronological[k - 1];
+    const cur = chronological[k];
+    if (prev.depMs !== null && cur.arrMs !== null && cur.arrMs < prev.depMs) {
+      return true;
+    }
+  }
   return false;
+}
+
+function extractEbusVerifiedPortsForVoyage(mv, voyageNumber) {
+  const calls = Array.isArray(mv?.calls) ? mv.calls : [];
+  if (!calls.length) return null;
+  const targetVoy = String(voyageNumber || "").trim().toUpperCase();
+  const hasVoyTags = calls.some((c) => c?.voyageNo && String(c.voyageNo).trim());
+  const relevant = hasVoyTags && targetVoy
+    ? calls.filter((c) => {
+        const rawVoy = String(c.voyageNo || "").trim().toUpperCase();
+        if (!rawVoy) return false;
+        if (rawVoy === targetVoy) return true;
+        // Official EBUS turnaround voyage format joins adjacent voyages with ':' (e.g. "2619N:2620S")
+        return rawVoy.split(/[:/,\s]+/).includes(targetVoy);
+      })
+    : calls;
+  const codes = new Set(relevant.map((c) => String(c.portCode || "").trim().toUpperCase()).filter(Boolean));
+  return codes.size ? codes : null;
+}
+
+function sleepMs(ms) {
+  return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
 }
 
 function hashObject(value) {
@@ -322,8 +667,97 @@ function enrichPortRecord(code, cityMeta, coordRegistry) {
   };
 }
 
+function materializeVoyageEntries(rawEntries, { verifiedPortsByBaseId = new Map(), syncWarnings = null, coords = {}, snapPorts = null } = {}) {
+  const materialized = [];
+  let branchSplitCount = 0;
+
+  for (const entry of rawEntries) {
+    const verifiedPortCodes = verifiedPortsByBaseId.get(entry.baseId) || null;
+    const splitRes = splitVoyagePortCallBranches(entry.rawCalls, { verifiedPortCodes });
+    if (splitRes.hadConflict) branchSplitCount += 1;
+
+    splitRes.branches.forEach((rawBranchCalls, branchIdx) => {
+      const detail = splitRes.branch_details[branchIdx] || {
+        confidence: "CONFIRMED",
+        branch_status: "CLEAN",
+        itemno_reordered: false,
+        ambiguity_reason: null,
+        conflict_candidates: []
+      };
+
+      if (branchIdx > 0 && rawBranchCalls.length < 2) {
+        if (splitRes.conflictStatus === "EBUS_DISAMBIGUATED") {
+          syncWarnings?.push(`split_conflict_resolved_by_ebus(${entry.baseId}:${rawBranchCalls[0]?.portCode || "?"})`);
+          return;
+        }
+      }
+
+      const branchCalls = rawBranchCalls.map((pc) => {
+        const reg = coords[pc.portCode] || null;
+        const snapPort = snapPorts?.[pc.portCode] || null;
+        return {
+          ...pc,
+          portName: snapPort?.port_name || reg?.port_name || pc.portName || pc.portCode,
+          portNameCn: pc.portNameCn || snapPort?.port_name_cn || reg?.port_name_cn || pc.portName || pc.portCode,
+          countryCode: pc.countryCode || snapPort?.country_code || reg?.country_code || pc.portCode.slice(0, 2),
+          region: pc.region || snapPort?.region || reg?.region || "OTHER"
+        };
+      });
+
+      const voyageId = branchIdx === 0 ? entry.baseId : `${entry.baseId}#B${branchIdx + 1}`;
+      const isSingleStop = branchCalls.length < 2;
+      const completeness = isSingleStop
+        ? (detail.confidence === "AMBIGUOUS" ? "ambiguous_conflict_candidate" : "single_stop_unpaired")
+        : (detail.branch_status === "EBUS_VERIFIED"
+          ? "branch_split_ebus_verified"
+          : detail.branch_status === "AMBIGUOUS"
+            ? "branch_conflict_ambiguous"
+            : detail.branch_status === "VERIFIED_CHRONOLOGICAL"
+              ? "complete_itemno_reordered"
+              : "complete");
+
+      const payload = {
+        voyage_id: voyageId,
+        vessel_key: entry.vessel_key,
+        vessel_code: entry.vessel_code,
+        vessel_name: entry.vessel_name,
+        voyage_number: entry.voyage_number,
+        carrier_name: entry.carrier_name,
+        carrier_status: "VERIFIED_SITC",
+        is_sitc_operated: true,
+        etd: branchCalls[0]?.etd || entry.fallbackEtd,
+        eta: branchCalls[branchCalls.length - 1]?.eta || entry.fallbackEta,
+        port_calls: branchCalls,
+        incomplete_rotation: isSingleStop,
+        completeness,
+        branch_split: splitRes.hadConflict,
+        branch_confidence: detail.confidence,
+        branch_status: detail.branch_status,
+        itemno_reordered: Boolean(detail.itemno_reordered),
+        ambiguity_reason: detail.ambiguity_reason || null,
+        conflict_candidates: detail.conflict_candidates || [],
+        verified_port_codes: verifiedPortCodes ? [...verifiedPortCodes] : [],
+        status: "planned",
+        actual_events_available: false,
+        realtime_position_available: false,
+        source: entry.source || "sitc_ilog_voyages"
+      };
+      payload.raw_hash = hashObject({
+        etd: payload.etd,
+        eta: payload.eta,
+        port_calls: branchCalls
+      });
+      materialized.push(payload);
+    });
+  }
+
+  return { materialized, branchSplitCount };
+}
+
 export function createSitcSyncService({
   client,
+  ebusinessClient = null,
+  ebusPaceMs = Number(process.env.SITC_EBUS_PACE_MS ?? 1200),
   coordFilePath = path.resolve(process.cwd(), "server/data/port-coordinates.json"),
   cacheDir = path.resolve(process.cwd(), "server/.cache"),
   staleAfterMs = Number(process.env.SITC_STALE_AFTER_MS || 60 * 60 * 1000),
@@ -464,6 +898,22 @@ export function createSitcSyncService({
         return items;
       };
 
+      const unverifiedCarrierKeys = new Set();
+      const thirdPartyRejectedKeys = new Set();
+      const checkAndRecordCarrier = (item, fallbackShipName = "") => {
+        const carrierCheck = classifyVoyageCarrier(item);
+        if (carrierCheck.isSitcOperated) return carrierCheck;
+        const sName = String(item?.shipName || fallbackShipName || "").trim().toUpperCase();
+        const vNo = String(item?.voyNo || "").trim().toUpperCase();
+        const key = `${sName || "UNKNOWN_SHIP"}|${vNo || "?"}`;
+        if (carrierCheck.status === "UNVERIFIED_CARRIER") {
+          unverifiedCarrierKeys.add(key);
+        } else {
+          thirdPartyRejectedKeys.add(key);
+        }
+        return carrierCheck;
+      };
+
       // 2. Discover active SITC-operated vessels across regional hub ports (with pagination)
       for (const hub of DISCOVERY_HUBS) {
         try {
@@ -474,7 +924,8 @@ export function createSitcSyncService({
             pageSize: 100
           }, 3);
           for (const item of hubItems) {
-            if (!isSitcOperatedVoyage(item)) continue;
+            const carrierCheck = checkAndRecordCarrier(item);
+            if (!carrierCheck.isSitcOperated) continue;
             const shipName = String(item.shipName || "").trim();
             if (!shipName) continue;
             const key = shipName.toUpperCase();
@@ -527,29 +978,30 @@ export function createSitcSyncService({
 
       // 3. Fetch complete multi-port rotations per active SITC ship & union across pages/entries
       const rawVoyageAccum = new Map();
-      const knownShipsSet = new Set(vesselMap.keys());
 
       const accumulateVoyageItem = (item, fallbackShipName = "") => {
-        if (!isSitcOperatedVoyage(item, knownShipsSet)) return;
         const voyNo = String(item.voyNo || "").trim();
         const vShipName = String(item.shipName || fallbackShipName).trim();
         if (!voyNo || !vShipName) return;
+        const carrierCheck = checkAndRecordCarrier(item, fallbackShipName);
+        if (!carrierCheck.isSitcOperated) return;
+        const rawBaseKey = `${vShipName.toUpperCase()}|${voyNo.toUpperCase()}`;
 
-        const baseId = `${vShipName.toUpperCase()}|${voyNo.toUpperCase()}`;
-        const prev = rawVoyageAccum.get(baseId);
+        const prev = rawVoyageAccum.get(rawBaseKey);
         const mergedCalls = mergePortCalls(prev?.rawCalls || [], item.ports || []);
         if (!mergedCalls.length) return;
 
-        rawVoyageAccum.set(baseId, {
-          baseId,
+        rawVoyageAccum.set(rawBaseKey, {
+          baseId: rawBaseKey,
           vessel_key: vShipName.toUpperCase(),
           vessel_code: item.shipCode ? String(item.shipCode).trim() : (prev?.vessel_code || null),
           vessel_name: vShipName,
           voyage_number: voyNo,
-          carrier_name: item.carrierName ? String(item.carrierName).trim() : (prev?.carrier_name || "SITC"),
+          carrier_name: carrierCheck.carrierName || prev?.carrier_name,
           fallbackEtd: normalizeDateTime(item.etd) || prev?.fallbackEtd || null,
           fallbackEta: normalizeDateTime(item.eta) || prev?.fallbackEta || null,
-          rawCalls: mergedCalls
+          rawCalls: mergedCalls,
+          source: "sitc_ilog_voyages"
         });
       };
 
@@ -596,47 +1048,43 @@ export function createSitcSyncService({
         }
       }
 
-      // 3c. Split any V21-merged parallel sub-branches and materialize final voyage records
+      // 3c. Query official EBUS Vessel Movement ONLY for voyages with real chronological overlaps (up to 12 vessels), then materialize
+      const verifiedPortsByBaseId = new Map();
+      const conflictedEntries = [...rawVoyageAccum.values()].filter((e) => hasRawChronologicalOverlap(e.rawCalls));
+      if (conflictedEntries.length && ebusinessClient && typeof ebusinessClient.getVesselMovement === "function") {
+        const conflictedShipNames = [...new Set(conflictedEntries.map((e) => e.vessel_name))].slice(0, 12);
+        const mvByShipKey = new Map();
+        for (let idx = 0; idx < conflictedShipNames.length; idx += 1) {
+          const sName = conflictedShipNames[idx];
+          if (idx > 0 && ebusPaceMs > 0) await sleepMs(ebusPaceMs);
+          try {
+            const mv = await ebusinessClient.getVesselMovement({ vesselName: sName });
+            mvByShipKey.set(sName.toUpperCase(), mv);
+          } catch (err) {
+            syncWarnings.push(`ebus_disambig(${sName}): ${err?.message || "unavailable"}`);
+          }
+        }
+        for (const entry of conflictedEntries) {
+          const mv = mvByShipKey.get(entry.vessel_key);
+          const vPorts = extractEbusVerifiedPortsForVoyage(mv, entry.voyage_number);
+          if (vPorts) verifiedPortsByBaseId.set(entry.baseId, vPorts);
+        }
+      }
+
+      if (unverifiedCarrierKeys.size > 0) {
+        syncWarnings.push(`unverified_carrier_excluded(${unverifiedCarrierKeys.size})`);
+      }
+
       const voyageMap = new Map();
       const discoveredPortCodes = new Set();
-      let branchSplitCount = 0;
-
-      for (const entry of rawVoyageAccum.values()) {
-        const { branches, hadConflict } = splitVoyagePortCallBranches(entry.rawCalls, coords);
-        if (hadConflict) branchSplitCount += 1;
-
-        branches.forEach((branchCalls, branchIdx) => {
-          if (branchIdx > 0 && branchCalls.length < 2) {
-            syncWarnings.push(`split_conflict_dropped(${entry.baseId}:${branchCalls[0]?.portCode || "?"})`);
-            return;
-          }
-          for (const pc of branchCalls) discoveredPortCodes.add(pc.portCode);
-          const voyageId = branchIdx === 0 ? entry.baseId : `${entry.baseId}#B${branchIdx + 1}`;
-          const payload = {
-            voyage_id: voyageId,
-            vessel_key: entry.vessel_key,
-            vessel_code: entry.vessel_code,
-            vessel_name: entry.vessel_name,
-            voyage_number: entry.voyage_number,
-            carrier_name: entry.carrier_name,
-            etd: branchCalls[0]?.etd || entry.fallbackEtd,
-            eta: branchCalls[branchCalls.length - 1]?.eta || entry.fallbackEta,
-            port_calls: branchCalls,
-            incomplete_rotation: branchCalls.length < 2,
-            completeness: branchCalls.length < 2 ? "single_stop_unpaired" : (hadConflict ? "branch_split_verified" : "complete"),
-            branch_split: hadConflict,
-            status: "planned",
-            actual_events_available: false,
-            realtime_position_available: false,
-            source: "sitc_ilog_voyages"
-          };
-          payload.raw_hash = hashObject({
-            etd: payload.etd,
-            eta: payload.eta,
-            port_calls: branchCalls
-          });
-          voyageMap.set(voyageId, payload);
-        });
+      const { materialized, branchSplitCount } = materializeVoyageEntries([...rawVoyageAccum.values()], {
+        verifiedPortsByBaseId,
+        syncWarnings,
+        coords
+      });
+      for (const payload of materialized) {
+        for (const pc of payload.port_calls) discoveredPortCodes.add(pc.portCode);
+        voyageMap.set(payload.voyage_id, payload);
       }
 
       // 4. Resolve city metadata for discovered port codes not yet in registry
@@ -748,6 +1196,11 @@ export function createSitcSyncService({
           voyages_total: voyages.length,
           single_stop_voyages: voyages.filter((v) => v.incomplete_rotation).length,
           branch_split_voyages: branchSplitCount,
+          ebus_disambiguated_voyages: voyages.filter((v) => v.branch_status === "EBUS_VERIFIED").length,
+          ambiguous_branch_voyages: voyages.filter((v) => v.branch_confidence === "AMBIGUOUS").length,
+          itemno_reordered_voyages: voyages.filter((v) => v.itemno_reordered).length,
+          unverified_carrier_voyages: unverifiedCarrierKeys.size,
+          third_party_rejected_voyages: thirdPartyRejectedKeys.size,
           changed_voyages: changedCount,
           missing_prev_voyages: cancelledCount
         },
@@ -803,18 +1256,86 @@ export function createSitcSyncService({
     return false;
   }
 
-  function hasConsistentIntermediateTiming(calls, i, j) {
-    let prevDep = parseTimestampMs(calls[i].etd || calls[i].eta);
-    if (!Number.isFinite(prevDep)) return false;
+  function evaluateIntermediateTiming(calls, i, j) {
+    let prevCall = calls[i];
+    let prevDep = prevCall.etd || prevCall.eta || "";
+    if (!Number.isFinite(parseTimestampMs(prevDep))) return { ok: false, uncertain: null };
+
     for (let k = i + 1; k <= j; k += 1) {
       const c = calls[k];
-      const arr = parseTimestampMs(c.eta || c.etd);
-      const dep = parseTimestampMs(c.etd || c.eta);
-      if (Number.isFinite(arr) && arr < prevDep) return false;
-      if (Number.isFinite(dep)) prevDep = dep;
-      else if (Number.isFinite(arr)) prevDep = arr;
+      const arr = c.eta || c.etd || "";
+      const dep = c.etd || c.eta || "";
+      if (arr) {
+        const cmp = compareCrossPortTimestamps({
+          tsA: prevDep,
+          portA: prevCall.portCode,
+          tsB: arr,
+          portB: c.portCode,
+          minGapHours: 0
+        });
+        if (cmp.status === "UNCERTAIN_TZ_BOUNDARY") {
+          return { ok: false, uncertain: cmp, from: prevCall.portCode, to: c.portCode, tsA: prevDep, tsB: arr };
+        }
+        if (cmp.status === "BELOW_MIN_GAP" || cmp.status === "MISSING_TIMESTAMP") {
+          return { ok: false, uncertain: null };
+        }
+      }
+      if (dep && Number.isFinite(parseTimestampMs(dep))) {
+        prevDep = dep;
+        prevCall = c;
+      } else if (arr && Number.isFinite(parseTimestampMs(arr))) {
+        prevDep = arr;
+        prevCall = c;
+      }
     }
-    return true;
+    return { ok: true, uncertain: null };
+  }
+
+  function evaluateTransferGap({ arrivingLeg, departingLeg, hub, minWaitH, maxWaitH }) {
+    const hubOff = getNominalPortOffsetHours(hub);
+    return compareCrossPortTimestamps({
+      tsA: arrivingLeg.arrive,
+      portA: hub,
+      tsB: departingLeg.depart,
+      portB: hub,
+      minGapHours: minWaitH,
+      maxGapHours: maxWaitH,
+      crossSource: hubOff !== 8
+    });
+  }
+
+  function annotateScheduleMetadata(legs) {
+    const reasons = [];
+    let isAmbiguous = false;
+    const regionOffsets = [];
+    const seenOffsets = new Set();
+    let tzUnverifiedAcrossPorts = false;
+
+    for (const l of legs) {
+      if (l.branch_confidence === "AMBIGUOUS") isAmbiguous = true;
+      if (l.ambiguity_reason && !reasons.includes(l.ambiguity_reason)) reasons.push(l.ambiguity_reason);
+      if (l.tz_uncertainty_hours > 0) tzUnverifiedAcrossPorts = true;
+      for (const pc of [l.from, l.to]) {
+        const off = getNominalPortOffsetHours(pc);
+        const key = `${pc}:${off ?? "?"}`;
+        if (!seenOffsets.has(key)) {
+          seenOffsets.add(key);
+          regionOffsets.push({ port: pc, nominal_offset_hours: off });
+        }
+      }
+    }
+
+    return {
+      schedule_confidence: isAmbiguous ? "AMBIGUOUS" : "CONFIRMED",
+      ambiguity_reason: reasons.length ? reasons.join("; ") : null,
+      time_semantics: {
+        tz_known: false,
+        source_format: "V21 untagged LocalDateTime; timezone UNKNOWN",
+        internal_comparison_basis: INTERNAL_TZ_COMPARISON_OFFSET,
+        cross_meridian_uncertainty: tzUnverifiedAcrossPorts,
+        ports_tz_regions: regionOffsets
+      }
+    };
   }
 
   function buildSchedulesQuery(
@@ -856,32 +1377,53 @@ export function createSitcSyncService({
       date_from: minDate || null,
       date_to: maxDate || null,
       is_system_estimate: true,
-      time_basis: "SITC V21 planned ETA/ETD (fixed +08:00 nominal basis; no port TZ tags or ATA/ATD in V21)",
-      note: `直达优先 · 按开船时间(ETD)排序 · 最多显示 ${resultLimit} 条近期船期（中转衔接 ${minWaitH}h–${maxWaitH}h，系统估算）`
+      tz_semantics_known: false,
+      internal_comparison_basis: INTERNAL_TZ_COMPARISON_OFFSET,
+      time_basis: "V21 untagged LocalDateTime; timezone UNKNOWN (+08:00 used strictly as deterministic host-TZ comparison baseline; never claimed as actual port or business TZ)",
+      note: `直达优先 · 按开船时间(ETD)排序 · 最多显示 ${resultLimit} 条近期船期（中转衔接 ${minWaitH}h–${maxWaitH}h，系统估算；V21 时间未标注时区）`
     };
 
-    if (!snap || !Array.isArray(snap.voyages)) {
-      return { direct: [], transshipment1: [], transshipment2: [], transshipment: [], auto_tier: "none", total_found: { direct: 0, transshipment1: 0, transshipment2: 0 }, incomplete_voyages_count: 0, routingRules };
-    }
+    const emptyResponse = {
+      direct: [],
+      transshipment1: [],
+      transshipment2: [],
+      transshipment: [],
+      auto_tier: "none",
+      total_found: { direct: 0, transshipment1: 0, transshipment2: 0 },
+      incomplete_voyages_count: 0,
+      uncertain_connections: [],
+      uncertain_connections_count: 0,
+      ambiguous_schedules_count: 0,
+      routingRules
+    };
+
+    if (!snap || !Array.isArray(snap.voyages)) return emptyResponse;
 
     const orig = String(origin || "").trim().toUpperCase();
     const dest = String(destination || "").trim().toUpperCase();
 
-    if (!orig || !dest || orig === dest) {
-      return { direct: [], transshipment1: [], transshipment2: [], transshipment: [], auto_tier: "none", total_found: { direct: 0, transshipment1: 0, transshipment2: 0 }, incomplete_voyages_count: 0, routingRules };
-    }
+    if (!orig || !dest || orig === dest) return emptyResponse;
 
-    // Filter to SITC-operated voyages only and build valid directed sailing edges
+    // Filter strictly to VERIFIED SITC carriers only (never allow blank/unknown carrierName)
     const edgesFromOrigin = [];
     const edgesToDestByFrom = new Map();
     const edgesByFrom = new Map();
     const direct = [];
     const seenEdgeSignatures = new Set();
+    const uncertainConnections = [];
+    const seenUncertain = new Set();
     let incompleteVoyagesCount = 0;
 
+    const recordUncertain = (item) => {
+      const uKey = `${item.stage}|${item.hub || ""}|${item.prev_leg?.vessel || ""}:${item.prev_leg?.voyage || ""}|${item.next_leg?.vessel || ""}:${item.next_leg?.voyage || ""}|${item.from || ""}>${item.to || ""}`;
+      if (seenUncertain.has(uKey)) return;
+      seenUncertain.add(uKey);
+      uncertainConnections.push(item);
+    };
+
     for (const v of snap.voyages) {
-      if (v.is_sitc_operated === false) continue;
-      if (v.carrier_name && !isSitcOperatedVoyage({ carrierName: v.carrier_name, shipName: v.vessel_name })) continue;
+      const carrierMeta = classifyVoyageCarrier({ carrierName: v.carrier_name, carrier_name: v.carrier_name });
+      if (v.is_sitc_operated === false || !carrierMeta.isSitcOperated) continue;
 
       const calls = Array.isArray(v.port_calls) ? v.port_calls : [];
       const touchesTargetPort = calls.some((c) => {
@@ -913,8 +1455,48 @@ export function createSitcSyncService({
 
           const arrive = toCall.eta || toCall.etd || "";
           const arrMs = parseTimestampMs(arrive);
-          if (!Number.isFinite(arrMs) || arrMs <= depMs) continue;
-          if (!hasConsistentIntermediateTiming(calls, i, j)) continue;
+          if (!Number.isFinite(arrMs)) continue;
+
+          const legCmp = compareCrossPortTimestamps({
+            tsA: depart,
+            portA: fromCode,
+            tsB: arrive,
+            portB: toCode,
+            minGapHours: 0.1
+          });
+          if (legCmp.status === "UNCERTAIN_TZ_BOUNDARY") {
+            if (fromCode === orig || toCode === dest) {
+              recordUncertain({
+                stage: "leg_timing",
+                hub: null,
+                origin: orig,
+                destination: dest,
+                from: fromCode,
+                to: toCode,
+                prev_leg: { vessel: v.vessel_name, voyage: v.voyage_number, from: fromCode, to: toCode, depart, arrive },
+                comparison: legCmp
+              });
+            }
+            continue;
+          }
+          if (legCmp.status !== "WITHIN_BOUNDS_NOMINAL" && legCmp.status !== "WITHIN_BOUNDS_TZ_UNVERIFIED") continue;
+
+          const interRes = evaluateIntermediateTiming(calls, i, j);
+          if (!interRes.ok) {
+            if (interRes.uncertain && (fromCode === orig || toCode === dest)) {
+              recordUncertain({
+                stage: "intermediate_call_timing",
+                hub: interRes.from,
+                origin: orig,
+                destination: dest,
+                from: interRes.from,
+                to: interRes.to,
+                prev_leg: { vessel: v.vessel_name, voyage: v.voyage_number, depart: interRes.tsA, arrive: interRes.tsB },
+                comparison: interRes.uncertain
+              });
+            }
+            continue;
+          }
 
           // Deduplicate repeated vessel/voyage/time edges from merged snapshot variants
           const edgeSig = `${v.vessel_name}|${v.voyage_number}|${fromCode}>${toCode}|${depart}|${arrive}`;
@@ -926,14 +1508,21 @@ export function createSitcSyncService({
             vessel: v.vessel_name,
             shipCode: v.vessel_code,
             voyage: v.voyage_number,
-            carrier_name: v.carrier_name || "SITC",
+            carrier_name: carrierMeta.carrierName,
+            branch_confidence: v.branch_confidence || "CONFIRMED",
+            branch_status: v.branch_status || "CLEAN",
+            ambiguity_reason: v.ambiguity_reason || null,
             from: fromCode,
             to: toCode,
             depart,
             arrive,
+            depart_raw: fromCall.etd_raw || fromCall.eta_raw || depart,
+            arrive_raw: toCall.eta_raw || toCall.etd_raw || arrive,
             depMs,
             arrMs,
             transitHours: roundHours((arrMs - depMs) / 3_600_000),
+            tz_check_status: legCmp.status,
+            tz_uncertainty_hours: legCmp.uncertaintyHours,
             portCalls: calls.slice(i, j + 1),
             fullRotation: calls,
             source: v.source || "sitc_ilog_voyages"
@@ -955,13 +1544,16 @@ export function createSitcSyncService({
                 destination: dest,
                 etd: depart,
                 eta: arrive,
+                etd_raw: edge.depart_raw,
+                eta_raw: edge.arrive_raw,
                 etdMs: depMs,
                 etaMs: arrMs,
                 wait_hours_list: [],
                 total_wait_hours: 0,
                 total_transit_hours: edge.transitHours,
                 days: formatDaysFromHours(edge.transitHours),
-                carrier_name: edge.carrier_name,
+                carrier_name: carrierMeta.carrierName,
+                ...annotateScheduleMetadata([edge]),
                 legs: [edge],
                 source: edge.source,
                 fetched_at: snap.fetched_at
@@ -988,14 +1580,29 @@ export function createSitcSyncService({
         const candidates2 = edgesToDestByFrom.get(hub1) || [];
         for (const e2 of candidates2) {
           if (e2.voyage_id === e1.voyage_id || (e2.vessel === e1.vessel && e2.voyage === e1.voyage)) continue;
-          const gap1Hours = roundHours((e2.depMs - e1.arrMs) / 3_600_000);
-          if (gap1Hours < minWaitH || gap1Hours > maxWaitH) continue;
+          const gapCheck = evaluateTransferGap({ arrivingLeg: e1, departingLeg: e2, hub: hub1, minWaitH, maxWaitH });
+          if (gapCheck.status === "UNCERTAIN_TZ_BOUNDARY") {
+            recordUncertain({
+              stage: "transshipment_1",
+              hub: hub1,
+              origin: orig,
+              destination: dest,
+              prev_leg: { vessel: e1.vessel, voyage: e1.voyage, from: e1.from, to: hub1, arrive: e1.arrive },
+              next_leg: { vessel: e2.vessel, voyage: e2.voyage, from: hub1, to: e2.to, depart: e2.depart },
+              comparison: gapCheck
+            });
+            continue;
+          }
+          if (gapCheck.status !== "WITHIN_BOUNDS_NOMINAL" && gapCheck.status !== "WITHIN_BOUNDS_TZ_UNVERIFIED") continue;
+          const gap1Hours = gapCheck.nominalDiffHours;
 
           const dedupKey = `${e1.vessel}|${e1.voyage}>${hub1}>${e2.vessel}|${e2.voyage}|${e1.depart}|${e2.arrive}`;
           if (seenOneStop.has(dedupKey)) continue;
           seenOneStop.add(dedupKey);
 
           const totalTransitHours = roundHours((e2.arrMs - e1.depMs) / 3_600_000);
+          const leg2 = { ...e2, waitBeforeHours: gap1Hours, waitTzStatus: gapCheck.status };
+          const legs = [e1, leg2];
           transshipment1.push({
             id: `${e1.voyage_id}>${hub1}>${e2.voyage_id}`,
             type: "transshipment",
@@ -1006,17 +1613,17 @@ export function createSitcSyncService({
             destination: dest,
             etd: e1.depart,
             eta: e2.arrive,
+            etd_raw: e1.depart_raw,
+            eta_raw: e2.arrive_raw,
             etdMs: e1.depMs,
             etaMs: e2.arrMs,
             wait_hours_list: [gap1Hours],
             total_wait_hours: gap1Hours,
             total_transit_hours: totalTransitHours,
             days: formatDaysFromHours(totalTransitHours),
-            carrier_name: "SITC",
-            legs: [
-              e1,
-              { ...e2, waitBeforeHours: gap1Hours }
-            ],
+            carrier_name: e1.carrier_name,
+            ...annotateScheduleMetadata(legs),
+            legs,
             source: "sitc_ilog_voyages",
             fetched_at: snap.fetched_at
           });
@@ -1037,8 +1644,21 @@ export function createSitcSyncService({
           if (e2.voyage_id === e1.voyage_id || (e2.vessel === e1.vessel && e2.voyage === e1.voyage)) continue;
           if (hub2 === orig || hub2 === dest || hub2 === hub1) continue;
 
-          const gap1Hours = roundHours((e2.depMs - e1.arrMs) / 3_600_000);
-          if (gap1Hours < minWaitH || gap1Hours > maxWaitH) continue;
+          const gap1Check = evaluateTransferGap({ arrivingLeg: e1, departingLeg: e2, hub: hub1, minWaitH, maxWaitH });
+          if (gap1Check.status === "UNCERTAIN_TZ_BOUNDARY") {
+            recordUncertain({
+              stage: "transshipment_2_hop1",
+              hub: hub1,
+              origin: orig,
+              destination: dest,
+              prev_leg: { vessel: e1.vessel, voyage: e1.voyage, from: e1.from, to: hub1, arrive: e1.arrive },
+              next_leg: { vessel: e2.vessel, voyage: e2.voyage, from: hub1, to: hub2, depart: e2.depart },
+              comparison: gap1Check
+            });
+            continue;
+          }
+          if (gap1Check.status !== "WITHIN_BOUNDS_NOMINAL" && gap1Check.status !== "WITHIN_BOUNDS_TZ_UNVERIFIED") continue;
+          const gap1Hours = gap1Check.nominalDiffHours;
 
           const thirdHops = edgesToDestByFrom.get(hub2) || [];
           for (const e3 of thirdHops) {
@@ -1048,8 +1668,21 @@ export function createSitcSyncService({
               (e3.vessel === e2.vessel && e3.voyage === e2.voyage) ||
               (e3.vessel === e1.vessel && e3.voyage === e1.voyage)
             ) continue;
-            const gap2Hours = roundHours((e3.depMs - e2.arrMs) / 3_600_000);
-            if (gap2Hours < minWaitH || gap2Hours > maxWaitH) continue;
+            const gap2Check = evaluateTransferGap({ arrivingLeg: e2, departingLeg: e3, hub: hub2, minWaitH, maxWaitH });
+            if (gap2Check.status === "UNCERTAIN_TZ_BOUNDARY") {
+              recordUncertain({
+                stage: "transshipment_2_hop2",
+                hub: hub2,
+                origin: orig,
+                destination: dest,
+                prev_leg: { vessel: e2.vessel, voyage: e2.voyage, from: e2.from, to: hub2, arrive: e2.arrive },
+                next_leg: { vessel: e3.vessel, voyage: e3.voyage, from: hub2, to: e3.to, depart: e3.depart },
+                comparison: gap2Check
+              });
+              continue;
+            }
+            if (gap2Check.status !== "WITHIN_BOUNDS_NOMINAL" && gap2Check.status !== "WITHIN_BOUNDS_TZ_UNVERIFIED") continue;
+            const gap2Hours = gap2Check.nominalDiffHours;
 
             const dedupKey = `${e1.vessel}|${e1.voyage}>${hub1}>${e2.vessel}|${e2.voyage}>${hub2}>${e3.vessel}|${e3.voyage}|${e1.depart}|${e3.arrive}`;
             if (seenTwoStop.has(dedupKey)) continue;
@@ -1057,6 +1690,9 @@ export function createSitcSyncService({
 
             const totalWaitHours = roundHours(gap1Hours + gap2Hours);
             const totalTransitHours = roundHours((e3.arrMs - e1.depMs) / 3_600_000);
+            const leg2 = { ...e2, waitBeforeHours: gap1Hours, waitTzStatus: gap1Check.status };
+            const leg3 = { ...e3, waitBeforeHours: gap2Hours, waitTzStatus: gap2Check.status };
+            const legs = [e1, leg2, leg3];
             transshipment2.push({
               id: `${e1.voyage_id}>${hub1}>${e2.voyage_id}>${hub2}>${e3.voyage_id}`,
               type: "transshipment",
@@ -1067,18 +1703,17 @@ export function createSitcSyncService({
               destination: dest,
               etd: e1.depart,
               eta: e3.arrive,
+              etd_raw: e1.depart_raw,
+              eta_raw: e3.arrive_raw,
               etdMs: e1.depMs,
               etaMs: e3.arrMs,
               wait_hours_list: [gap1Hours, gap2Hours],
               total_wait_hours: totalWaitHours,
               total_transit_hours: totalTransitHours,
               days: formatDaysFromHours(totalTransitHours),
-              carrier_name: "SITC",
-              legs: [
-                e1,
-                { ...e2, waitBeforeHours: gap1Hours },
-                { ...e3, waitBeforeHours: gap2Hours }
-              ],
+              carrier_name: e1.carrier_name,
+              ...annotateScheduleMetadata(legs),
+              legs,
               source: "sitc_ilog_voyages",
               fetched_at: snap.fetched_at
             });
@@ -1117,6 +1752,14 @@ export function createSitcSyncService({
           ? "transshipment2"
           : "none";
 
+    const activeTierList = autoTier === "direct"
+      ? directOut
+      : autoTier === "transshipment1"
+        ? trans1Out
+        : autoTier === "transshipment2"
+          ? trans2Out
+          : [];
+
     return {
       direct: directOut,
       transshipment1: trans1Out,
@@ -1129,6 +1772,9 @@ export function createSitcSyncService({
         transshipment2: transshipment2.length
       },
       incomplete_voyages_count: incompleteVoyagesCount,
+      uncertain_connections: uncertainConnections.slice(0, 20),
+      uncertain_connections_count: uncertainConnections.length,
+      ambiguous_schedules_count: activeTierList.filter((s) => s.schedule_confidence === "AMBIGUOUS").length,
       routingRules
     };
   }
@@ -1285,6 +1931,8 @@ export function createSitcSyncService({
           all_failed: false,
           data_completeness: completeness,
           incomplete_voyages_count: baseRes.incomplete_voyages_count || 0,
+          uncertain_connections_count: baseRes.uncertain_connections_count || 0,
+          ambiguous_schedules_count: baseRes.ambiguous_schedules_count || 0,
           merged_voyages_count: snap?.voyages?.length || 0,
           warnings: []
         }
@@ -1313,18 +1961,25 @@ export function createSitcSyncService({
     ]);
 
     const mergedByBaseId = new Map();
+    const verifiedPortsByBaseId = new Map();
     for (const v of snap?.voyages || []) {
       const baseId = String(v.voyage_id || "").replace(/#B\d+$/, "");
       if (!baseId) continue;
+      if (!classifyVoyageCarrier({ carrierName: v.carrier_name, carrier_name: v.carrier_name }).isSitcOperated) continue;
       const existing = mergedByBaseId.get(baseId);
       const mergedCalls = mergePortCalls(existing?.rawCalls || [], v.port_calls || []);
+      if (Array.isArray(v.verified_port_codes) && v.verified_port_codes.length) {
+        const set = verifiedPortsByBaseId.get(baseId) || new Set();
+        for (const pc of v.verified_port_codes) set.add(pc);
+        verifiedPortsByBaseId.set(baseId, set);
+      }
       mergedByBaseId.set(baseId, {
         baseId,
         vessel_key: v.vessel_key,
         vessel_code: v.vessel_code,
         vessel_name: v.vessel_name,
         voyage_number: v.voyage_number,
-        carrier_name: v.carrier_name || "SITC",
+        carrier_name: v.carrier_name,
         fallbackEtd: v.etd || existing?.fallbackEtd || null,
         fallbackEta: v.eta || existing?.fallbackEta || null,
         rawCalls: mergedCalls,
@@ -1332,9 +1987,9 @@ export function createSitcSyncService({
       });
     }
 
-    const knownShips = new Set(Object.values(snap?.vessels || []).map((v) => v.vessel_key));
     for (const item of [...origRaw, ...destRaw]) {
-      if (!isSitcOperatedVoyage(item, knownShips)) continue;
+      const carrierCheck = classifyVoyageCarrier(item);
+      if (!carrierCheck.isSitcOperated) continue;
       const shipName = String(item.shipName || "").trim();
       const voyNo = String(item.voyNo || "").trim();
       if (!shipName || !voyNo) continue;
@@ -1357,7 +2012,7 @@ export function createSitcSyncService({
         vessel_code: item.shipCode ? String(item.shipCode).trim() : (existing?.vessel_code || null),
         vessel_name: shipName,
         voyage_number: voyNo,
-        carrier_name: item.carrierName ? String(item.carrierName).trim() : (existing?.carrier_name || "SITC"),
+        carrier_name: carrierCheck.carrierName || existing?.carrier_name,
         fallbackEtd: normalizeDateTime(item.etd) || existing?.fallbackEtd || null,
         fallbackEta: normalizeDateTime(item.eta) || existing?.fallbackEta || null,
         rawCalls: mergedCalls,
@@ -1365,28 +2020,11 @@ export function createSitcSyncService({
       });
     }
 
-    const materializedVoyages = [];
-    for (const entry of mergedByBaseId.values()) {
-      const { branches, hadConflict } = splitVoyagePortCallBranches(entry.rawCalls, coords);
-      branches.forEach((branchCalls, branchIdx) => {
-        if (branchIdx > 0 && branchCalls.length < 2) return;
-        materializedVoyages.push({
-          voyage_id: branchIdx === 0 ? entry.baseId : `${entry.baseId}#B${branchIdx + 1}`,
-          vessel_key: entry.vessel_key,
-          vessel_code: entry.vessel_code,
-          vessel_name: entry.vessel_name,
-          voyage_number: entry.voyage_number,
-          carrier_name: entry.carrier_name,
-          etd: branchCalls[0]?.etd || entry.fallbackEtd,
-          eta: branchCalls[branchCalls.length - 1]?.eta || entry.fallbackEta,
-          port_calls: branchCalls,
-          incomplete_rotation: branchCalls.length < 2,
-          branch_split: hadConflict,
-          status: "planned",
-          source: entry.source
-        });
-      });
-    }
+    const { materialized: materializedVoyages } = materializeVoyageEntries([...mergedByBaseId.values()], {
+      verifiedPortsByBaseId,
+      coords,
+      snapPorts: snap?.ports || null
+    });
 
     const mergedSnap = {
       ...(snap || {}),
@@ -1427,6 +2065,8 @@ export function createSitcSyncService({
         error_codes: [...queryStats.error_codes],
         data_completeness: dataCompleteness,
         incomplete_voyages_count: computed.incomplete_voyages_count || 0,
+        uncertain_connections_count: computed.uncertain_connections_count || 0,
+        ambiguous_schedules_count: computed.ambiguous_schedules_count || 0,
         merged_voyages_count: mergedSnap.voyages.length,
         warnings: queryStats.warnings
       }
