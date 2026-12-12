@@ -214,28 +214,76 @@
       background:var(--glass);box-shadow:var(--shadow);
       backdrop-filter:saturate(180%) blur(28px);-webkit-backdrop-filter:saturate(180%) blur(28px)
     }
-    .workspace-head{padding:18px 18px 13px;border-bottom:1px solid var(--line)}
-    .eyebrow{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:10px;font-weight:800}
-    .live-dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 0 5px color-mix(in srgb,var(--green) 14%,transparent)}
-    .workspace h1{margin:10px 0 5px;font-size:27px;line-height:1.08;letter-spacing:-.045em}
-    .workspace-head>p{margin:0;color:var(--muted);font-size:11px;line-height:1.5}
-    .workspace-body{flex:1;min-height:0;overflow:auto;padding:14px}
+    .workspace-head{padding:9px 14px 8px;border-bottom:1px solid var(--line)}
+    .eyebrow{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:10px;font-weight:800;white-space:nowrap;overflow:hidden}
+    .eyebrow>span[data-i18n="smart"]{min-width:0;overflow:hidden;text-overflow:ellipsis}
+    .live-dot{width:8px;height:8px;flex:0 0 auto;border-radius:50%;background:var(--green);box-shadow:0 0 0 4px color-mix(in srgb,var(--green) 14%,transparent)}
+    .workspace h1{margin:4px 0 2px;font-size:15px;line-height:1.18;letter-spacing:-.025em}
+    .workspace-head>p{margin:0;color:var(--muted);font-size:10px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+    .workspace[data-active-view="schedule"] .workspace-head>p{display:none}
+    .workspace-body{flex:1;min-height:0;overflow:auto;padding:10px 12px 14px}
     .view{display:none}
     .view.active{display:block}
 
     .query-card{
-      padding:13px;border:1px solid var(--line);border-radius:20px;
+      padding:11px;border:1px solid var(--line);border-radius:18px;
       background:color-mix(in srgb,var(--glass-strong) 76%,transparent)
     }
     .schedule-query-card{
-      padding:15px;border-radius:24px;
+      padding:11px 12px;border-radius:20px;
       border-color:color-mix(in srgb,var(--blue) 18%,var(--line));
       background:
-        linear-gradient(150deg,color-mix(in srgb,var(--blue) 5%,var(--glass-strong)),color-mix(in srgb,var(--glass-strong) 80%,transparent));
-      box-shadow:inset 0 1px 0 rgba(255,255,255,.58),0 12px 34px rgba(26,45,72,.10)
+        linear-gradient(150deg,color-mix(in srgb,var(--blue) 5%,var(--glass-strong)),color-mix(in srgb,var(--glass-strong) 82%,transparent));
+      box-shadow:inset 0 1px 0 rgba(255,255,255,.58),0 10px 26px rgba(26,45,72,.08)
     }
+    .quick-lane-strip{
+      display:grid;gap:6px;margin-bottom:8px
+    }
+    .quick-lane-head{
+      display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap
+    }
+    .quick-lane-tabs{display:flex;align-items:center;gap:4px}
+    .quick-lane-tab{
+      min-height:24px;padding:0 9px;border:1px solid var(--line);border-radius:999px;
+      color:var(--muted);background:var(--surface);font-size:10px;font-weight:800;cursor:pointer
+    }
+    .quick-lane-tab.active{
+      color:var(--blue);border-color:color-mix(in srgb,var(--blue) 42%,var(--line));
+      background:color-mix(in srgb,var(--blue) 10%,var(--surface))
+    }
+    .quick-lane-actions{display:flex;align-items:center;gap:5px}
+    .quick-lane-action-btn{
+      min-height:24px;padding:0 8px;border:1px solid var(--line);border-radius:999px;
+      color:var(--muted);background:transparent;font-size:10px;font-weight:750;cursor:pointer
+    }
+    .quick-lane-action-btn:hover,.quick-lane-action-btn.is-fav{
+      color:var(--orange);border-color:color-mix(in srgb,var(--orange) 38%,var(--line));
+      background:color-mix(in srgb,var(--orange) 8%,var(--surface))
+    }
+    .quick-lane-chips{
+      display:flex;align-items:center;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none
+    }
+    .quick-lane-chips::-webkit-scrollbar{display:none}
+    .quick-lane-chip{
+      flex:0 0 auto;display:inline-flex;align-items:center;gap:4px;min-height:28px;padding:0 4px 0 9px;
+      border:1px solid color-mix(in srgb,var(--blue) 18%,var(--line));border-radius:999px;
+      background:color-mix(in srgb,var(--surface) 94%,var(--bg));font-size:10px;font-weight:800;color:var(--text)
+    }
+    .quick-lane-chip.active{
+      border-color:color-mix(in srgb,var(--blue) 52%,var(--line));
+      background:color-mix(in srgb,var(--blue) 10%,var(--surface));color:var(--blue)
+    }
+    .quick-lane-chip-go{
+      border:0;background:transparent;color:inherit;font:inherit;padding:4px 2px;cursor:pointer;white-space:nowrap
+    }
+    .quick-lane-chip-del{
+      width:20px;height:20px;display:grid;place-items:center;border:0;border-radius:50%;
+      background:transparent;color:var(--muted);font-size:12px;line-height:1;cursor:pointer
+    }
+    .quick-lane-chip-del:hover{color:var(--red);background:color-mix(in srgb,var(--red) 10%,transparent)}
+    .quick-lane-empty{font-size:10px;color:var(--muted);padding:2px 0}
     .query-group-label{
-      display:flex;align-items:center;gap:7px;margin:1px 3px 8px;color:var(--muted);
+      display:flex;align-items:center;gap:7px;margin:1px 3px 6px;color:var(--muted);
       font-size:11px;font-weight:850;letter-spacing:.02em
     }
     .query-group-label svg{
@@ -243,37 +291,41 @@
       stroke-linecap:round;stroke-linejoin:round
     }
     .route-stack{
-      position:relative;display:grid;gap:7px;padding:5px;
-      border:1px solid color-mix(in srgb,var(--blue) 12%,var(--line));border-radius:19px;
-      background:color-mix(in srgb,var(--surface) 90%,var(--bg))
+      position:relative;display:grid;grid-template-columns:minmax(0,1fr) 36px minmax(0,1fr);align-items:center;gap:5px;padding:5px;
+      border:1px solid color-mix(in srgb,var(--blue) 15%,var(--line));border-radius:16px;
+      background:color-mix(in srgb,var(--surface) 92%,var(--bg))
     }
-    .route-stack::before{
-      content:"";position:absolute;left:24px;top:32px;bottom:32px;width:2px;border-radius:2px;
-      background:linear-gradient(var(--blue),color-mix(in srgb,var(--blue) 32%,var(--line)),var(--orange))
-    }
+    .route-stack::before{display:none}
     .route-field{
-      position:relative;z-index:1;display:grid;grid-template-columns:31px 1fr auto;align-items:center;
-      min-height:59px;padding:7px 10px 7px 6px;border-radius:15px;transition:background .2s ease,box-shadow .2s ease
+      position:static;z-index:1;display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;gap:4px;
+      min-height:50px;padding:5px 6px 5px 7px;border-radius:12px;transition:background .2s ease,box-shadow .2s ease;min-width:0
     }
     .route-field:focus-within{
       background:color-mix(in srgb,var(--blue) 7%,var(--surface));
-      box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 8%,transparent)
+      box-shadow:0 0 0 2px color-mix(in srgb,var(--blue) 16%,transparent)
     }
+    .route-swap-btn{
+      width:34px;height:34px;margin:auto;display:grid;place-items:center;border:1px solid var(--line);border-radius:50%;
+      background:var(--surface);color:var(--blue);cursor:pointer;transition:transform .2s ease,background .2s ease,border-color .2s ease;flex:0 0 auto
+    }
+    .route-swap-btn:hover{background:color-mix(in srgb,var(--blue) 10%,var(--surface));border-color:color-mix(in srgb,var(--blue) 42%,var(--line))}
+    .route-swap-btn:active{transform:rotate(180deg) scale(.94)}
+    .route-swap-btn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
     .route-node{
-      width:15px;height:15px;margin:auto;border:4px solid var(--surface);border-radius:50%;
+      width:11px;height:11px;margin:auto;border:3px solid var(--surface);border-radius:50%;
       background:var(--blue);box-shadow:0 0 0 1px color-mix(in srgb,var(--blue) 30%,transparent)
     }
     .route-node.destination{background:var(--orange);box-shadow:0 0 0 1px color-mix(in srgb,var(--orange) 35%,transparent)}
     .route-field-copy{min-width:0}
     .route-field-copy label{
-      display:block;margin:0 0 5px;color:var(--muted);font-size:10px;font-weight:850
+      display:block;margin:0 0 2px;color:var(--muted);font-size:10px;font-weight:850
     }
     .route-field-copy select{
       width:100%;min-width:0;border:0;outline:0;appearance:none;color:var(--text);background:transparent;
       font-size:13px;font-weight:800;letter-spacing:-.01em
     }
     .route-chevron{
-      width:18px;height:18px;fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round
+      width:16px;height:16px;fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round
     }
 
     html[data-theme="dark"] select{
@@ -454,30 +506,70 @@
     .agreement-inline-help p{margin:4px 0 0}
     .helper{margin:9px 2px 0;color:var(--muted);font-size:9px;line-height:1.45}
 
-    .section-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:16px 3px 9px}
-    .section-title strong{font-size:12px}
-    .section-title span{color:var(--muted);font-size:9px}
-    .schedule-list{display:grid;gap:9px}
+    .section-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:11px 2px 7px}
+    .section-title-left{display:flex;align-items:baseline;gap:8px;min-width:0}
+    .section-title strong{font-size:13px;white-space:nowrap}
+    .section-title span{color:var(--muted);font-size:10px;white-space:nowrap}
+    .section-title-tools{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+    .schedule-sort-select{
+      min-height:30px;padding:0 8px;border:1px solid var(--line);border-radius:999px;color:var(--text);
+      background:var(--surface);font-size:10px;font-weight:800;cursor:pointer
+    }
+    .result-export-btn{
+      min-height:30px;display:inline-flex;align-items:center;gap:5px;padding:0 10px;
+      border:1px solid color-mix(in srgb,var(--green) 35%,var(--line));border-radius:999px;
+      color:var(--green);background:color-mix(in srgb,var(--green) 9%,var(--surface));font-size:10px;font-weight:850;cursor:pointer;white-space:nowrap
+    }
+    .result-export-btn:hover{background:color-mix(in srgb,var(--green) 16%,var(--surface))}
+    .result-export-btn svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+    .schedule-list{display:grid;gap:8px}
     .schedule-card{
-      padding:12px;border:1px solid var(--line);border-radius:18px;background:color-mix(in srgb,var(--glass-strong) 72%,transparent);
-      transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease
+      padding:10px 12px;border:1px solid var(--line);border-radius:16px;background:color-mix(in srgb,var(--glass-strong) 78%,transparent);
+      transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease;cursor:pointer
     }
     .schedule-card:hover{transform:translateY(-1px);box-shadow:var(--shadow-soft)}
-    .schedule-card.active{border-color:color-mix(in srgb,var(--blue) 42%,var(--line));box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 8%,transparent)}
-    .schedule-top{display:grid;grid-template-columns:1fr auto 1fr auto;align-items:center;gap:8px}
-    .port-block small,.port-block strong{display:block}
-    .port-block small{color:var(--muted);font-size:8px;font-weight:750}
-    .port-block strong{margin-top:3px;font-size:12px}
-    .mini-ship{width:34px;height:34px;display:grid;place-items:center;border-radius:11px;color:#fff;background:linear-gradient(145deg,#2498ff,#0063d7)}
-    .mini-ship svg{width:23px;fill:currentColor}
-    .duration{text-align:right}
-    .duration strong,.duration small{display:block}
-    .duration strong{font-size:15px}
-    .duration small{margin-top:2px;color:var(--muted);font-size:8px}
-    .schedule-meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-    .tag{padding:5px 7px;border-radius:999px;color:var(--muted);background:color-mix(in srgb,var(--bg) 72%,transparent);font-size:8px;font-weight:750}
+    .schedule-card.active{border-color:color-mix(in srgb,var(--blue) 48%,var(--line));box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 9%,transparent)}
+    .schedule-top{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px}
+    .schedule-times{display:flex;align-items:baseline;gap:6px;min-width:0}
+    .schedule-times strong{font-size:13px;font-weight:900;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
+    .schedule-times .time-arrow{color:var(--muted);font-size:11px;font-weight:800}
+    .schedule-dur-pill{
+      justify-self:start;padding:3px 8px;border-radius:999px;font-size:10px;font-weight:850;white-space:nowrap
+    }
+    .schedule-dur-pill.transfer-0{color:var(--blue);background:color-mix(in srgb,var(--blue) 11%,transparent)}
+    .schedule-dur-pill.transfer-1{color:var(--green);background:color-mix(in srgb,var(--green) 11%,transparent)}
+    .schedule-dur-pill.transfer-2{color:var(--orange);background:color-mix(in srgb,var(--orange) 12%,transparent)}
+    .schedule-tier-right{font-size:12px;font-weight:900;color:var(--text);text-align:right;white-space:nowrap}
+    .schedule-row-2{
+      display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;font-size:11px;font-weight:800;color:var(--text)
+    }
+    .schedule-vessel-label{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+    .schedule-hub-wait{
+      padding:2px 7px;border-radius:999px;font-size:10px;font-weight:800;
+      color:var(--orange);background:color-mix(in srgb,var(--orange) 10%,transparent);white-space:nowrap
+    }
+    .schedule-row-3{
+      display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:7px;padding-top:6px;border-top:1px solid color-mix(in srgb,var(--line) 70%,transparent)
+    }
+    .schedule-rotation-brief{
+      min-width:0;flex:1;color:var(--muted);font-size:10px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+    }
+    .schedule-card-tools{display:flex;align-items:center;gap:4px;flex:0 0 auto}
+    .card-mini-btn{
+      min-height:28px;padding:0 8px;border:1px solid var(--line);border-radius:999px;
+      background:var(--surface);color:var(--text);font-size:10px;font-weight:800;cursor:pointer;white-space:nowrap
+    }
+    .card-mini-btn:hover{border-color:color-mix(in srgb,var(--blue) 40%,var(--line));color:var(--blue)}
+    .card-mini-btn.primary{
+      color:var(--blue);border-color:color-mix(in srgb,var(--blue) 32%,var(--line));
+      background:color-mix(in srgb,var(--blue) 8%,var(--surface))
+    }
+    .schedule-meta{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+    .tag{padding:3px 7px;border-radius:999px;color:var(--muted);background:color-mix(in srgb,var(--bg) 72%,transparent);font-size:9px;font-weight:800}
+    .tag.evidence-ok{color:var(--green);background:color-mix(in srgb,var(--green) 11%,transparent)}
+    .tag.evidence-plan{color:var(--blue);background:color-mix(in srgb,var(--blue) 9%,transparent)}
     .tag.price{color:var(--blue);background:color-mix(in srgb,var(--blue) 9%,transparent)}
-    .route-detail{display:none;margin-top:11px;padding-top:11px;border-top:1px solid var(--line)}
+    .route-detail{display:none;margin-top:9px;padding-top:9px;border-top:1px solid var(--line)}
     .schedule-card.open .route-detail{display:block}
     .timeline{position:relative;padding-left:22px}
     .timeline::before{content:"";position:absolute;left:7px;top:8px;bottom:8px;width:2px;background:color-mix(in srgb,var(--blue) 22%,var(--line))}
@@ -1195,12 +1287,12 @@
 
     /* P2/P3 Port Autocomplete, Multi-leg Filter & Planned Schedule Simulation HUD */
     .sitc-cap-tag.sim-notice{
-      color:var(--blue);border-color:color-mix(in srgb,var(--blue) 32%,var(--line));
+      flex:0 0 auto;white-space:nowrap;color:var(--blue);border-color:color-mix(in srgb,var(--blue) 32%,var(--line));
       background:color-mix(in srgb,var(--blue) 8%,var(--surface));font-weight:850
     }
     .route-field{z-index:2}
     .route-field.is-open{z-index:30}
-    .route-field-copy{position:relative}
+    .route-field-copy{position:static;min-width:0}
     .route-select-sr{
       position:absolute!important;width:1px!important;height:1px!important;opacity:0!important;pointer-events:none!important;overflow:hidden!important
     }
@@ -1216,9 +1308,12 @@
     .route-chevron-btn:hover{background:color-mix(in srgb,var(--blue) 10%,transparent);color:var(--blue)}
     .route-field.is-open .route-chevron-btn svg{transform:rotate(90deg)}
     .port-suggest-list{
-      position:absolute;z-index:60;left:-8px;right:-34px;top:calc(100% + 8px);max-height:268px;overflow:auto;
+      position:absolute;z-index:80;left:0;right:0;top:calc(100% + 6px);max-height:280px;overflow:auto;
       padding:6px;border:1px solid color-mix(in srgb,var(--blue) 22%,var(--line));border-radius:16px;
       background:var(--glass-strong);box-shadow:0 18px 42px rgba(18,38,60,.22);backdrop-filter:blur(22px)
+    }
+    .port-suggest-section-title{
+      padding:4px 8px;color:var(--muted);font-size:9px;font-weight:850;letter-spacing:.03em
     }
     .port-suggest-list.hidden{display:none}
     .port-suggest-item{
@@ -1313,16 +1408,76 @@
     }
 
     /* P4/P5/P6/P7 UI Styles: Extended Date Span, Vessel Movement, Cargo & Batch Tracking */
-    .date-range-presets{display:flex;flex-wrap:wrap;gap:5px;grid-column:1/-1;margin-top:-2px}
+    .date-quick-bar{
+      display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:8px
+    }
+    .date-range-presets{display:flex;align-items:center;gap:4px;overflow-x:auto;scrollbar-width:none;min-width:0;flex:1}
+    .date-range-presets::-webkit-scrollbar{display:none}
     .date-preset-btn{
-      padding:3px 9px;border:1px solid var(--line);border-radius:999px;color:var(--muted);
-      background:color-mix(in srgb,var(--surface) 88%,var(--bg));font-size:9px;font-weight:800;cursor:pointer
+      flex:0 0 auto;min-height:28px;padding:0 9px;border:1px solid var(--line);border-radius:999px;color:var(--muted);
+      background:color-mix(in srgb,var(--surface) 88%,var(--bg));font-size:10px;font-weight:800;cursor:pointer;white-space:nowrap
     }
     .date-preset-btn.active{border-color:color-mix(in srgb,var(--blue) 45%,var(--line));color:var(--blue);background:color-mix(in srgb,var(--blue) 10%,var(--surface))}
+    .date-action-pill{
+      flex:0 0 auto;min-height:28px;padding:0 9px;border:1px solid var(--line);border-radius:999px;
+      color:var(--text);background:var(--surface);font-size:10px;font-weight:800;cursor:pointer;white-space:nowrap
+    }
+    .date-action-pill.active{border-color:color-mix(in srgb,var(--blue) 45%,var(--line));color:var(--blue);background:color-mix(in srgb,var(--blue) 8%,var(--surface))}
+    .custom-date-panel{
+      display:none;grid-template-columns:1fr 1fr auto;align-items:end;gap:8px;margin-top:8px;padding:9px;
+      border:1px solid color-mix(in srgb,var(--blue) 18%,var(--line));border-radius:14px;background:var(--surface)
+    }
+    .custom-date-panel.show{display:grid}
+    .custom-date-panel .compact-shell{min-height:38px;border-radius:11px}
+    .apply-date-btn{
+      min-height:38px;padding:0 12px;border:0;border-radius:11px;color:#fff;background:var(--blue);
+      font-size:11px;font-weight:850;cursor:pointer;white-space:nowrap
+    }
+    .advanced-query-panel{
+      display:none;gap:8px;margin-top:8px;padding:10px;border:1px dashed color-mix(in srgb,var(--blue) 26%,var(--line));
+      border-radius:14px;background:color-mix(in srgb,var(--surface) 90%,var(--bg))
+    }
+    .advanced-query-panel.show{display:grid}
+    .advanced-export-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
     .query-window-badge{
-      grid-column:1/-1;padding:6px 9px;border-radius:11px;font-size:9px;line-height:1.45;
+      margin-top:7px;padding:5px 9px;border-radius:10px;font-size:10px;line-height:1.4;
       color:var(--muted);background:color-mix(in srgb,var(--blue) 5%,var(--surface));border:1px solid color-mix(in srgb,var(--blue) 12%,var(--line))
     }
+    .floating-card{
+      max-height:calc(100vh - 104px);overflow:auto;
+    }
+    .float-timing-grid{
+      display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;margin-top:10px;padding:11px 12px;
+      border:1px solid color-mix(in srgb,var(--blue) 22%,var(--line));border-radius:16px;
+      background:linear-gradient(135deg,color-mix(in srgb,var(--blue) 8%,var(--surface)),color-mix(in srgb,var(--surface) 95%,var(--bg)))
+    }
+    .float-timing-col small{display:block;color:var(--muted);font-size:9px;font-weight:800}
+    .float-timing-col strong{display:block;margin-top:2px;font-size:14px;font-weight:900;font-variant-numeric:tabular-nums}
+    .float-timing-mid{text-align:center;padding:4px 9px;border-radius:999px;background:var(--surface);border:1px solid var(--line)}
+    .float-timing-mid b{display:block;font-size:11px;color:var(--blue)}
+    .float-timing-mid small{display:block;font-size:9px;color:var(--muted)}
+    .float-credibility-box{
+      margin-top:10px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--blue) 18%,var(--line));
+      border-radius:15px;background:color-mix(in srgb,var(--blue) 5%,var(--surface))
+    }
+    .float-timeline-card{
+      margin-top:10px;padding:11px 12px;border:1px solid var(--line);border-radius:16px;
+      background:color-mix(in srgb,var(--glass-strong) 78%,transparent)
+    }
+    .float-p3-collapse{
+      margin-top:10px;border:1px dashed var(--line);border-radius:14px;padding:8px 10px;
+      background:color-mix(in srgb,var(--surface) 72%,transparent)
+    }
+    .float-p3-collapse summary{
+      list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;
+      font-size:10px;font-weight:800;color:var(--muted)
+    }
+    .float-p3-collapse summary::-webkit-details-marker{display:none}
+    .float-p3-collapse .price-grid{margin-top:8px}
+    .float-p3-collapse .price-box{min-height:52px;padding:8px 10px;border-radius:12px}
+    .float-p3-collapse .price-box strong{font-size:13px}
+    .float-p3-collapse .booking-launch-button{margin-top:8px;min-height:40px;font-size:11px}
+    .floating-sheet-backdrop{display:none}
     .vm-head-card,.batch-summary-card{
       margin-top:11px;padding:12px;border:1px solid var(--line);border-radius:16px;
       background:color-mix(in srgb,var(--surface) 92%,var(--bg));font-size:10px
@@ -1725,30 +1880,43 @@
       .route-status,.mobile-map-context{display:none!important}
       body[data-mobile-screen="map"] #map{
         display:block!important;position:fixed!important;z-index:1650!important;
-        top:calc(96px + env(safe-area-inset-top))!important;left:0!important;right:0!important;
-        bottom:calc(70px + env(safe-area-inset-bottom))!important;width:auto!important;height:auto!important
+        top:calc(92px + env(safe-area-inset-top))!important;left:0!important;right:0!important;
+        bottom:calc(12px + env(safe-area-inset-bottom))!important;width:auto!important;height:auto!important
       }
       body[data-mobile-screen="map"] .workspace{display:none!important}
       body[data-mobile-screen="map"] .sim-dock.show{
         display:grid!important;position:fixed!important;z-index:1900!important;
-        left:10px!important;right:10px!important;bottom:calc(78px + env(safe-area-inset-bottom))!important;
+        left:10px!important;right:10px!important;bottom:calc(16px + env(safe-area-inset-bottom))!important;
         width:auto!important;transform:none!important
       }
       body[data-mobile-screen="map"] .map-tools{
-        display:grid!important;z-index:1900!important;right:10px!important;bottom:calc(206px + env(safe-area-inset-bottom))!important
+        display:grid!important;z-index:1900!important;right:10px!important;bottom:calc(146px + env(safe-area-inset-bottom))!important
       }
       .workspace{
         position:fixed!important;z-index:1700!important;
-        top:calc(64px + env(safe-area-inset-top))!important;
-        right:0!important;bottom:calc(72px + env(safe-area-inset-bottom))!important;left:0!important;
+        top:calc(92px + env(safe-area-inset-top))!important;
+        right:0!important;bottom:0!important;left:0!important;
         width:auto!important;height:auto!important;max-height:none!important;
-        border:0!important;border-radius:22px 22px 0 0!important;
+        border:0!important;border-radius:20px 20px 0 0!important;
         background:var(--bg)!important;box-shadow:none!important;overflow:hidden!important
       }
-      .workspace-body{height:100%!important;max-height:none!important;overflow-y:auto!important;overflow-x:hidden!important;padding:18px 12px 110px!important;-webkit-overflow-scrolling:touch!important}
+      .workspace-body{height:100%!important;max-height:none!important;overflow-y:auto!important;overflow-x:hidden!important;padding:12px 10px 28px!important;-webkit-overflow-scrolling:touch!important}
       .workspace-head{display:none!important}
-      .floating-card{right:8px!important;left:8px!important;bottom:calc(76px + env(safe-area-inset-bottom))!important;width:auto!important;max-height:72vh!important;overflow:auto!important}
-      .query-options,.export-tools-grid,.track-search,.track-summary{grid-template-columns:1fr!important}
+      .floating-sheet-backdrop.show{
+        display:block!important;position:fixed!important;z-index:2550!important;inset:0!important;
+        background:rgba(12,24,38,.42)!important;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)
+      }
+      .floating-card{
+        display:block!important;position:fixed!important;z-index:2600!important;
+        right:0!important;left:0!important;top:auto!important;bottom:0!important;
+        width:100%!important;max-height:82dvh!important;overflow:auto!important;
+        border-radius:24px 24px 0 0!important;padding:14px 14px calc(18px + env(safe-area-inset-bottom))!important;
+        transform:translateY(105%)!important
+      }
+      .floating-card.show{transform:translateY(0)!important;opacity:1!important;pointer-events:auto!important}
+      .custom-date-panel{grid-template-columns:1fr!important}
+      .route-swap-btn,.card-mini-btn,.close-btn,.copy-btn,.fit-btn,.date-preset-btn,.date-action-pill{min-height:44px!important}
+      .port-suggest-list{max-height:min(260px,38dvh)!important}
       .schedule-query-card,.query-card,.tracking-batch-card{width:100%!important;max-width:100%!important;box-sizing:border-box!important}
       .route-stack,.route-field,.compact-field,.compact-shell,.tracking-batch-input{max-width:100%!important;box-sizing:border-box!important}
       .sailing-table,.container-table{min-width:760px!important}
@@ -1884,20 +2052,21 @@
       </section>
     </div>
 
-    <section class="workspace">
+    <section class="workspace" data-active-view="schedule">
       <div class="workspace-head">
-        <div class="eyebrow"><span class="live-dot"></span><span data-i18n="smart">SITC 官方船期与港口网络</span></div>
-        <h1 id="workspaceTitle">真实船期、船舶动态与港口网络。</h1>
+        <div class="eyebrow">
+          <span class="live-dot"></span>
+          <span data-i18n="smart">SITC 官方船期与港口网络</span>
+          <span class="sitc-cap-tag sim-notice" data-i18n="simBanner" style="margin-left:auto">计划航线模拟 · 非实时船位</span>
+        </div>
+        <h1 id="workspaceTitle">真实船期、多段中转与港口网络。</h1>
         <p id="workspaceIntro">接入 SITC iLog V21 官方数据，展示真实航次、挂靠顺序与 ETA/ETD。</p>
-        <div class="sitc-sync-bar" id="sitcSyncBar">
+        <div class="sitc-sync-bar" id="sitcSyncBar" style="margin-top:6px;padding:5px 9px">
           <div class="sitc-sync-meta">
             <span class="sitc-sync-pill" id="sitcSyncPill">连接中</span>
             <span class="sitc-sync-time" id="sitcSyncTime">正在读取 SITC 官方数据…</span>
           </div>
           <button class="sitc-sync-btn" id="sitcRefreshButton" type="button" data-i18n="refreshSync">刷新同步</button>
-        </div>
-        <div class="sitc-cap-row" id="sitcCapRow">
-          <span class="sitc-cap-tag sim-notice" data-i18n="simBanner">计划航线模拟 · 数据来自 SITC V21 计划船期 · 非实时船位</span>
         </div>
       </div>
 
@@ -1905,9 +2074,18 @@
         <section class="view active" id="scheduleView">
           <div class="query-card schedule-query-card">
             <form id="scheduleForm">
-              <div class="query-group-label">
-                <svg viewBox="0 0 24 24"><path d="M5 19c4-1 5-5 7-8 2-3 4-5 7-6"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/></svg>
-                <span data-i18n="route">航线</span>
+              <div class="quick-lane-strip" id="quickLaneStrip">
+                <div class="quick-lane-head">
+                  <div class="quick-lane-tabs" role="tablist" aria-label="快捷航线">
+                    <button type="button" class="quick-lane-tab active" id="laneTabRecent" data-lane-tab="recent">最近</button>
+                    <button type="button" class="quick-lane-tab" id="laneTabFav" data-lane-tab="favorites">★ 收藏</button>
+                  </div>
+                  <div class="quick-lane-actions">
+                    <button type="button" class="quick-lane-action-btn" id="toggleFavoriteRouteBtn" title="收藏或取消当前航线">☆ 收藏当前</button>
+                    <button type="button" class="quick-lane-action-btn" id="clearHistoryBtn" title="清除最近查询历史">清空</button>
+                  </div>
+                </div>
+                <div class="quick-lane-chips" id="quickLaneChips"></div>
               </div>
 
               <div class="route-stack">
@@ -1915,7 +2093,7 @@
                   <span class="route-node"></span>
                   <div class="route-field-copy">
                     <label for="originSearchInput" data-i18n="origin">起运港</label>
-                    <input class="port-search-input" id="originSearchInput" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="originSuggestList" placeholder="输入港口中文/英文/代码 (如 古晋 / KCH)" />
+                    <input class="port-search-input" id="originSearchInput" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="originSuggestList" placeholder="起运港 (古晋 / KCH)" />
                     <select class="route-select-sr" id="originSelect" tabindex="-1" aria-hidden="true"></select>
                     <div class="port-suggest-list hidden" id="originSuggestList" role="listbox"></div>
                   </div>
@@ -1924,11 +2102,15 @@
                   </button>
                 </div>
 
+                <button class="route-swap-btn" id="swapPortsButton" type="button" aria-label="互换起运港与目的港" title="互换起运港与目的港 (Alt+S)">
+                  <svg viewBox="0 0 24 24"><path d="M7 10h14l-4-4M17 14H3l4 4"/></svg>
+                </button>
+
                 <div class="route-field" id="destinationField">
                   <span class="route-node destination"></span>
                   <div class="route-field-copy">
                     <label for="destinationSearchInput" data-i18n="destination">目的港</label>
-                    <input class="port-search-input" id="destinationSearchInput" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="destinationSuggestList" placeholder="输入港口中文/英文/代码 (如 上海 / SHA)" />
+                    <input class="port-search-input" id="destinationSearchInput" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="destinationSuggestList" placeholder="目的港 (上海 / SHA)" />
                     <select class="route-select-sr" id="destinationSelect" tabindex="-1" aria-hidden="true"></select>
                     <div class="port-suggest-list hidden" id="destinationSuggestList" role="listbox"></div>
                   </div>
@@ -1938,48 +2120,40 @@
                 </div>
               </div>
 
-
-              <section class="cvm-route-card" id="cvmRouteCard">
-                <div class="cvm-route-head">
-                  <div>
-                    <strong data-i18n="cvmRouteTitle">真实航次挂靠顺序</strong>
-                    <div class="cvm-route-links" id="cvmRouteLinks" aria-label="航次挂靠顺序"></div>
-                  </div>
-                  <span class="cvm-route-badge" id="voyageRotationBadge">V21</span>
+              <div class="date-quick-bar">
+                <div class="date-range-presets" id="dateRangePresets">
+                  <button type="button" class="date-preset-btn" data-preset-key="this_week">本周</button>
+                  <button type="button" class="date-preset-btn" data-preset-key="next_week">下周</button>
+                  <button type="button" class="date-preset-btn" data-preset-key="this_month">本月</button>
+                  <button type="button" class="date-preset-btn active" data-range-days="45" data-preset-key="45d">45天</button>
+                  <button type="button" class="date-preset-btn" data-range-days="90" data-preset-key="90d">90天</button>
+                  <button type="button" class="date-preset-btn" data-range-days="180" data-preset-key="180d">180天</button>
                 </div>
-              </section>
+                <button type="button" class="date-action-pill" id="toggleCustomDateBtn" aria-expanded="false">改日期</button>
+                <button type="button" class="date-action-pill" id="toggleAdvancedQueryBtn" aria-expanded="false">⚙ 高级</button>
+              </div>
 
-              <div class="query-options">
+              <div class="custom-date-panel" id="customDatePanel" aria-hidden="true">
                 <div class="compact-field">
-                  <label for="departureDate">
-                    <svg viewBox="0 0 24 24"><path d="M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v14H4V6a1 1 0 0 1 1-1Z"/></svg>
-                    <span data-i18n="departureDate">起始日期</span>
-                  </label>
+                  <label for="departureDate"><span data-i18n="departureDate">起始日期</span></label>
                   <div class="compact-shell">
                     <input id="departureDate" type="date" />
                   </div>
                 </div>
-
                 <div class="compact-field">
-                  <label for="departureDateTo">
-                    <svg viewBox="0 0 24 24"><path d="M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v14H4V6a1 1 0 0 1 1-1Z"/></svg>
-                    <span data-i18n="departureDateTo">截止日期</span>
-                  </label>
+                  <label for="departureDateTo"><span data-i18n="departureDateTo">截止日期</span></label>
                   <div class="compact-shell">
                     <input id="departureDateTo" type="date" />
                   </div>
                 </div>
+                <button type="button" class="apply-date-btn" id="applyCustomDatesBtn">应用日期</button>
+              </div>
 
-                <div class="date-range-presets" id="dateRangePresets">
-                  <button type="button" class="date-preset-btn active" data-range-days="45">未来 45 天</button>
-                  <button type="button" class="date-preset-btn" data-range-days="90">未来 90 天</button>
-                  <button type="button" class="date-preset-btn" data-range-days="180">未来 180 天 (跨月分段)</button>
-                </div>
-
-                <div class="compact-field" style="grid-column:1/-1">
+              <div class="advanced-query-panel" id="advancedQueryPanel" aria-hidden="true">
+                <div class="compact-field">
                   <label for="agreementInput">
                     <svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"/></svg>
-                    <span data-i18n="agreementNo">协议号（选填）</span>
+                    <span data-i18n="agreementNo">协议号（选填 · P3 接入中）</span>
                   </label>
                   <div class="agreement-entry-row">
                     <div class="compact-shell">
@@ -1990,36 +2164,21 @@
                     </button>
                   </div>
                 </div>
-
-                <div class="query-window-badge" id="queryWindowBadge">查询区间：正在初始化…</div>
-
                 <div class="agreement-help agreement-inline-help agreement-input-help">
                   <strong data-i18n="viewAgreementExamples">协议价与报价说明</strong>
                   <p data-i18n="agreementHelp">当前重点展示 SITC 真实多月船期（直达优先）、官网船舶动态及提单跟踪；价格与报价引擎后续接入。</p>
                 </div>
-              </div>
-
-              <div class="export-tools">
-                <div class="export-tools-title">
-                  <svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 13h8M8 17h5"/></svg>
-                  <span data-i18n="dataExport">资料导出</span>
-                </div>
-                <div class="export-tools-grid">
-                  <button class="data-export-button" id="exportAgreementExcelButton" type="button" title="运价导出 Excel">
+                <div class="advanced-export-row">
+                  <button class="data-export-button" id="exportAgreementExcelButton" type="button" title="运价导出 Excel" style="flex:1">
                     <span class="data-export-icon">
                       <svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM15 3v5h5M8 12h8M8 16h8"/><path d="M12 9v10"/></svg>
                     </span>
-                    <span class="data-export-copy"><strong data-i18n="exportAgreementExcelShort">运价导出 Excel</strong><small data-i18n="rateExportHint">不输入导出表价，输入协议号导出协议价</small></span>
-                  </button>
-                  <button class="data-export-button schedule-export-button" id="exportScheduleExcelButton" type="button" title="船期表导出 Excel">
-                    <span class="data-export-icon">
-                      <svg viewBox="0 0 24 24"><path d="M4 6h16v14H4zM7 3v5M17 3v5M4 10h16"/><path d="M7 15h3M14 15h3M8 20l4-3 4 3"/></svg>
-                    </span>
-                    <span class="data-export-copy"><strong data-i18n="exportScheduleExcel">船期表导出 Excel</strong><small data-i18n="scheduleExportHint">全部目的港及中转方案</small></span>
+                    <span class="data-export-copy"><strong data-i18n="exportAgreementExcelShort">运价导出 Excel</strong><small data-i18n="rateExportHint">云端或 P3 报价接入后支持导出</small></span>
                   </button>
                 </div>
               </div>
 
+              <div class="query-window-badge" id="queryWindowBadge">查询区间：正在初始化…</div>
             </form>
 
             <div class="agreement-state" id="agreementState">
@@ -2040,9 +2199,23 @@
 
           </div>
 
-          <div class="section-title">
-            <strong data-i18n="availableSchedules">可用船期</strong>
-            <span id="scheduleCount">0 个方案</span>
+          <div class="section-title" id="scheduleToolbar">
+            <div class="section-title-left">
+              <strong data-i18n="availableSchedules">可用船期</strong>
+              <span id="scheduleCount">0 个方案</span>
+            </div>
+            <div class="section-title-tools">
+              <select class="schedule-sort-select" id="sortSchedulesSelect" aria-label="排序方式">
+                <option value="etd_asc">最早开船</option>
+                <option value="eta_asc">最早到达</option>
+                <option value="transit_asc">航程最短</option>
+                <option value="wait_asc">等待最短</option>
+              </select>
+              <button class="result-export-btn" id="exportScheduleExcelButton" type="button" title="船期表导出 Excel">
+                <svg viewBox="0 0 24 24"><path d="M12 3v12M8 11l4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                <span data-i18n="exportScheduleExcelShort">导出 Excel</span>
+              </button>
+            </div>
           </div>
           <div class="schedule-filter-bar" id="scheduleFilterBar"></div>
           <div class="schedule-list" id="scheduleList"></div>
@@ -2174,7 +2347,8 @@
       </div>
     </section>
 
-    <aside class="floating-card" id="floatingCard">
+    <div class="floating-sheet-backdrop" id="floatingSheetBackdrop" aria-hidden="true"></div>
+    <aside class="floating-card" id="floatingCard" role="dialog" aria-label="船期航次详情">
       <div class="float-head">
         <div>
           <div class="float-kicker" id="floatKicker">—</div>
@@ -2185,40 +2359,71 @@
           <svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></svg>
         </button>
       </div>
-      <div class="price-grid">
-        <div class="price-box"><span>20GP OF</span><strong id="floatRate20">—</strong></div>
-        <div class="price-box"><span>40HC OF</span><strong id="floatRate40">—</strong></div>
-      </div>
 
-      <div class="rate-terms">
-        <div class="rate-terms-icon">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 5h16v14H4zM8 9h8M8 13h5"/>
-            <path d="m15 16 2 2 4-4"/>
-          </svg>
+      <div class="float-timing-grid" id="floatTimingGrid">
+        <div class="float-timing-col">
+          <small>ETD 计划开船</small>
+          <strong id="floatEtdValue">—</strong>
         </div>
-        <div class="rate-terms-copy">
-          <span data-i18n="rateTerms">运价包含与条款</span>
-          <strong class="price-note" id="floatPriceNote">—</strong>
+        <div class="float-timing-mid">
+          <b id="floatTransitDays">—</b>
+          <small id="floatTransferTag">—</small>
+        </div>
+        <div class="float-timing-col" style="text-align:right">
+          <small>ETA 预计到达</small>
+          <strong id="floatEtaValue">—</strong>
         </div>
       </div>
 
       <div class="float-route">
-        <span class="float-section-label" data-i18n="schedulePlan">船期方案</span>
+        <span class="float-section-label" data-i18n="schedulePlan">船名航次与中转信息</span>
         <strong id="floatVessel">—</strong>
         <p id="floatRouteText">—</p>
       </div>
+
+      <section class="cvm-route-card" id="cvmRouteCard">
+        <div class="cvm-route-head">
+          <div>
+            <strong data-i18n="cvmRouteTitle">真实航次挂靠顺序</strong>
+            <div class="cvm-route-links" id="cvmRouteLinks" aria-label="航次挂靠顺序"></div>
+          </div>
+          <span class="cvm-route-badge" id="voyageRotationBadge">V21</span>
+        </div>
+      </section>
+
+      <div class="float-timeline-card" id="floatTimelineCard">
+        <span class="float-section-label">逐港挂靠时间轴</span>
+        <div class="timeline" id="floatTimeline"></div>
+      </div>
+
       <div class="vessel-dynamics-card" id="floatVesselDynamics">
         <span class="float-section-label" data-i18n="vesselDynamicsTitle">船舶动态与数据源</span>
         <div class="vessel-dynamics-grid" id="floatVesselDynamicsGrid"></div>
       </div>
-      <button class="booking-launch-button" id="bookingButton" type="button" disabled>
-        <span data-i18n="bookNow">一键订舱</span>
-      </button>
+
+      <div class="float-credibility-box" id="floatCredibilityBox">
+        <span class="float-section-label">数据来源与可信度说明</span>
+        <strong class="price-note" id="floatPriceNote">—</strong>
+      </div>
+
       <div class="float-actions">
-        <button class="copy-btn" id="copyQuoteButton" type="button" data-i18n="copyQuote">复制报价</button>
+        <button class="copy-btn" id="copyQuoteButton" type="button" data-i18n="copyQuote">复制船期摘要</button>
         <button class="fit-btn" id="fitRouteButton" type="button" data-i18n="fitRoute">查看完整航线</button>
       </div>
+
+      <details class="float-p3-collapse" id="floatP3Collapse">
+        <summary>
+          <span>运价与订舱功能（P3 接入中 · 非当前主体）</span>
+          <span>展开 ▾</span>
+        </summary>
+        <div class="price-grid">
+          <div class="price-box"><span>20GP OF</span><strong id="floatRate20">—</strong></div>
+          <div class="price-box"><span>40HC OF</span><strong id="floatRate40">—</strong></div>
+        </div>
+        <button class="booking-launch-button" id="bookingButton" type="button" disabled>
+          <span data-i18n="bookNow">一键订舱</span>
+        </button>
+      </details>
     </aside>
 
 

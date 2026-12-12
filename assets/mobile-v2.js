@@ -336,8 +336,8 @@
   }
 
   function showInstallBanner() {
-    if (!mobileQuery.matches || isStandalone() || sessionStorage.getItem("sitc-install-dismissed")) return;
-    $("mobileInstallBanner")?.classList.add("show");
+    // Kept disabled as a floating banner so it never covers results or Bottom Sheet actions;
+    // PWA installation remains directly accessible inside the "More" sheet.
   }
 
   async function requestInstall() {
@@ -563,8 +563,9 @@
   }
 
   function syncMobileOnlyUi() {
+    // #cvmRouteCard now lives inside #floatingCard detail context, so keep it visible when viewing details
     const cvmCard = $("cvmRouteCard");
-    if (cvmCard) cvmCard.hidden = mobileQuery.matches;
+    if (cvmCard) cvmCard.hidden = false;
   }
 
   function registerServiceWorker() {
