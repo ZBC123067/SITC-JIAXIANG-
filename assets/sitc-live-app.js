@@ -4,6 +4,13 @@
 
   const $ = (id) => document.getElementById(id);
 
+  let intentEngine = null;
+  try {
+    intentEngine = await import(new URL("./assets/intent-search.js?v=24", document.baseURI).href);
+  } catch (err) {
+    console.warn("[sitc-live] Intent search module load failed:", err);
+  }
+
   // Live API-driven state (no hardcoded demo schedules, vessels, or B/L records)
   let PORTS = {};
   let DESTINATION_GROUPS = [];
@@ -374,6 +381,16 @@
     queryWindow: null,
     scheduleFilter: "all",
     scheduleSort: "etd_asc",
+    activeRoutePreference: null,
+    intent: {
+      rawQuery: "",
+      parsed: null,
+      phase: "EMPTY",
+      activeSuggestIdx: -1,
+      confirmedOverrides: { originPortCode: null, destinationPortCode: null, dateFrom: null, dateTo: null, dateLabel: null, routePreference: null, sortPreference: null },
+      lastExecutedSignature: "",
+      lastExecutedRawQuery: ""
+    },
     quickLaneTab: "recent",
     expandedDetailIds: new Set(),
     activeDatePresetKey: "45d",
@@ -919,6 +936,17 @@
     sel.value = code;
     syncPortInputDisplay(role);
     closePortSuggest(role);
+    if (state.intent?.rawQuery) {
+      if (!state.intent.confirmedOverrides) state.intent.confirmedOverrides = {};
+      state.intent.confirmedOverrides[role === "origin" ? "originPortCode" : "destinationPortCode"] = code;
+      state.intent.lastExecutedRawQuery = "";
+      if (["COMPLETE", "PARTIAL", "ERROR"].includes(state.intent.phase)) state.intent.phase = "PARSING";
+      const eff = getEffectiveIntentState();
+      state.intent.phase = eff.phase;
+      updateIntentStateBadge();
+      renderIntentTokens(eff);
+      renderIntentConfirmCard(eff);
+    }
     renderQuickLaneStrip();
     sel.dispatchEvent(new Event("change", { bubbles: true }));
     if (triggerSearch) {
@@ -939,6 +967,18 @@
     syncPortInputDisplay("destination");
     closePortSuggest("origin");
     closePortSuggest("destination");
+    if (state.intent?.rawQuery) {
+      if (!state.intent.confirmedOverrides) state.intent.confirmedOverrides = {};
+      state.intent.confirmedOverrides.originPortCode = oldDest;
+      state.intent.confirmedOverrides.destinationPortCode = oldOrigin;
+      state.intent.lastExecutedRawQuery = "";
+      if (["COMPLETE", "PARTIAL", "ERROR"].includes(state.intent.phase)) state.intent.phase = "PARSING";
+      const eff = getEffectiveIntentState();
+      state.intent.phase = eff.phase;
+      updateIntentStateBadge();
+      renderIntentTokens(eff);
+      renderIntentConfirmCard(eff);
+    }
     renderQuickLaneStrip();
     state.selectedSchedule = null;
     searchSchedules();
@@ -2893,9 +2933,24 @@
     if (!list.length) {
       $("scheduleList").innerHTML = `
         ${warningBannerHtml}
-        <div class="empty-schedule-card">
-          <strong>${escapeHtml(state.lang === "zh" ? "该中转层级暂无可用方案，请切换“全部”查看" : "No options in this transfer tier")}</strong>
+        <div class="empty-schedule-card" data-empty-filter="1">
+          <strong>${escapeHtml(
+            (state.activeRoutePreference === "direct_only" && (state.trans1Schedules.length || state.trans2Schedules.length))
+              ? (zh ? `当前筛选“只看直达”在已返回真实航次中暂无直达方案（但存在 ${state.trans1Schedules.length + state.trans2Schedules.length} 个中转方案）` : `No direct sailings found under "Direct only" (${state.trans1Schedules.length + state.trans2Schedules.length} transshipment options available)`)
+              : (zh ? "该中转层级暂无可用方案，请切换“全部”查看" : "No options in this transfer tier")
+          )}</strong>
+          ${(state.trans1Schedules.length || state.trans2Schedules.length)
+            ? `<div style="margin-top:8px"><button type="button" class="schedule-map-btn" id="switchToAllTiersBtn">${escapeHtml(zh ? "查看中转备选方案" : "Show transshipment options")}</button></div>`
+            : ""}
         </div>`;
+      $("switchToAllTiersBtn")?.addEventListener("click", () => {
+        state.activeRoutePreference = null;
+        state.showAltTiers = true;
+        state.scheduleFilter = "all";
+        state.schedulesList = activeTierSchedules();
+        renderIntentTokens();
+        renderSchedules();
+      });
       return;
     }
 
@@ -2998,6 +3053,511 @@
     });
   }
 
+  function activeSchedulePortSet() {
+    const set = new Set();
+    for (const v of VOYAGES) {
+      for (const c of v.port_calls || []) {
+        const code = String(c?.portCode || c?.port_code || "").toUpperCase();
+        if (code) set.add(code);
+      }
+    }
+    for (const [code, p] of Object.entries(PORTS)) {
+      if (p?.has_schedules) set.add(String(code).toUpperCase());
+    }
+    return set;
+  }
+
+  function formatIntentPhaseLabel(phase) {
+    const zh = state.lang === "zh";
+    switch (phase) {
+      case "PARSING": return zh ? "待补全" : "Incomplete";
+      case "READY": return zh ? "可查询" : "Ready";
+      case "NEEDS_CONFIRMATION": return zh ? "需确认" : "Confirm";
+      case "SEARCHING": return zh ? "查询中" : "Searching";
+      case "COMPLETE": return zh ? "已定位" : "Done";
+      case "PARTIAL": return zh ? "部分结果" : "Partial";
+      case "ERROR": return zh ? "查询异常" : "Error";
+      default: return "";
+    }
+  }
+
+  function updateIntentStateBadge() {
+    const badge = $("intentStateBadge");
+    const clearBtn = $("intentClearBtn");
+    const inputVal = $("intentSearchInput")?.value || state.intent.rawQuery || "";
+    const phase = state.intent.phase || "EMPTY";
+    if (clearBtn) clearBtn.classList.toggle("hidden", !inputVal.trim());
+    if (!badge) return;
+    if (phase === "EMPTY" && !inputVal.trim()) {
+      badge.classList.add("hidden");
+      badge.textContent = "";
+      badge.removeAttribute("data-state");
+      return;
+    }
+    badge.classList.remove("hidden");
+    badge.dataset.state = phase;
+    badge.textContent = formatIntentPhaseLabel(phase);
+  }
+
+  function getEffectiveIntentState() {
+    const parsed = state.intent.parsed;
+    const ov = state.intent.confirmedOverrides || {};
+    const defaultFrom = $("departureDate")?.value || new Date().toISOString().slice(0, 10);
+    const defaultTo = $("departureDateTo")?.value || addIsoDaysLocal(defaultFrom, 45);
+    if (!parsed) {
+      return {
+        phase: state.intent.rawQuery?.trim() ? "PARSING" : "EMPTY",
+        originPortCode: null,
+        destinationPortCode: null,
+        dateFrom: defaultFrom,
+        dateTo: defaultTo,
+        dateLabel: null,
+        dateSpecified: false,
+        routePreference: null,
+        sortPreference: null,
+        confirmationPrompts: [],
+        suggestions: []
+      };
+    }
+
+    const originPortCode = ov.originPortCode || parsed.originPortCode || null;
+    const destinationPortCode = ov.destinationPortCode || parsed.destinationPortCode || null;
+    const dateFrom = ov.dateFrom || parsed.departureDateFrom || defaultFrom;
+    const dateTo = ov.dateTo || parsed.departureDateTo || defaultTo;
+    const dateSpecified = Boolean(ov.dateFrom || parsed.dateResolution?.dateSpecified);
+    const dateLabel = ov.dateLabel || (parsed.dateResolution?.dateSpecified ? parsed.dateResolution.label : null);
+    const routePreference = ov.routePreference !== undefined ? ov.routePreference : parsed.routePreference;
+    const sortPreference = ov.sortPreference !== undefined ? ov.sortPreference : parsed.sortPreference;
+
+    const remainingPrompts = [];
+    for (const p of parsed.confirmationPrompts || []) {
+      if (p.type === "port") {
+        if (p.role === "origin" && ov.originPortCode) continue;
+        if (p.role === "destination" && ov.destinationPortCode) continue;
+        remainingPrompts.push(p);
+      } else if (p.type === "date") {
+        if (ov.dateFrom && ov.dateTo) continue;
+        remainingPrompts.push(p);
+      } else if (p.type === "same_port") {
+        if (originPortCode && destinationPortCode && originPortCode === destinationPortCode) {
+          remainingPrompts.push(p);
+        }
+      } else {
+        remainingPrompts.push(p);
+      }
+    }
+    if (originPortCode && destinationPortCode && originPortCode === destinationPortCode && !remainingPrompts.some((p) => p.type === "same_port")) {
+      remainingPrompts.push({
+        type: "same_port",
+        role: "destination",
+        reason: `起运港与目的港不能同为 ${originPortCode}，请修改其中一个港口`,
+        candidates: []
+      });
+    }
+
+    let phase = state.intent.phase;
+    if (!["SEARCHING", "COMPLETE", "PARTIAL", "ERROR"].includes(phase)) {
+      if (remainingPrompts.length > 0) phase = "NEEDS_CONFIRMATION";
+      else if (originPortCode && destinationPortCode && originPortCode !== destinationPortCode) phase = "READY";
+      else phase = parsed.state || "PARSING";
+    }
+
+    return {
+      phase,
+      originPortCode,
+      destinationPortCode,
+      dateFrom,
+      dateTo,
+      dateLabel,
+      dateSpecified,
+      routePreference,
+      sortPreference,
+      confirmationPrompts: remainingPrompts,
+      suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions : []
+    };
+  }
+
+  function renderIntentTokens(eff = getEffectiveIntentState()) {
+    const bar = $("intentTokenBar");
+    if (!bar) return;
+    const hasQuery = Boolean((state.intent.rawQuery || "").trim());
+    if (!hasQuery && eff.phase !== "ERROR") {
+      bar.classList.add("hidden");
+      bar.innerHTML = "";
+      return;
+    }
+
+    const zh = state.lang === "zh";
+    const parsed = state.intent.parsed;
+    const oPrompt = eff.confirmationPrompts.find((p) => p.type === "port" && p.role === "origin");
+    const dPrompt = eff.confirmationPrompts.find((p) => (p.type === "port" && p.role === "destination") || p.type === "same_port");
+    const datePrompt = eff.confirmationPrompts.find((p) => p.type === "date");
+
+    const oText = eff.originPortCode
+      ? `${PORTS[eff.originPortCode] ? portName(eff.originPortCode) : eff.originPortCode} ${eff.originPortCode}`
+      : (oPrompt ? (zh ? `需确认: ${oPrompt.query}` : `Confirm: ${oPrompt.query}`) : (zh ? "选起运港" : "Select POL"));
+    const dText = eff.destinationPortCode
+      ? `${PORTS[eff.destinationPortCode] ? portName(eff.destinationPortCode) : eff.destinationPortCode} ${eff.destinationPortCode}`
+      : (dPrompt ? (zh ? `需确认: ${dPrompt.query || dPrompt.reason}` : `Confirm POD`) : (zh ? "选目的港" : "Select POD"));
+
+    const dateText = datePrompt
+      ? (zh ? `日期需确认` : `Confirm date`)
+      : (eff.dateLabel || `${eff.dateFrom.slice(5)}~${eff.dateTo.slice(5)}${eff.dateSpecified ? "" : (zh ? " (默认)" : " (default)")}`);
+
+    const prefTokens = [];
+    if (eff.routePreference === "direct_only") {
+      prefTokens.push(`<button type="button" class="intent-token" data-intent-token="routePref" title="${zh ? "点击取消直达限定" : "Clear direct-only filter"}">${zh ? "仅看直达 ×" : "Direct only ×"}</button>`);
+    } else if (eff.routePreference === "include_transshipment") {
+      prefTokens.push(`<button type="button" class="intent-token" data-intent-token="routePref" title="${zh ? "点击取消中转限定" : "Clear preference"}">${zh ? "含中转 ×" : "With trans ×"}</button>`);
+    }
+    if (eff.sortPreference) {
+      const sortNames = {
+        etd_asc: zh ? "最早开船" : "Earliest ETD",
+        eta_asc: zh ? "最快到达" : "Fastest arrival",
+        duration_asc: zh ? "航程最短" : "Shortest transit",
+        wait_asc: zh ? "等待最短" : "Shortest wait"
+      };
+      prefTokens.push(`<button type="button" class="intent-token" data-intent-token="sortPref" title="${zh ? "点击恢复默认排序" : "Reset sort"}">${escapeHtml(sortNames[eff.sortPreference] || eff.sortPreference)} ×</button>`);
+    }
+
+    const sig = `${eff.originPortCode || ""}|${eff.destinationPortCode || ""}|${eff.dateFrom}|${eff.dateTo}`;
+    const canQuickRun = eff.originPortCode && eff.destinationPortCode && eff.originPortCode !== eff.destinationPortCode && !eff.confirmationPrompts.length && (eff.phase === "READY" || eff.phase === "ERROR" || sig !== state.intent.lastExecutedSignature);
+
+    bar.classList.remove("hidden");
+    bar.innerHTML = `
+      <button type="button" class="intent-token ${eff.originPortCode ? "" : "warn"}" data-intent-token="origin" title="${zh ? "点击修改起运港" : "Edit origin"}">${escapeHtml(oText)}</button>
+      <span class="intent-token-arrow">→</span>
+      <button type="button" class="intent-token ${eff.destinationPortCode ? "" : "warn"}" data-intent-token="destination" title="${zh ? "点击修改目的港" : "Edit destination"}">${escapeHtml(dText)}</button>
+      <button type="button" class="intent-token ${datePrompt ? "warn" : ""}" data-intent-token="date" title="${zh ? "点击修改出发日期范围" : "Edit departure dates"}">${escapeHtml(dateText)}</button>
+      ${prefTokens.join("")}
+      ${canQuickRun ? `<button type="button" class="intent-token" style="border-color:var(--blue);color:var(--blue)" data-intent-token="run">${zh ? "查询" : "Search"}</button>` : ""}
+    `;
+  }
+
+  function renderIntentConfirmCard(eff = getEffectiveIntentState()) {
+    const card = $("intentConfirmCard");
+    if (!card) return;
+    const prompts = eff.confirmationPrompts || [];
+    if (!prompts.length || !["NEEDS_CONFIRMATION", "PARSING"].includes(eff.phase)) {
+      card.classList.add("hidden");
+      card.innerHTML = "";
+      return;
+    }
+    const zh = state.lang === "zh";
+    const blocks = prompts.map((p) => {
+      if (p.type === "port") {
+        const opts = (p.candidates || []).slice(0, 6).map((c) => {
+          const schedTag = c.has_schedule ? (zh ? "近期有活跃航次" : "Active schedules") : (zh ? "当前快照无直挂航次" : "No direct snapshot voyages");
+          const labelCn = c.port_name_cn || c.port_name || c.port_code;
+          return `<button type="button" class="intent-confirm-btn" data-confirm-type="port" data-confirm-role="${escapeHtml(p.role)}" data-confirm-code="${escapeHtml(c.port_code)}">
+            ${escapeHtml(labelCn)} · ${escapeHtml(c.port_code)}
+            <small>${escapeHtml(c.port_name || "")} · ${escapeHtml(c.country_code || "")} · ${escapeHtml(schedTag)}</small>
+          </button>`;
+        }).join("");
+        const fallbackBtn = opts
+          ? ""
+          : `<button type="button" class="intent-confirm-btn" data-confirm-type="pick_port" data-confirm-role="${escapeHtml(p.role)}">${zh ? `从${p.role === "origin" ? "起运港" : "目的港"}列表选择` : "Pick from port list"}</button>`;
+        return `<div class="intent-confirm-block">
+          <div class="intent-confirm-title">⚠️ ${escapeHtml(p.reason)}</div>
+          <div class="intent-confirm-options">${opts || fallbackBtn}</div>
+        </div>`;
+      }
+      if (p.type === "date") {
+        const opts = (p.candidates || []).slice(0, 4).map((c) => `
+          <button type="button" class="intent-confirm-btn" data-confirm-type="date" data-confirm-from="${escapeHtml(c.from)}" data-confirm-to="${escapeHtml(c.to)}" data-confirm-label="${escapeHtml(c.label || `${c.from}~${c.to}`)}">
+            ${escapeHtml(c.label || `${c.from} ~ ${c.to}`)}
+            <small>${zh ? "点击确认此日期区间" : "Confirm this date range"}</small>
+          </button>`).join("");
+        return `<div class="intent-confirm-block">
+          <div class="intent-confirm-title">⚠️ ${escapeHtml(p.reason)}</div>
+          <div class="intent-confirm-options">
+            ${opts}
+            <button type="button" class="intent-confirm-btn" data-confirm-type="custom_date">${zh ? "手动选择日期区间" : "Pick custom dates"}</button>
+          </div>
+        </div>`;
+      }
+      if (p.type === "same_port") {
+        return `<div class="intent-confirm-block">
+          <div class="intent-confirm-title">⚠️ ${escapeHtml(p.reason)}</div>
+          <div class="intent-confirm-options">
+            <button type="button" class="intent-confirm-btn" data-confirm-type="pick_port" data-confirm-role="destination">${zh ? "重新选择目的港" : "Choose destination"}</button>
+          </div>
+        </div>`;
+      }
+      return "";
+    }).join("");
+
+    card.classList.remove("hidden");
+    card.innerHTML = blocks;
+  }
+
+  function closeIntentSuggest() {
+    const list = $("intentSuggestList");
+    const inp = $("intentSearchInput");
+    list?.classList.add("hidden");
+    inp?.setAttribute("aria-expanded", "false");
+    state.intent.activeSuggestIdx = -1;
+  }
+
+  function updateActiveIntentSuggestItem() {
+    const list = $("intentSuggestList");
+    if (!list) return;
+    const btns = list.querySelectorAll(".intent-suggest-item");
+    btns.forEach((b, idx) => {
+      const active = idx === state.intent.activeSuggestIdx;
+      b.classList.toggle("active", active);
+      if (active) b.scrollIntoView({ block: "nearest" });
+    });
+  }
+
+  function renderIntentSuggestList(items) {
+    const list = $("intentSuggestList");
+    const inp = $("intentSearchInput");
+    if (!list || !inp) return;
+    const limited = Array.isArray(items) ? items.slice(0, 5) : [];
+    if (!limited.length) {
+      closeIntentSuggest();
+      list.innerHTML = "";
+      return;
+    }
+    list.innerHTML = limited.map((item, idx) => `
+      <button type="button" class="intent-suggest-item ${idx === state.intent.activeSuggestIdx ? "active" : ""}" role="option" data-intent-suggest-idx="${idx}">
+        <span class="intent-suggest-copy">
+          <strong>${escapeHtml(item.title || "")}</strong>
+          <small>${escapeHtml(item.subtitle || "")}</small>
+        </span>
+        <span class="intent-suggest-tag">${escapeHtml(item.badge || "")}</span>
+      </button>`).join("");
+    list.classList.remove("hidden");
+    inp.setAttribute("aria-expanded", "true");
+  }
+
+  function evaluateIntentInput({ openSuggest = true, resetOverrides = false } = {}) {
+    const raw = $("intentSearchInput")?.value ?? "";
+    const trimmed = raw.trim();
+    if (resetOverrides || raw !== state.intent.rawQuery) {
+      state.intent.confirmedOverrides = {
+        originPortCode: null,
+        destinationPortCode: null,
+        dateFrom: null,
+        dateTo: null,
+        dateLabel: null,
+        routePreference: undefined,
+        sortPreference: undefined
+      };
+      if (["COMPLETE", "PARTIAL", "ERROR", "SEARCHING"].includes(state.intent.phase)) {
+        state.intent.phase = trimmed ? "PARSING" : "EMPTY";
+      }
+    }
+    state.intent.rawQuery = raw;
+
+    if (!intentEngine) {
+      updateIntentStateBadge();
+      return null;
+    }
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const parsed = intentEngine.parseSearchIntent(raw, {
+      portsMap: PORTS,
+      activePortCodes: activeSchedulePortSet(),
+      todayIso,
+      defaultFrom: $("departureDate")?.value || todayIso,
+      defaultTo: $("departureDateTo")?.value || addIsoDaysLocal(todayIso, 45),
+      recentQueries: state.recentQueries,
+      favoriteRoutes: state.favoriteRoutes
+    });
+    state.intent.parsed = parsed;
+    if (!trimmed) {
+      state.intent.phase = "EMPTY";
+    } else if (!["SEARCHING", "COMPLETE", "PARTIAL", "ERROR"].includes(state.intent.phase)) {
+      state.intent.phase = parsed.state;
+    }
+
+    const eff = getEffectiveIntentState();
+    state.intent.phase = eff.phase;
+    state.intent.activeSuggestIdx = -1;
+    updateIntentStateBadge();
+    renderIntentTokens(eff);
+    renderIntentConfirmCard(eff);
+    if (openSuggest && eff.phase !== "NEEDS_CONFIRMATION") renderIntentSuggestList(eff.suggestions);
+    else closeIntentSuggest();
+    return eff;
+  }
+
+  async function executeResolvedIntentSearch(eff = getEffectiveIntentState()) {
+    if (!eff || eff.phase === "NEEDS_CONFIRMATION" || eff.confirmationPrompts?.length) {
+      showToast(state.lang === "zh" ? "请先确认歧义港口或日期后再查询" : "Please confirm ambiguous ports or dates first");
+      return false;
+    }
+    if (!eff.originPortCode || !eff.destinationPortCode || eff.originPortCode === eff.destinationPortCode) {
+      showToast(state.lang === "zh" ? "请补充有效的起运港与目的港" : "Please specify valid origin and destination ports");
+      return false;
+    }
+    const sig = `${eff.originPortCode}|${eff.destinationPortCode}|${eff.dateFrom}|${eff.dateTo}`;
+    if (state.intent.phase === "SEARCHING") return false;
+    if (
+      sig === state.intent.lastExecutedSignature &&
+      state.intent.rawQuery === state.intent.lastExecutedRawQuery &&
+      (state.intent.phase === "COMPLETE" || state.intent.phase === "PARTIAL")
+    ) {
+      state.activeRoutePreference = eff.routePreference || null;
+      if (eff.sortPreference) state.scheduleSort = eff.sortPreference;
+      renderSchedules();
+      showToast(state.lang === "zh" ? "当前条件结果已展示" : "Results already displayed");
+      return false;
+    }
+
+    ensureSelectHasPortOption("origin", PORTS[eff.originPortCode] || eff.originPortCode);
+    ensureSelectHasPortOption("destination", PORTS[eff.destinationPortCode] || eff.destinationPortCode);
+    if ($("originSelect")) $("originSelect").value = eff.originPortCode;
+    if ($("destinationSelect")) $("destinationSelect").value = eff.destinationPortCode;
+    syncPortInputDisplay("origin");
+    syncPortInputDisplay("destination");
+
+    if ($("departureDate")) $("departureDate").value = eff.dateFrom;
+    if ($("departureDateTo")) $("departureDateTo").value = eff.dateTo;
+    state.activeDatePresetKey = null;
+    state.customDateDirty = false;
+    closeCustomDatePanel({ applyIfDirty: false });
+    updateDateRangePresetsUi(eff.dateFrom, eff.dateTo);
+
+    state.activeRoutePreference = eff.routePreference || null;
+    state.scheduleSort = eff.sortPreference || "etd_asc";
+    if ($("sortSchedulesSelect")) $("sortSchedulesSelect").value = state.scheduleSort;
+    state.selectedSchedule = null;
+    closePortSuggest("origin");
+    closePortSuggest("destination");
+    closeIntentSuggest();
+    renderQuickLaneStrip();
+
+    state.intent.phase = "SEARCHING";
+    state.intent.lastExecutedRawQuery = state.intent.rawQuery;
+    updateIntentStateBadge();
+    renderIntentTokens(eff);
+    renderIntentConfirmCard(eff);
+    await searchSchedules();
+    return true;
+  }
+
+  async function applyIntentConfirm(type, payload = {}) {
+    if (!state.intent.confirmedOverrides) {
+      state.intent.confirmedOverrides = { originPortCode: null, destinationPortCode: null, dateFrom: null, dateTo: null, dateLabel: null, routePreference: undefined, sortPreference: undefined };
+    }
+    if (type === "port" && payload.portCode) {
+      const code = String(payload.portCode).toUpperCase();
+      if (payload.role === "destination") {
+        state.intent.confirmedOverrides.destinationPortCode = code;
+        ensureSelectHasPortOption("destination", PORTS[code] || code);
+        if ($("destinationSelect")) $("destinationSelect").value = code;
+        syncPortInputDisplay("destination");
+      } else {
+        state.intent.confirmedOverrides.originPortCode = code;
+        ensureSelectHasPortOption("origin", PORTS[code] || code);
+        if ($("originSelect")) $("originSelect").value = code;
+        syncPortInputDisplay("origin");
+      }
+      if (["COMPLETE", "PARTIAL", "ERROR"].includes(state.intent.phase)) state.intent.phase = "PARSING";
+    } else if (type === "date" && payload.from && payload.to) {
+      state.intent.confirmedOverrides.dateFrom = payload.from;
+      state.intent.confirmedOverrides.dateTo = payload.to;
+      state.intent.confirmedOverrides.dateLabel = payload.label || `${payload.from.slice(5)}~${payload.to.slice(5)}`;
+      if (["COMPLETE", "PARTIAL", "ERROR"].includes(state.intent.phase)) state.intent.phase = "PARSING";
+    } else if (type === "custom_date") {
+      closeIntentSuggest();
+      const panel = $("customDatePanel");
+      const btn = $("toggleCustomDateBtn");
+      panel?.classList.add("show");
+      panel?.setAttribute("aria-hidden", "false");
+      btn?.classList.add("active");
+      btn?.setAttribute("aria-expanded", "true");
+      $("departureDate")?.focus();
+      return;
+    } else if (type === "pick_port") {
+      const role = payload.role === "destination" ? "destination" : "origin";
+      const inp = $(role === "origin" ? "originSearchInput" : "destinationSearchInput");
+      inp?.focus();
+      inp?.select();
+      await openPortSuggest(role, "");
+      return;
+    }
+
+    const eff = getEffectiveIntentState();
+    state.intent.phase = eff.phase;
+    updateIntentStateBadge();
+    renderIntentTokens(eff);
+    renderIntentConfirmCard(eff);
+    closeIntentSuggest();
+
+    if (eff.phase === "READY" && eff.originPortCode && eff.destinationPortCode && !eff.confirmationPrompts.length) {
+      await executeResolvedIntentSearch(eff);
+    }
+  }
+
+  async function applyIntentSuggestion(item) {
+    if (!item) return;
+    if (item.action === "execute_intent") {
+      await executeResolvedIntentSearch(getEffectiveIntentState());
+      return;
+    }
+    if (item.action === "confirm_port" && item.port?.port_code) {
+      await applyIntentConfirm("port", { role: item.role, portCode: item.port.port_code });
+      return;
+    }
+    if (item.action === "confirm_date" && item.dateCandidate) {
+      await applyIntentConfirm("date", item.dateCandidate);
+      return;
+    }
+    if (item.action === "fill_origin" && item.port?.port_code) {
+      await applyIntentConfirm("port", { role: "origin", portCode: item.port.port_code });
+      return;
+    }
+    if (item.action === "apply_route" && item.route) {
+      const r = item.route;
+      ensureSelectHasPortOption("origin", PORTS[r.origin] || r.origin);
+      ensureSelectHasPortOption("destination", PORTS[r.destination] || r.destination);
+      if ($("originSelect")) $("originSelect").value = r.origin;
+      if ($("destinationSelect")) $("destinationSelect").value = r.destination;
+      syncPortInputDisplay("origin");
+      syncPortInputDisplay("destination");
+      if (r.dateFrom && r.dateTo) {
+        if ($("departureDate")) $("departureDate").value = r.dateFrom;
+        if ($("departureDateTo")) $("departureDateTo").value = r.dateTo;
+        updateDateRangePresetsUi(r.dateFrom, r.dateTo);
+      }
+      state.intent.rawQuery = `${portName(r.origin)} (${r.origin}) → ${portName(r.destination)} (${r.destination})`;
+      if ($("intentSearchInput")) $("intentSearchInput").value = state.intent.rawQuery;
+      evaluateIntentInput({ openSuggest: false, resetOverrides: true });
+      state.intent.confirmedOverrides.originPortCode = r.origin;
+      state.intent.confirmedOverrides.destinationPortCode = r.destination;
+      if (r.dateFrom && r.dateTo) {
+        state.intent.confirmedOverrides.dateFrom = r.dateFrom;
+        state.intent.confirmedOverrides.dateTo = r.dateTo;
+        state.intent.confirmedOverrides.dateLabel = `${r.dateFrom.slice(5)}~${r.dateTo.slice(5)}`;
+      }
+      const eff = getEffectiveIntentState();
+      state.intent.phase = eff.phase;
+      updateIntentStateBadge();
+      renderIntentTokens(eff);
+      renderIntentConfirmCard(eff);
+      if (eff.phase === "READY") await executeResolvedIntentSearch(eff);
+    }
+  }
+
+  async function submitCurrentIntent() {
+    const eff = getEffectiveIntentState();
+    if (eff.phase === "NEEDS_CONFIRMATION") {
+      renderIntentConfirmCard(eff);
+      $("intentConfirmCard")?.scrollIntoView({ block: "nearest" });
+      showToast(state.lang === "zh" ? "请先从下方确认具体港口或日期" : "Please confirm candidate port or date first");
+      return;
+    }
+    if (eff.phase === "READY" || eff.phase === "ERROR" || eff.phase === "COMPLETE" || eff.phase === "PARTIAL") {
+      await executeResolvedIntentSearch(eff);
+      return;
+    }
+    showToast(state.lang === "zh" ? "请同时包含起运港和目的港，如“古晋到上海 下周”" : "Enter origin and destination, e.g. Kuching to Shanghai");
+  }
+
   async function searchSchedules() {
     const seq = ++state.scheduleSearchSequence;
     await resolveAgreementCode();
@@ -3031,6 +3591,9 @@
         return;
       }
 
+      const reqSig = `${origin}|${destination}|${dateFrom}|${dateTo}`;
+      state.intent.phase = "SEARCHING";
+      updateIntentStateBadge();
       recordRecentQuery({ origin, destination, dateFrom, dateTo, presetKey: state.activeDatePresetKey });
 
       try {
@@ -3065,6 +3628,11 @@
         renderSchedules();
         clearMapRoute();
         setFloatingCardVisible(false);
+        if (state.intent.rawQuery || state.intent.parsed) {
+          state.intent.phase = "ERROR";
+          updateIntentStateBadge();
+          renderIntentTokens();
+        }
         setStatus(`${t("scheduleApiErrorTitle")}: ${errMsg}`, "error");
         return;
       }
@@ -3084,8 +3652,16 @@
       state.trans1Schedules = Array.isArray(data.transshipment1) ? data.transshipment1 : [];
       state.trans2Schedules = Array.isArray(data.transshipment2) ? data.transshipment2 : [];
       state.autoTier = data.auto_tier || (state.directSchedules.length ? "direct" : (state.trans1Schedules.length ? "transshipment1" : (state.trans2Schedules.length ? "transshipment2" : "none")));
-      state.showAltTiers = false;
-      state.scheduleFilter = "all";
+      if (state.activeRoutePreference === "direct_only") {
+        state.showAltTiers = true;
+        state.scheduleFilter = "0";
+      } else if (state.activeRoutePreference === "include_transshipment" && (state.trans1Schedules.length || state.trans2Schedules.length)) {
+        state.showAltTiers = true;
+        state.scheduleFilter = "all";
+      } else {
+        state.showAltTiers = false;
+        state.scheduleFilter = "all";
+      }
       state.expandedDetailIds.clear();
       updateSyncStatusUi();
       updateQueryWindowBadge();
@@ -3093,6 +3669,17 @@
       state.schedulesList = activeTierSchedules();
       renderAllPortMarkers();
       renderSchedules();
+
+      state.intent.lastExecutedSignature = reqSig;
+      if (state.intent.rawQuery || state.intent.parsed) {
+        const uiComp = deriveQueryCompletenessUiState();
+        state.intent.phase = uiComp.isGlobalPartial ? "PARTIAL" : "COMPLETE";
+        updateIntentStateBadge();
+        renderIntentTokens();
+      } else {
+        state.intent.phase = "EMPTY";
+        updateIntentStateBadge();
+      }
 
       const visible = filteredSchedulesList();
       if (visible.length) {
@@ -3137,6 +3724,11 @@
       renderSchedules();
       clearMapRoute();
       setFloatingCardVisible(false);
+      if (state.intent.rawQuery || state.intent.parsed) {
+        state.intent.phase = "ERROR";
+        updateIntentStateBadge();
+        renderIntentTokens();
+      }
       setStatus(`${t("scheduleApiErrorTitle")}: ${err.message}`, "error");
     }
   }
@@ -4309,6 +4901,18 @@
   });
   $("applyCustomDatesBtn")?.addEventListener("click", () => {
     state.customDateDirty = true;
+    if (state.intent?.rawQuery) {
+      if (!state.intent.confirmedOverrides) state.intent.confirmedOverrides = {};
+      const df = $("departureDate")?.value || "";
+      const dt = $("departureDateTo")?.value || "";
+      if (df && dt) {
+        state.intent.confirmedOverrides.dateFrom = df;
+        state.intent.confirmedOverrides.dateTo = dt;
+        state.intent.confirmedOverrides.dateLabel = `${df.slice(5)}~${dt.slice(5)}`;
+        state.intent.lastExecutedRawQuery = "";
+        renderIntentTokens();
+      }
+    }
     closeCustomDatePanel({ applyIfDirty: true });
   });
   $("toggleAdvancedQueryBtn")?.addEventListener("click", () => {
@@ -4354,7 +4958,126 @@
   $("scheduleForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     state.customDateDirty = false;
+    const focusedIntent = document.activeElement === $("intentSearchInput");
+    const eff = state.intent?.rawQuery ? getEffectiveIntentState() : null;
+    if (focusedIntent || (eff && ["PARSING", "NEEDS_CONFIRMATION", "READY"].includes(eff.phase))) {
+      await submitCurrentIntent();
+      return;
+    }
     await searchSchedules();
+  });
+
+  $("intentSearchInput")?.addEventListener("focus", () => {
+    evaluateIntentInput({ openSuggest: true });
+  });
+  $("intentSearchInput")?.addEventListener("input", () => {
+    evaluateIntentInput({ openSuggest: true, resetOverrides: true });
+  });
+  $("intentSearchInput")?.addEventListener("keydown", async (e) => {
+    const list = $("intentSuggestList");
+    const isOpen = list && !list.classList.contains("hidden");
+    const eff = getEffectiveIntentState();
+    const items = eff.suggestions || [];
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (!isOpen) evaluateIntentInput({ openSuggest: true });
+      const curItems = getEffectiveIntentState().suggestions || [];
+      if (curItems.length) {
+        state.intent.activeSuggestIdx = (state.intent.activeSuggestIdx + 1) % curItems.length;
+        updateActiveIntentSuggestItem();
+      }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (isOpen && items.length) {
+        state.intent.activeSuggestIdx = (state.intent.activeSuggestIdx - 1 + items.length) % items.length;
+        updateActiveIntentSuggestItem();
+      }
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (isOpen && state.intent.activeSuggestIdx >= 0 && items[state.intent.activeSuggestIdx]) {
+        await applyIntentSuggestion(items[state.intent.activeSuggestIdx]);
+      } else {
+        await submitCurrentIntent();
+      }
+    } else if (e.key === "Escape") {
+      closeIntentSuggest();
+    }
+  });
+
+  $("intentClearBtn")?.addEventListener("click", () => {
+    if ($("intentSearchInput")) $("intentSearchInput").value = "";
+    state.intent.rawQuery = "";
+    state.intent.parsed = null;
+    state.intent.phase = "EMPTY";
+    state.intent.activeSuggestIdx = -1;
+    state.intent.lastExecutedRawQuery = "";
+    state.intent.confirmedOverrides = {
+      originPortCode: null, destinationPortCode: null, dateFrom: null, dateTo: null, dateLabel: null,
+      routePreference: undefined, sortPreference: undefined
+    };
+    state.activeRoutePreference = null;
+    updateIntentStateBadge();
+    renderIntentTokens();
+    renderIntentConfirmCard();
+    closeIntentSuggest();
+    $("intentSearchInput")?.focus();
+  });
+
+  $("intentSuggestList")?.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-intent-suggest-idx]");
+    if (!btn) return;
+    const idx = Number(btn.dataset.intentSuggestIdx);
+    const items = getEffectiveIntentState().suggestions || [];
+    if (items[idx]) await applyIntentSuggestion(items[idx]);
+  });
+
+  $("intentConfirmCard")?.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-confirm-type]");
+    if (!btn) return;
+    const type = btn.dataset.confirmType;
+    if (type === "port") {
+      await applyIntentConfirm("port", { role: btn.dataset.confirmRole, portCode: btn.dataset.confirmCode });
+    } else if (type === "date") {
+      await applyIntentConfirm("date", {
+        from: btn.dataset.confirmFrom,
+        to: btn.dataset.confirmTo,
+        label: btn.dataset.confirmLabel
+      });
+    } else if (type === "custom_date") {
+      await applyIntentConfirm("custom_date");
+    } else if (type === "pick_port") {
+      await applyIntentConfirm("pick_port", { role: btn.dataset.confirmRole });
+    }
+  });
+
+  $("intentTokenBar")?.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-intent-token]");
+    if (!btn) return;
+    const tok = btn.dataset.intentToken;
+    if (tok === "origin") {
+      await applyIntentConfirm("pick_port", { role: "origin" });
+    } else if (tok === "destination") {
+      await applyIntentConfirm("pick_port", { role: "destination" });
+    } else if (tok === "date") {
+      await applyIntentConfirm("custom_date");
+    } else if (tok === "routePref") {
+      if (!state.intent.confirmedOverrides) state.intent.confirmedOverrides = {};
+      state.intent.confirmedOverrides.routePreference = null;
+      state.activeRoutePreference = null;
+      state.showAltTiers = false;
+      state.scheduleFilter = "all";
+      renderIntentTokens();
+      renderSchedules();
+    } else if (tok === "sortPref") {
+      if (!state.intent.confirmedOverrides) state.intent.confirmedOverrides = {};
+      state.intent.confirmedOverrides.sortPreference = null;
+      state.scheduleSort = "etd_asc";
+      if ($("sortSchedulesSelect")) $("sortSchedulesSelect").value = "etd_asc";
+      renderIntentTokens();
+      renderSchedules();
+    } else if (tok === "run") {
+      await submitCurrentIntent();
+    }
   });
 
   $("vesselForm")?.addEventListener("submit", async (e) => {
@@ -4464,6 +5187,7 @@
   });
 
   document.addEventListener("click", (e) => {
+    if (!e.target.closest("#intentSearchWrap")) closeIntentSuggest();
     if (!e.target.closest("#originField")) closePortSuggest("origin");
     if (!e.target.closest("#destinationField")) closePortSuggest("destination");
     if (!e.target.closest("#vesselFieldWrap")) closeVesselSuggest();
@@ -4535,12 +5259,13 @@
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
       if (state.view !== "schedule") switchView("schedule");
-      const inp = $("originSearchInput");
+      const inp = $("intentSearchInput") || $("originSearchInput");
       inp?.focus();
     } else if (e.altKey && e.key.toLowerCase() === "s" && state.view === "schedule") {
       e.preventDefault();
       swapPortsAtomic();
     } else if (e.key === "Escape") {
+      closeIntentSuggest();
       closePortSuggest("origin");
       closePortSuggest("destination");
       closeVesselSuggest();
