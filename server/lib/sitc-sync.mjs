@@ -790,6 +790,7 @@ function materializeVoyageEntries(rawEntries, { verifiedPortsByBaseId = new Map(
         port_calls: branchCalls,
         incomplete_rotation: isSingleStop,
         incomplete_evidence: Boolean(isSingleStop || isQueryPairOnly),
+        from_port_query: Boolean(entry.from_port_query),
         rotation_evidence: rotationEvidence,
         full_rotation_verified: fullRotationVerified,
         evidence_level: evidenceLevel,
@@ -908,7 +909,8 @@ export function createSitcSyncService({
   pastDays = Number(process.env.SITC_VOYAGE_PAST_DAYS || 21),
   futureDays = Number(process.env.SITC_VOYAGE_FUTURE_DAYS || 56),
   maxShipsPerSync = Number(process.env.SITC_MAX_SHIPS_PER_SYNC || 80),
-  extendedBudgetMax = Number(process.env.SITC_EXTENDED_BUDGET_MAX || 18)
+  extendedBudgetMax = Number(process.env.SITC_EXTENDED_BUDGET_MAX || 18),
+  maxRecoveryBatch = Number(process.env.SITC_MAX_RECOVERY_BATCH || 12)
 } = {}) {
   const snapshotPath = path.join(cacheDir, "sitc-snapshot.json");
   let snapshot = null;
@@ -1585,6 +1587,12 @@ export function createSitcSyncService({
       auto_tier: "none",
       total_found: { direct: 0, transshipment1: 0, transshipment2: 0 },
       incomplete_voyages_count: 0,
+      incomplete_breakdown: {
+        origin_only_fragments: 0,
+        destination_only_fragments: 0,
+        relevant_incomplete_voyages: 0,
+        unresolved_rotation_candidates: 0
+      },
       imprecise_date_transfers_skipped: 0,
       ambiguous_schedules_count: 0,
       query_pair_only_count: 0,
@@ -1607,7 +1615,10 @@ export function createSitcSyncService({
     const edgesByFrom = new Map();
     const direct = [];
     const seenEdgeSignatures = new Set();
-    let incompleteVoyagesCount = 0;
+    let originOnlyFragments = 0;
+    let destinationOnlyFragments = 0;
+    let relevantIncompleteVoyages = 0;
+    const seenIncompleteVoyageIds = new Set();
     let impreciseTransfersSkipped = 0;
     const queryPairOnlyVoyages = new Set();
     const inSnapRejected = { unverified: 0, thirdParty: 0, directPair: 0, carriers: new Set() };
@@ -1630,7 +1641,27 @@ export function createSitcSyncService({
       }
 
       if (calls.length < 2) {
-        if (touchesTargetPort) incompleteVoyagesCount += 1;
+        if (touchesTargetPort) {
+          const isExtendedPortFragment = Boolean(v.from_port_query || String(v.source || "").includes("extended"));
+          if (origIdx >= 0 && destIdx < 0) {
+            if (isExtendedPortFragment) {
+              originOnlyFragments += 1;
+            } else if (!seenIncompleteVoyageIds.has(v.voyage_id)) {
+              seenIncompleteVoyageIds.add(v.voyage_id);
+              relevantIncompleteVoyages += 1;
+            }
+          } else if (destIdx >= 0 && origIdx < 0) {
+            if (isExtendedPortFragment) {
+              destinationOnlyFragments += 1;
+            } else if (!seenIncompleteVoyageIds.has(v.voyage_id)) {
+              seenIncompleteVoyageIds.add(v.voyage_id);
+              relevantIncompleteVoyages += 1;
+            }
+          } else if (!seenIncompleteVoyageIds.has(v.voyage_id)) {
+            seenIncompleteVoyageIds.add(v.voyage_id);
+            relevantIncompleteVoyages += 1;
+          }
+        }
         continue;
       }
 
@@ -1645,7 +1676,10 @@ export function createSitcSyncService({
         const depart = fromCall.etd || fromCall.eta || "";
         const depMs = parseTimestampMs(depart);
         if (!fromCode || !Number.isFinite(depMs)) {
-          if (fromCode === orig || fromCode === dest) incompleteVoyagesCount += 1;
+          if ((fromCode === orig || fromCode === dest) && !seenIncompleteVoyageIds.has(v.voyage_id)) {
+            seenIncompleteVoyageIds.add(v.voyage_id);
+            relevantIncompleteVoyages += 1;
+          }
           continue;
         }
 
@@ -1919,7 +1953,13 @@ export function createSitcSyncService({
         transshipment1: transshipment1.length,
         transshipment2: transshipment2.length
       },
-      incomplete_voyages_count: incompleteVoyagesCount,
+      incomplete_voyages_count: relevantIncompleteVoyages,
+      incomplete_breakdown: {
+        origin_only_fragments: originOnlyFragments,
+        destination_only_fragments: destinationOnlyFragments,
+        relevant_incomplete_voyages: relevantIncompleteVoyages,
+        unresolved_rotation_candidates: 0
+      },
       imprecise_date_transfers_skipped: impreciseTransfersSkipped,
       ambiguous_schedules_count: activeTierList.filter((s) => s.schedule_confidence === "AMBIGUOUS").length,
       query_pair_only_count: queryPairOnlyVoyages.size,
@@ -1940,6 +1980,9 @@ export function createSitcSyncService({
   const defaultBudgetMax = Number.isFinite(Number(extendedBudgetMax)) && Number(extendedBudgetMax) > 0
     ? Math.trunc(Number(extendedBudgetMax))
     : 18;
+  const defaultRecoveryBatchMax = Number.isFinite(Number(maxRecoveryBatch)) && Number(maxRecoveryBatch) > 0
+    ? Math.trunc(Number(maxRecoveryBatch))
+    : 12;
 
   function addIsoDays(isoDate, deltaDays) {
     const ms = Date.parse(`${String(isoDate).slice(0, 10)}T00:00:00Z`);
@@ -2112,6 +2155,30 @@ export function createSitcSyncService({
           supplemental_partial_fleet: false,
           data_completeness: completeness,
           incomplete_voyages_count: baseRes.incomplete_voyages_count || 0,
+          incomplete_breakdown: baseRes.incomplete_breakdown || {
+            origin_only_fragments: 0,
+            destination_only_fragments: 0,
+            relevant_incomplete_voyages: baseRes.incomplete_voyages_count || 0,
+            unresolved_rotation_candidates: 0
+          },
+          recovery_queue: {
+            candidates_total: 0,
+            candidates_processed: 0,
+            candidates_cached_reused: 0,
+            candidates_succeeded: 0,
+            candidates_unresolved: 0,
+            deferred_by_budget: 0,
+            deferred_by_queue_cap: 0,
+            queue_cap_reached: false,
+            batch_limit: defaultRecoveryBatchMax,
+            deferred_candidates: []
+          },
+          candidates_total: 0,
+          candidates_processed: 0,
+          candidates_unresolved: 0,
+          deferred_by_budget: 0,
+          deferred_by_queue_cap: 0,
+          queue_cap_reached: false,
           imprecise_date_transfers_skipped: baseRes.imprecise_date_transfers_skipped || 0,
           ambiguous_schedules_count: baseRes.ambiguous_schedules_count || 0,
           merged_voyages_count: snap?.voyages?.length || 0,
@@ -2129,6 +2196,14 @@ export function createSitcSyncService({
     const queryStats = { chunks_queried: 0, chunks_failed: 0, cache_hits: 0, warnings: [], error_codes: new Set() };
     const recoveryStats = { v21Recovered: 0, ebusRecovered: 0, ebusErrors: 0 };
     const budgetRef = { used: 0, max: defaultBudgetMax, exhausted: false, exhaustedScopes: new Set() };
+    const queueTracker = {
+      seenIds: new Set(),
+      processedIds: new Set(),
+      cachedReusedIds: new Set(),
+      succeededIds: new Set(),
+      deferredMap: new Map(),
+      queueCapScopes: new Set()
+    };
     const canReuseSnapPrefix = Boolean(
       !partialFleet &&
       !snapMissingPort &&
@@ -2232,8 +2307,20 @@ export function createSitcSyncService({
     };
 
     const ebusMvByShipKey = new Map();
-    const recoverCandidateVoyages = async (candidateFilter = null) => {
-      const candidates = [...mergedByBaseId.values()]
+    const computeRotationWindow = (entry) => {
+      const dates = entry.rawCalls
+        .map((c) => String(c.etd || c.eta || "").slice(0, 10))
+        .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+        .sort();
+      const anchorDate = dates[0] || effFrom;
+      const rotFrom = addIsoDays(anchorDate, -21);
+      const rotTargetTo = addIsoDays(anchorDate > clampedTo ? anchorDate : clampedTo, 21);
+      const rotTo = diffIsoDays(rotFrom, rotTargetTo) > 84 ? addIsoDays(rotFrom, 84) : rotTargetTo;
+      return { rotFrom, rotTo, rotCacheKey: `${entry.vessel_key}|${entry.voyage_number}|${rotFrom}|${rotTo}` };
+    };
+
+    const recoverCandidateVoyages = async (candidateFilter = null, { includeOriginOnly = true } = {}) => {
+      const allSorted = [...mergedByBaseId.values()]
         .filter((e) => {
           if (typeof candidateFilter === "function" && !candidateFilter(e)) return false;
           const needsRot = e.rotation_evidence === "query_pair_only";
@@ -2250,25 +2337,88 @@ export function createSitcSyncService({
           const hasO = norm.some((c) => c.portCode === orig);
           const hasD = norm.some((c) => c.portCode === dest);
           const origCall = norm.find((c) => c.portCode === orig);
+          const origDepDate = String(origCall?.etd || origCall?.eta || "").slice(0, 10);
+          const inDepWindow = Boolean(origDepDate && (!effFrom || origDepDate >= effFrom) && (!clampedTo || origDepDate <= clampedTo));
           const depMs = origCall ? (parseSitcTimestampMs(origCall.etd || origCall.eta) ?? Number.MAX_SAFE_INTEGER) : Number.MAX_SAFE_INTEGER;
-          return { entry: e, touchesBoth: hasO && hasD, touchesOne: hasO || hasD, depMs };
+          // Exclude isolated destination-only single-port coastal fragments and out-of-window origin-only stubs
+          const touchesBoth = hasO && hasD;
+          const isHubConnected = typeof candidateFilter === "function" && hasD && norm.length >= 2;
+          const isRelevant = touchesBoth || isHubConnected || (includeOriginOnly && hasO && (inDepWindow || norm.length >= 2));
+          return { entry: e, touchesBoth, isRelevant, depMs };
         })
-        .filter((x) => x.touchesOne)
-        .sort((a, b) => Number(b.touchesBoth) - Number(a.touchesBoth) || a.depMs - b.depMs)
-        .slice(0, 12);
+        .filter((x) => x.isRelevant)
+        .sort((a, b) => Number(b.touchesBoth) - Number(a.touchesBoth) || a.depMs - b.depMs);
+
+      for (const { entry } of allSorted) {
+        queueTracker.seenIds.add(entry.baseId);
+      }
+
+      // Zero-budget cache pre-hydration: reuse previously recovered full rotations without consuming live queue slots
+      for (const { entry } of allSorted) {
+        if (entry.rotation_evidence !== "query_pair_only") continue;
+        const { rotCacheKey } = computeRotationWindow(entry);
+        const cachedRot = extendedVoyageRotationCache.get(rotCacheKey);
+        if (!cachedRot || (Date.now() - cachedRot.at) >= RANGE_CACHE_TTL_MS) continue;
+        const rotItems = cachedRot.items;
+        queryStats.cache_hits += 1;
+        if (rotItems && rotItems.length) {
+          const existingPortSet = new Set(entry.rawCalls.map((c) => c.portCode));
+          const hasMultiPortItem = rotItems.some((it) => Array.isArray(it?.ports) && it.ports.length >= 2);
+          const rotPortSet = new Set(normalizePortCalls(rotItems.flatMap((it) => it.ports || [])).map((c) => c.portCode));
+          const addsNonPairStop = [...rotPortSet].some((pc) => pc && !existingPortSet.has(pc));
+          if (hasMultiPortItem || addsNonPairStop) {
+            mergeExtendedItems(rotItems, "full_voyage_recovery");
+            recoveryStats.v21Recovered += 1;
+            queueTracker.cachedReusedIds.add(entry.baseId);
+            queueTracker.succeededIds.add(entry.baseId);
+            queueTracker.deferredMap.delete(entry.baseId);
+          } else {
+            queueTracker.cachedReusedIds.add(entry.baseId);
+            entry.query_pair_downgrade_reason = "V21 船名+航次查询未返回完整多港挂靠序列，保留为港对片段证据";
+          }
+        } else {
+          queueTracker.cachedReusedIds.add(entry.baseId);
+          entry.query_pair_downgrade_reason = entry.query_pair_downgrade_reason || "V21 船名+航次查询未返回完整挂靠序列，仅保留港对证据";
+        }
+      }
+
+      // Filter strictly to candidates still needing live V21/EBUS network action (not already resolved from rotation cache)
+      const pendingLive = allSorted
+        .map((c) => ({ ...c, entry: mergedByBaseId.get(c.entry.baseId) || c.entry }))
+        .filter(({ entry }) => {
+          if (queueTracker.cachedReusedIds.has(entry.baseId) && entry.rotation_evidence !== "full_rotation") {
+            return false;
+          }
+          const needsRot = entry.rotation_evidence === "query_pair_only";
+          const needsConflict = Boolean(
+            entry.rotation_evidence === "full_rotation" &&
+            (entry.from_port_query || entry.v21_full_rotation) &&
+            hasRawChronologicalOverlap(entry.rawCalls) &&
+            !verifiedPortsByBaseId.has(entry.baseId)
+          );
+          return needsRot || needsConflict;
+        });
+
+      const remainingQueueCapacity = Math.max(0, defaultRecoveryBatchMax - queueTracker.processedIds.size);
+      const batchCandidates = pendingLive.slice(0, remainingQueueCapacity);
+      const deferredByQueueCap = pendingLive.slice(remainingQueueCapacity);
+
+      for (const { entry } of deferredByQueueCap) {
+        entry.rotation_recovery_state = "deferred_queue_cap";
+        entry.query_pair_downgrade_reason = entry.query_pair_downgrade_reason || `单轮整船恢复队列已达上限 (${defaultRecoveryBatchMax})，当前候选暂缓恢复，仅保留港对证据`;
+        queueTracker.deferredMap.set(entry.baseId, {
+          baseId: entry.baseId,
+          vessel_name: entry.vessel_name,
+          voyage_number: entry.voyage_number,
+          reason: "queue_cap_limit"
+        });
+        queueTracker.queueCapScopes.add(`queue_cap:rotation:${entry.baseId}`);
+      }
 
       // Step R1: Recover full multi-port rotation via V21 getVoyages({ shipName, voyNo })
-      for (const { entry } of candidates) {
+      for (const { entry } of batchCandidates) {
         if (entry.rotation_evidence !== "query_pair_only") continue;
-        const dates = entry.rawCalls
-          .map((c) => String(c.etd || c.eta || "").slice(0, 10))
-          .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
-          .sort();
-        const anchorDate = dates[0] || effFrom;
-        const rotFrom = addIsoDays(anchorDate, -21);
-        const rotTargetTo = addIsoDays(anchorDate > clampedTo ? anchorDate : clampedTo, 21);
-        const rotTo = diffIsoDays(rotFrom, rotTargetTo) > 84 ? addIsoDays(rotFrom, 84) : rotTargetTo;
-        const rotCacheKey = `${entry.vessel_key}|${entry.voyage_number}|${rotFrom}|${rotTo}`;
+        const { rotFrom, rotTo, rotCacheKey } = computeRotationWindow(entry);
         const cachedRot = extendedVoyageRotationCache.get(rotCacheKey);
 
         let rotItems = null;
@@ -2279,11 +2429,19 @@ export function createSitcSyncService({
           if (budgetRef.used >= budgetRef.max) {
             budgetRef.exhausted = true;
             budgetRef.exhaustedScopes.add(`rotation:${entry.baseId}`);
+            entry.rotation_recovery_state = "deferred_budget_exhausted";
             entry.query_pair_downgrade_reason = entry.query_pair_downgrade_reason || "补拉预算耗尽，未完成 V21 整船全挂靠港序恢复，仅保留港对片段证据";
+            queueTracker.deferredMap.set(entry.baseId, {
+              baseId: entry.baseId,
+              vessel_name: entry.vessel_name,
+              voyage_number: entry.voyage_number,
+              reason: "budget_exhausted"
+            });
             continue;
           }
           budgetRef.used += 1;
           queryStats.chunks_queried += 1;
+          queueTracker.processedIds.add(entry.baseId);
           try {
             const rotRes = await client.getVoyages({
               etdFrom: rotFrom,
@@ -2304,7 +2462,14 @@ export function createSitcSyncService({
             const errCode = err?.code || (err?.statusCode === 429 ? "ILG_429" : (/timed out|timeout/i.test(err?.message || "") ? "TIMEOUT" : "HTTP_ERROR"));
             queryStats.error_codes.add(errCode);
             queryStats.warnings.push(`v21_rotation_failed(${entry.baseId}): ${err?.message || "unknown"}`);
+            entry.rotation_recovery_state = "failed_http";
             entry.query_pair_downgrade_reason = `V21 整船港序请求失败 (${errCode})，仅保留港对证据`;
+            queueTracker.deferredMap.set(entry.baseId, {
+              baseId: entry.baseId,
+              vessel_name: entry.vessel_name,
+              voyage_number: entry.voyage_number,
+              reason: "v21_http_failed"
+            });
             continue;
           }
         }
@@ -2317,6 +2482,8 @@ export function createSitcSyncService({
           if (hasMultiPortItem || addsNonPairStop) {
             mergeExtendedItems(rotItems, "full_voyage_recovery");
             recoveryStats.v21Recovered += 1;
+            queueTracker.succeededIds.add(entry.baseId);
+            queueTracker.deferredMap.delete(entry.baseId);
           } else {
             entry.query_pair_downgrade_reason = "V21 船名+航次查询未返回完整多港挂靠序列，保留为港对片段证据";
           }
@@ -2325,14 +2492,15 @@ export function createSitcSyncService({
         }
       }
 
-      // Step R2: Consult EBUS Vessel Movement for conflicted rotations or remaining query_pair_only fallback
+      // Step R2: Consult EBUS Vessel Movement for conflicted rotations or remaining query_pair_only fallback (within batch only)
       if (ebusinessClient && typeof ebusinessClient.getVesselMovement === "function") {
-        const refreshedCandidates = candidates.map((c) => mergedByBaseId.get(c.entry.baseId)).filter(Boolean);
+        const refreshedCandidates = batchCandidates.map((c) => mergedByBaseId.get(c.entry.baseId)).filter(Boolean);
         let ebusCallsUsed = 0;
         for (const entry of refreshedCandidates) {
-          const stillQueryPair = entry.rotation_evidence === "query_pair_only";
+          const stillQueryPair = entry.rotation_evidence === "query_pair_only" && entry.rotation_recovery_state !== "deferred_budget_exhausted" && entry.rotation_recovery_state !== "failed_http";
           const needsConflictCheck = entry.rotation_evidence === "full_rotation" && hasRawChronologicalOverlap(entry.rawCalls) && !verifiedPortsByBaseId.has(entry.baseId);
           if (!stillQueryPair && !needsConflictCheck) continue;
+          queueTracker.processedIds.add(entry.baseId);
 
           if (!ebusMvByShipKey.has(entry.vessel_key)) {
             if (ebusCallsUsed > 0 && ebusPaceMs > 0) await sleepMs(ebusPaceMs);
@@ -2373,6 +2541,7 @@ export function createSitcSyncService({
             const set = verifiedPortsByBaseId.get(entry.baseId) || new Set();
             for (const pc of vPorts) set.add(pc);
             verifiedPortsByBaseId.set(entry.baseId, set);
+            if (needsConflictCheck) queueTracker.succeededIds.add(entry.baseId);
           }
 
           if (stillQueryPair) {
@@ -2419,6 +2588,8 @@ export function createSitcSyncService({
               entry.ebus_recovery_status = "EBUS_ROTATION_RECOVERED";
               entry.query_pair_downgrade_reason = null;
               recoveryStats.ebusRecovered += 1;
+              queueTracker.succeededIds.add(entry.baseId);
+              queueTracker.deferredMap.delete(entry.baseId);
             } else {
               entry.ebus_missing_intermediate = true;
               entry.ebus_recovery_status = "EBUS_NO_INTERMEDIATE_RECOVERY";
@@ -2429,8 +2600,27 @@ export function createSitcSyncService({
       }
     };
 
+    const hasVerifiedOrCandidateDirectPair = () => {
+      for (const e of mergedByBaseId.values()) {
+        const calls = normalizePortCalls(e.rawCalls);
+        const oi = calls.findIndex((c) => c.portCode === orig);
+        const di = calls.findIndex((c) => c.portCode === dest);
+        if (oi >= 0 && di > oi) {
+          const depD = String(calls[oi].etd || calls[oi].eta || "").slice(0, 10);
+          if (!depD || ((!effFrom || depD >= effFrom) && (!clampedTo || depD <= clampedTo))) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+
     mergeExtendedItems([...origRaw, ...destRaw], "port_query");
-    await recoverCandidateVoyages();
+    // Phase 1a: Recover direct query-pair candidates touching BOTH origin & destination first;
+    // Only also scan single-origin departures when no direct route exists & transfers are allowed (maxTransfers >= 1)
+    await recoverCandidateVoyages(null, {
+      includeOriginOnly: maxTransfers >= 1 && !hasVerifiedOrCandidateDirectPair()
+    });
 
     const buildMergedAndQuery = () => {
       const { materialized: materializedVoyages } = materializeVoyageEntries([...mergedByBaseId.values()], {
@@ -2513,6 +2703,23 @@ export function createSitcSyncService({
       }
     }
 
+    const deferredList = [...queueTracker.deferredMap.values()];
+    const deferredByBudgetCount = deferredList.filter((d) => d.reason === "budget_exhausted").length;
+    const deferredByQueueCapCount = deferredList.filter((d) => d.reason === "queue_cap_limit").length;
+    const candidatesTotal = queueTracker.seenIds.size;
+    const candidatesUnresolved = deferredList.length;
+    const candidatesProcessed = [...queueTracker.seenIds].filter((id) => !queueTracker.deferredMap.has(id)).length;
+    const queueCapReached = deferredByQueueCapCount > 0;
+    const allUnfetchedScopes = [...new Set([...budgetRef.exhaustedScopes, ...queueTracker.queueCapScopes])].slice(0, 24);
+    const finalBreakdown = {
+      ...(computed.incomplete_breakdown || {
+        origin_only_fragments: 0,
+        destination_only_fragments: 0,
+        relevant_incomplete_voyages: computed.incomplete_voyages_count || 0
+      }),
+      unresolved_rotation_candidates: candidatesUnresolved
+    };
+
     const totalAnyTier =
       (computed.total_found?.direct || 0) +
       (computed.total_found?.transshipment1 || 0) +
@@ -2523,10 +2730,13 @@ export function createSitcSyncService({
       ? (snap?.voyages?.length ? "stale_snapshot_fallback" : "api_failed")
       : budgetRef.exhausted
         ? (totalAnyTier > 0 ? "partial_budget_exhausted" : "budget_exhausted_empty")
-        : (queryStats.chunks_failed > 0 || computed.incomplete_voyages_count > 0 || (computed.query_pair_only_count || 0) > 0 ? "partial" : "complete");
+        : (queryStats.chunks_failed > 0 || (computed.incomplete_voyages_count || 0) > 0 || candidatesUnresolved > 0 || (computed.query_pair_only_schedules_count || 0) > 0
+          ? (queueCapReached && queryStats.chunks_failed === 0 && totalAnyTier > 0 ? "partial_queue_capped" : "partial")
+          : "complete");
 
     const result = {
       ...computed,
+      incomplete_breakdown: finalBreakdown,
       query_window: {
         date_from: effFrom,
         date_to: clampedTo,
@@ -2541,16 +2751,37 @@ export function createSitcSyncService({
         budget_used: budgetRef.used,
         budget_max: budgetRef.max,
         budget_exhausted: Boolean(budgetRef.exhausted),
-        unfetched_scopes: [...budgetRef.exhaustedScopes].slice(0, 12),
+        unfetched_scopes: allUnfetchedScopes,
         query_pair_only_count: computed.query_pair_only_count || 0,
+        query_pair_only_schedules_count: computed.query_pair_only_schedules_count || 0,
         full_rotation_recovered_count: recoveryStats.v21Recovered + recoveryStats.ebusRecovered,
         ebus_recovered_count: recoveryStats.ebusRecovered,
         ebus_error_count: recoveryStats.ebusErrors,
+        candidates_total: candidatesTotal,
+        candidates_processed: candidatesProcessed,
+        candidates_unresolved: candidatesUnresolved,
+        deferred_by_budget: deferredByBudgetCount,
+        deferred_by_queue_cap: deferredByQueueCapCount,
+        queue_cap_reached: queueCapReached,
+        recovery_queue: {
+          candidates_total: candidatesTotal,
+          candidates_processed: candidatesProcessed,
+          candidates_live_fetched: queueTracker.processedIds.size,
+          candidates_cached_reused: queueTracker.cachedReusedIds.size,
+          candidates_succeeded: queueTracker.succeededIds.size,
+          candidates_unresolved: candidatesUnresolved,
+          deferred_by_budget: deferredByBudgetCount,
+          deferred_by_queue_cap: deferredByQueueCapCount,
+          queue_cap_reached: queueCapReached,
+          batch_limit: defaultRecoveryBatchMax,
+          deferred_candidates: deferredList.slice(0, 24)
+        },
         partial_failure: queryStats.chunks_failed > 0,
         all_failed: allFailed,
         error_codes: [...queryStats.error_codes],
         data_completeness: dataCompleteness,
         incomplete_voyages_count: computed.incomplete_voyages_count || 0,
+        incomplete_breakdown: finalBreakdown,
         imprecise_date_transfers_skipped: computed.imprecise_date_transfers_skipped || 0,
         ambiguous_schedules_count: computed.ambiguous_schedules_count || 0,
         merged_voyages_count: mergedSnap.voyages.length,
@@ -2558,7 +2789,7 @@ export function createSitcSyncService({
       }
     };
 
-    if (queryStats.chunks_failed === 0 && !budgetRef.exhausted) {
+    if (queryStats.chunks_failed === 0 && !budgetRef.exhausted && candidatesUnresolved === 0) {
       if (extendedRangeCache.size >= 120) {
         const oldestKey = extendedRangeCache.keys().next().value;
         if (oldestKey !== undefined) extendedRangeCache.delete(oldestKey);
