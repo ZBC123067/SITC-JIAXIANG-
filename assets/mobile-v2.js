@@ -134,7 +134,6 @@
       <nav class="mobile-primary-nav" id="mobilePrimaryNav" aria-label="Primary services">
         <button class="mobile-primary-tab active" type="button" data-mobile-action="search">${icon("search")}<span data-mobile-label="search"></span></button>
         <button class="mobile-primary-tab" type="button" data-mobile-action="vessel">${icon("tracking")}<span data-mobile-label="vessel"></span></button>
-        <button class="mobile-primary-tab" type="button" data-mobile-action="map">${icon("map")}<span data-mobile-label="map"></span></button>
         <button class="mobile-primary-tab" type="button" data-mobile-action="tracking">${icon("booking")}<span data-mobile-label="tracking"></span></button>
       </nav>`;
 
@@ -259,22 +258,21 @@
   }
 
   function setMobileScreen(screen) {
-    lastMobileScreen = screen;
-    document.body.dataset.mobileScreen = screen;
+    const effectiveScreen = screen === "map" ? "search" : screen;
+    lastMobileScreen = effectiveScreen;
+    document.body.dataset.mobileScreen = effectiveScreen;
 
-    if (screen === "tracking") {
+    if (effectiveScreen === "tracking") {
       switchLegacyView("tracking");
       setActiveTab("tracking");
-    } else if (screen === "vessel") {
+    } else if (effectiveScreen === "vessel") {
       switchLegacyView("vessel");
       setActiveTab("vessel");
-    } else if (screen === "map") {
-      setActiveTab("map");
     } else {
       switchLegacyView("schedule");
-      setActiveTab(screen === "booking" ? "booking" : "search");
+      setActiveTab(effectiveScreen === "booking" ? "booking" : "search");
     }
-    window.dispatchEvent(new CustomEvent("sitc:mobile-screen", { detail: { screen } }));
+    window.dispatchEvent(new CustomEvent("sitc:mobile-screen", { detail: { screen: effectiveScreen } }));
     setTimeout(() => window.dispatchEvent(new Event("resize")), 180);
   }
 
@@ -571,7 +569,7 @@
   function registerServiceWorker() {
     if (!("serviceWorker" in navigator) || location.protocol === "file:") return;
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("./service-worker.js?v=23", { updateViaCache: "none" }).catch((error) => {
+      navigator.serviceWorker.register("./service-worker.js?v=25", { updateViaCache: "none" }).catch((error) => {
         console.warn("SITC JIAXIANG Booking service worker registration failed", error);
       });
     });

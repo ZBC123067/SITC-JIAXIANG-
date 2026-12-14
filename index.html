@@ -323,6 +323,169 @@
     }
     .intent-confirm-btn:hover{border-color:var(--blue);background:color-mix(in srgb,var(--blue) 8%,var(--surface))}
     .intent-confirm-btn small{display:block;font-size:8.5px;color:var(--muted);font-weight:700}
+
+    /* P10-R3 Unified Document Intake & Shipment Draft Summary */
+    .schedule-query-card{position:relative}
+    .schedule-query-card.is-dragover{
+      border-color:var(--blue)!important;
+      box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 22%,transparent),0 14px 32px rgba(0,122,255,.16)!important
+    }
+    .intake-drop-overlay{
+      position:absolute;z-index:110;inset:4px;display:none;place-items:center;border-radius:17px;
+      border:2px dashed var(--blue);background:color-mix(in srgb,var(--surface) 92%,var(--blue));
+      color:var(--blue);font-size:12px;font-weight:900;pointer-events:none;backdrop-filter:blur(8px)
+    }
+    .schedule-query-card.is-dragover .intake-drop-overlay{display:grid}
+    .intake-strip{
+      display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;
+      padding:5px 7px;border-radius:12px;
+      border:1px dashed color-mix(in srgb,var(--blue) 32%,var(--line));
+      background:color-mix(in srgb,var(--blue) 5%,var(--surface))
+    }
+    .intake-strip-label{
+      min-width:0;display:flex;align-items:center;gap:5px;font-size:10.5px;font-weight:850;color:var(--text);
+      white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+    }
+    .intake-strip-label svg{width:14px;height:14px;flex:0 0 auto;fill:none;stroke:var(--blue);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+    .intake-strip-label small{color:var(--muted);font-size:9.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis}
+    .intake-strip-actions{display:flex;align-items:center;gap:4px;flex:0 0 auto}
+    .intake-action-btn{
+      min-height:27px;display:inline-flex;align-items:center;gap:4px;padding:0 9px;
+      border:1px solid color-mix(in srgb,var(--blue) 28%,var(--line));border-radius:999px;
+      background:var(--surface);color:var(--blue);font-size:10px;font-weight:850;cursor:pointer;white-space:nowrap;
+      transition:background .15s ease,border-color .15s ease,transform .12s ease
+    }
+    .intake-action-btn:hover{border-color:var(--blue);background:color-mix(in srgb,var(--blue) 10%,var(--surface))}
+    .intake-action-btn:active{transform:scale(.97)}
+    .intake-action-btn.primary-pill{
+      border-color:transparent;color:#fff;background:linear-gradient(180deg,#2696ff,var(--blue));
+      box-shadow:0 4px 12px rgba(0,122,255,.22)
+    }
+    .intake-camera-btn{display:none}
+    .intake-paste-panel{
+      margin-bottom:7px;padding:8px;border-radius:13px;
+      border:1px solid color-mix(in srgb,var(--blue) 26%,var(--line));background:var(--surface)
+    }
+    .intake-paste-panel.hidden{display:none}
+    .intake-paste-textarea{
+      width:100%;min-height:84px;max-height:170px;resize:vertical;padding:7px 9px;
+      border:1px solid var(--line);border-radius:10px;background:color-mix(in srgb,var(--bg) 55%,var(--surface));
+      color:var(--text);font:700 10.5px/1.48 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;outline:0
+    }
+    .intake-paste-textarea:focus{border-color:var(--blue);background:var(--surface)}
+    .intake-paste-foot{
+      display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px
+    }
+    .intake-paste-foot small{color:var(--muted);font-size:9.5px;font-weight:700}
+    .intake-paste-btns{display:flex;align-items:center;gap:5px}
+
+    .shipment-draft-card{
+      margin-bottom:6px;padding:7px 9px;border-radius:13px;
+      border:1px solid color-mix(in srgb,var(--blue) 26%,var(--line));
+      background:linear-gradient(155deg,color-mix(in srgb,var(--blue) 6%,var(--surface)),var(--surface));
+      box-shadow:0 6px 18px rgba(18,46,82,.07)
+    }
+    .schedule-query-card.has-active-draft .quick-lane-strip,
+    .schedule-query-card.has-active-draft .intent-search-wrap,
+    .schedule-query-card.has-active-draft .route-stack,
+    .schedule-query-card.has-active-draft .date-quick-bar:not(.force-show){
+      display:none
+    }
+    .schedule-query-card.has-active-draft .route-stack{
+      padding:3px 4px
+    }
+    .schedule-query-card.has-active-draft .route-field{
+      min-height:40px;padding:3px 5px
+    }
+    .schedule-query-card.has-active-draft .date-quick-bar{
+      margin-top:5px
+    }
+    .schedule-query-card.has-active-draft .query-window-badge{
+      margin-top:5px;padding:3px 8px;font-size:9.5px
+    }
+    .shipment-draft-card.hidden{display:none}
+    .draft-loading-row{
+      display:flex;align-items:center;gap:8px;font-size:11px;font-weight:850;color:var(--blue);padding:2px 0
+    }
+    .draft-spinner{
+      width:14px;height:14px;border:2px solid color-mix(in srgb,var(--blue) 24%,transparent);
+      border-top-color:var(--blue);border-radius:50%;animation:draftSpin .75s linear infinite;flex:0 0 auto
+    }
+    @keyframes draftSpin{to{transform:rotate(360deg)}}
+    .draft-head{
+      display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap
+    }
+    .draft-head-title{
+      display:flex;align-items:center;gap:6px;min-width:0;font-size:11px;font-weight:900;color:var(--text)
+    }
+    .draft-badge{
+      padding:2px 7px;border-radius:999px;font-size:9px;font-weight:850;white-space:nowrap;
+      color:var(--green);background:color-mix(in srgb,var(--green) 13%,transparent)
+    }
+    .draft-badge.warn{color:#b45309;background:rgba(245,158,11,.15)}
+    .draft-badge.info{color:var(--blue);background:color-mix(in srgb,var(--blue) 12%,transparent)}
+    .draft-head-tools{display:flex;align-items:center;gap:5px}
+    .draft-tool-btn{
+      min-height:24px;padding:0 7px;border:1px solid var(--line);border-radius:999px;
+      background:var(--surface);color:var(--muted);font-size:9.5px;font-weight:800;cursor:pointer
+    }
+    .draft-tool-btn:hover{color:var(--blue);border-color:color-mix(in srgb,var(--blue) 38%,var(--line))}
+    .draft-confirm-stack{display:grid;gap:6px;margin-top:7px}
+    .draft-confirm-box{
+      padding:7px 9px;border-radius:11px;
+      border:1px solid rgba(245,158,11,.48);background:rgba(245,158,11,.09)
+    }
+    .draft-confirm-box-title{font-size:10px;font-weight:850;color:#b45309;margin-bottom:5px;line-height:1.38}
+    .draft-confirm-opts{display:flex;flex-wrap:wrap;gap:5px}
+    .draft-pills-bar{
+      display:flex;flex-wrap:wrap;gap:5px;margin-top:7px
+    }
+    .draft-pill{
+      display:inline-flex;align-items:center;gap:4px;min-height:25px;max-width:100%;padding:2px 8px;
+      border:1px solid color-mix(in srgb,var(--blue) 22%,var(--line));border-radius:999px;
+      background:var(--surface);color:var(--text);font-size:10px;font-weight:800;cursor:pointer;
+      white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+    }
+    .draft-pill:hover{border-color:var(--blue);color:var(--blue)}
+    .draft-pill small{color:var(--muted);font-size:9px;font-weight:750}
+    .draft-pill.missing{border-style:dashed;border-color:rgba(245,158,11,.55);color:#b45309;background:rgba(245,158,11,.07)}
+    .draft-inline-editor{
+      display:flex;align-items:center;gap:5px;margin-top:6px;padding:6px;border-radius:10px;
+      border:1px solid color-mix(in srgb,var(--blue) 35%,var(--line));background:var(--surface)
+    }
+    .draft-inline-editor input{
+      flex:1;min-width:0;min-height:28px;padding:0 8px;border:1px solid var(--line);border-radius:8px;
+      background:color-mix(in srgb,var(--bg) 50%,var(--surface));color:var(--text);font-size:11px;font-weight:750;outline:0
+    }
+    .draft-quote-strip{
+      margin-top:6px;padding:5px 8px;border-radius:9px;font-size:9.5px;font-weight:750;line-height:1.4;
+      color:var(--muted);background:color-mix(in srgb,var(--bg) 68%,var(--surface));
+      display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap
+    }
+    .draft-quote-strip.ready{
+      color:var(--text);background:color-mix(in srgb,var(--green) 8%,var(--surface));
+      border:1px solid color-mix(in srgb,var(--green) 24%,var(--line))
+    }
+    .draft-details-panel{
+      margin-top:7px;padding-top:7px;border-top:1px solid var(--line);display:grid;gap:6px
+    }
+    .draft-details-panel.hidden{display:none}
+    .draft-kv-grid{
+      display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px;font-size:9.5px
+    }
+    .draft-kv-item{
+      padding:4px 6px;border-radius:8px;background:color-mix(in srgb,var(--bg) 62%,var(--surface));min-width:0
+    }
+    .draft-kv-item small{display:block;color:var(--muted);font-size:8.5px;font-weight:750}
+    .draft-kv-item b{display:block;margin-top:1px;font-size:9.5px;overflow-wrap:anywhere}
+    .draft-source-box{
+      padding:6px 8px;border-radius:9px;border:1px dashed var(--line);
+      background:color-mix(in srgb,var(--bg) 55%,var(--surface));font-size:9px;color:var(--muted)
+    }
+    .draft-source-box pre{
+      margin:4px 0 0;max-height:96px;overflow:auto;white-space:pre-wrap;word-break:break-word;
+      font:650 9px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--text)
+    }
     .quick-lane-head{
       display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap
     }
@@ -1952,7 +2115,7 @@
 }
 
   </style>
-  <link rel="stylesheet" href="./assets/mobile-v2.css?v=23" />
+  <link rel="stylesheet" href="./assets/mobile-v2.css?v=25" />
   <style id="mobileEmergencyLayout">
     /* Built-in mobile fallback: prevents the desktop map layout appearing when an old CSS/JS file is cached. */
     @media (max-width:900px), (pointer:coarse) and (hover:none) and (max-width:1180px){
@@ -2156,12 +2319,44 @@
 
       <div class="workspace-body">
         <section class="view active" id="scheduleView">
-          <div class="query-card schedule-query-card">
+          <div class="query-card schedule-query-card" id="scheduleQueryCard">
+            <div class="intake-drop-overlay" id="intakeDropOverlay" aria-hidden="true">📄 松开即可自动提取订舱资料并查询船期</div>
             <form id="scheduleForm">
+              <div class="intake-strip" id="intakeDropZone">
+                <div class="intake-strip-label" title="支持直接拖放或上传 PDF、Excel (.xlsx/.csv)、Word (.docx)、图片/拍照及粘贴订舱资料">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M12 18v-6M9.5 14.5 12 12l2.5 2.5"/></svg>
+                  <span data-i18n="intakeEntryLabel">上传订舱资料，或直接粘贴货物信息</span>
+                </div>
+                <div class="intake-strip-actions">
+                  <input type="file" id="intakeFileInput" class="hidden" multiple accept=".pdf,.xlsx,.csv,.docx,.png,.jpg,.jpeg,.webp,.txt,.eml,application/pdf,image/*" />
+                  <input type="file" id="intakeCameraInput" class="hidden" accept="image/*" capture="environment" />
+                  <button type="button" class="intake-action-btn primary-pill" id="intakeUploadBtn" title="选择 PDF / Excel / Word / 图片 (支持多选)">
+                    <span data-i18n="intakeUploadBtn">上传资料</span>
+                  </button>
+                  <button type="button" class="intake-action-btn intake-camera-btn" id="intakeCameraBtn" title="拍照上传订舱单">
+                    <span data-i18n="intakeCameraBtn">拍照</span>
+                  </button>
+                  <button type="button" class="intake-action-btn" id="intakePasteToggleBtn" aria-expanded="false" title="粘贴订舱托书或邮件内容">
+                    <span data-i18n="intakePasteBtn">粘贴</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="intake-paste-panel hidden" id="intakePastePanel">
+                <textarea class="intake-paste-textarea" id="intakePasteTextarea" spellcheck="false" placeholder="在此粘贴完整或部分订舱资料、货代托书或邮件正文（如 POL / POD / ETD / Shipper / 箱型箱量 / 毛重 / 品名 等），也可直接粘贴截图…"></textarea>
+                <div class="intake-paste-foot">
+                  <small data-i18n="intakePasteHint">支持 PDF / Excel / Word / 图片多文件拖放或 Ctrl+V 直接粘贴</small>
+                  <div class="intake-paste-btns">
+                    <button type="button" class="draft-tool-btn" id="intakePasteCancelBtn">收起</button>
+                    <button type="button" class="intake-action-btn primary-pill" id="intakePasteSubmitBtn">智能识别并查船期</button>
+                  </div>
+                </div>
+              </div>
+
               <div class="intent-search-wrap" id="intentSearchWrap">
                 <div class="intent-search-box">
                   <svg class="intent-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
-                  <input class="intent-search-input" id="intentSearchInput" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="intentSuggestList" placeholder="一句话查船期：古晋到上海 下周 / KCH to SHA / 巴生到香港" />
+                  <input class="intent-search-input" id="intentSearchInput" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="intentSuggestList" placeholder="直接 Ctrl+V 粘贴订舱资料，或一句话查船期：古晋到上海 下周" />
                   <span class="intent-state-badge hidden" id="intentStateBadge"></span>
                   <button type="button" class="intent-clear-btn hidden" id="intentClearBtn" aria-label="清空搜索" title="清空搜索">×</button>
                 </div>
@@ -2169,6 +2364,7 @@
               </div>
               <div class="intent-token-bar hidden" id="intentTokenBar" aria-label="已识别查询条件"></div>
               <div class="intent-confirm-card hidden" id="intentConfirmCard" role="region" aria-live="polite"></div>
+              <div class="shipment-draft-card hidden" id="shipmentDraftCard" role="region" aria-live="polite" aria-label="已识别业务资料草稿"></div>
 
               <div class="quick-lane-strip" id="quickLaneStrip">
                 <div class="quick-lane-head">
@@ -2697,7 +2893,7 @@
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="./assets/sitc-live-app.js?v=23"></script>
-  <script src="./assets/mobile-v2.js?v=23"></script>
+  <script src="./assets/sitc-live-app.js?v=25"></script>
+  <script src="./assets/mobile-v2.js?v=25"></script>
 </body>
 </html>

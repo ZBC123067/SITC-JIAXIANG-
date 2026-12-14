@@ -9,6 +9,11 @@
     "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
-    "@arcnautical/maritime-routing": "^1.0.1"
+    "@arcnautical/maritime-routing": "^1.0.1",
+    "busboy": "^1.6.0",
+    "fflate": "^0.8.4",
+    "mammoth": "^1.13.1",
+    "tesseract.js": "^7.0.0",
+    "unpdf": "^3.0.0"
   }
 }
