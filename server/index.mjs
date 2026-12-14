@@ -8,6 +8,8 @@ import { createPortSearchService } from "./lib/port-search.mjs";
 import { createEbusinessClient } from "./lib/ebusiness-client.mjs";
 import { buildScheduleExcelXml, buildBatchTrackingExcelXml } from "./lib/excel-export.mjs";
 import { createMaritimeRouter } from "./lib/maritime-router.mjs";
+import { createIntakeService } from "./lib/intake/intake-service.mjs";
+import { IntakeSecurityError } from "./lib/intake/file-security.mjs";
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -98,7 +100,8 @@ export function createAppServer({
   client = null,
   portSearchService = null,
   ebusinessClient = null,
-  maritimeRouter = null
+  maritimeRouter = null,
+  intakeService = null
 } = {}) {
   const sitcClient = client || createSitcClient({
     cacheDir: path.join(rootDir, "server/.cache")
@@ -116,6 +119,28 @@ export function createAppServer({
     getCoordRegistry: () => (typeof sitcSync.loadCoordRegistry === "function" ? sitcSync.loadCoordRegistry() : {})
   });
   const seaRouter = maritimeRouter || createMaritimeRouter({});
+  const docIntake = intakeService || createIntakeService({
+    rootDir,
+    getPortsContext: async () => {
+      const [{ snapshot }, registry] = await Promise.all([
+        sitcSync.getNetworkSnapshot(),
+        typeof sitcSync.loadCoordRegistry === "function" ? sitcSync.loadCoordRegistry() : Promise.resolve({})
+      ]);
+      const portsMap = { ...(registry || {}), ...(snapshot?.ports || {}) };
+      for (const [k, reg] of Object.entries(registry || {})) {
+        if (portsMap[k] && reg?.port_name_cn && (!portsMap[k].port_name_cn || portsMap[k].port_name_cn === portsMap[k].port_name)) {
+          portsMap[k] = { ...portsMap[k], port_name_cn: reg.port_name_cn };
+        }
+      }
+      const activePortCodes = new Set();
+      for (const v of snapshot?.voyages || []) {
+        for (const pc of v.port_calls || []) {
+          if (pc.portCode) activePortCodes.add(String(pc.portCode).toUpperCase());
+        }
+      }
+      return { portsMap, activePortCodes };
+    }
+  });
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -586,6 +611,27 @@ export function createAppServer({
           meta: result.meta,
           stats: result.snapshot?.stats || null
         });
+        return;
+      }
+
+      if (pathname === "/api/intake/capabilities" && req.method === "GET") {
+        sendJson(res, 200, docIntake.getCapabilities());
+        return;
+      }
+
+      if (pathname === "/api/intake/parse" && req.method === "POST") {
+        try {
+          const payload = await docIntake.handleHttpParseRequest(req);
+          sendJson(res, 200, payload);
+        } catch (err) {
+          const status = err instanceof IntakeSecurityError ? (err.statusCode || 400) : 400;
+          const code = err?.code || "INTAKE_PARSE_ERROR";
+          sendJson(res, status, {
+            ok: false,
+            code,
+            message: err?.message || "资料识别失败，请检查文件格式或内容"
+          });
+        }
         return;
       }
 

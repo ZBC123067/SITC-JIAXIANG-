@@ -5,10 +5,16 @@
   const $ = (id) => document.getElementById(id);
 
   let intentEngine = null;
+  let draftEngine = null;
   try {
-    intentEngine = await import(new URL("./assets/intent-search.js?v=24", document.baseURI).href);
+    intentEngine = await import(new URL("./assets/intent-search.js?v=25", document.baseURI).href);
   } catch (err) {
     console.warn("[sitc-live] Intent search module load failed:", err);
+  }
+  try {
+    draftEngine = await import(new URL("./assets/shipment-draft.js?v=25", document.baseURI).href);
+  } catch (err) {
+    console.warn("[sitc-live] Shipment draft module load failed:", err);
   }
 
   // Live API-driven state (no hardcoded demo schedules, vessels, or B/L records)
@@ -190,7 +196,12 @@
       routeUnavailable: "路线暂不可绘制（海上路径不可达或缺乏核验港口坐标，已禁止直线穿越陆地）",
       capPlanned: "计划船期 ETA/ETD · 官网原历时间",
       noRateYet: "待报价 (P3)",
-      ratePendingNote: "当前聚焦 SITC 真实船期路由与计划航线模拟；正式报价将在后续阶段接入"
+      ratePendingNote: "当前聚焦 SITC 真实船期路由与计划航线模拟；正式报价将在后续阶段接入",
+      intakeEntryLabel: "上传订舱资料，或直接粘贴货物信息",
+      intakeUploadBtn: "上传资料",
+      intakeCameraBtn: "拍照",
+      intakePasteBtn: "粘贴",
+      intakePasteHint: "支持 PDF / Excel / Word / 图片多文件拖放或 Ctrl+V 直接粘贴"
     },
     en: {
       scheduleTab: "Schedules & Network",
@@ -353,7 +364,12 @@
       routeUnavailable: "Maritime route unavailable (land avoidance enforced, no straight-line fallback)",
       capPlanned: "Planned ETA/ETD · Official Raw Time",
       noRateYet: "Quote pending (P3)",
-      ratePendingNote: "Showing live SITC multi-leg schedules and time-driven route simulation"
+      ratePendingNote: "Showing live SITC multi-leg schedules and time-driven route simulation",
+      intakeEntryLabel: "Upload booking docs or paste cargo details",
+      intakeUploadBtn: "Upload",
+      intakeCameraBtn: "Camera",
+      intakePasteBtn: "Paste",
+      intakePasteHint: "Drag & drop PDF / Excel / Word / Images or paste with Ctrl+V"
     }
   };
 
@@ -390,6 +406,15 @@
       confirmedOverrides: { originPortCode: null, destinationPortCode: null, dateFrom: null, dateTo: null, dateLabel: null, routePreference: null, sortPreference: null },
       lastExecutedSignature: "",
       lastExecutedRawQuery: ""
+    },
+    draftIntake: {
+      loading: false,
+      loadingMessage: "",
+      error: null,
+      draft: null,
+      detailsOpen: false,
+      editingField: null,
+      lastAutoSearchedSig: ""
     },
     quickLaneTab: "recent",
     expandedDetailIds: new Set(),
@@ -626,7 +651,7 @@
   }
 
   function mapVisible() {
-    return desktopMapEnabled() || document.body.dataset.mobileScreen === "map";
+    return desktopMapEnabled();
   }
 
   function switchTheme() {
@@ -2634,6 +2659,7 @@
     }
     updateSelectedScheduleCard(schedule.id);
     renderFloatingSchedule(schedule);
+    if (state.draftIntake?.draft) renderShipmentDraftCard();
     if (showCard && state.view === "schedule") setFloatingCardVisible(true);
     const uiState = deriveQueryCompletenessUiState();
     const zh = state.lang === "zh";
@@ -2996,6 +3022,16 @@
       const simLabel = (isQueryPairOnly || s.sea_route_status === "blocked_incomplete_rotation" || s.sea_route_status === "unavailable")
         ? (zh ? "说明" : "Info")
         : (zh ? "🗺️ 轨迹" : "🗺️ Map");
+      const activeDraft = state.draftIntake?.draft;
+      const draftCntrSummary = activeDraft?.flat_fields?.container_summary || "";
+      const draftCntrChip = draftCntrSummary
+        ? `<span class="tag price" data-draft-cntr-tag="1">📦 ${escapeHtml(draftCntrSummary.replace(/\*/g, "×"))}</span>`
+        : "";
+      const reqVessel = activeDraft?.routing?.requested_vessel?.value || "";
+      const matchesRequestedVessel = reqVessel && (s.legs || []).some((l) => String(l.vessel || "").toUpperCase().includes(reqVessel));
+      const reqVesselChip = matchesRequestedVessel
+        ? `<span class="tag evidence-ok">★ ${escapeHtml(zh ? "匹配意向船名" : "Requested Vessel")}</span>`
+        : "";
 
       return `
         <article class="schedule-card ${isActive ? "active" : ""} ${isExpanded ? "open" : ""}" data-id="${escapeHtml(s.id)}">
@@ -3011,6 +3047,8 @@
           <div class="schedule-row-2">
             <span class="schedule-vessel-label">🚢 ${escapeHtml(vesselsTag)}</span>
             ${waitChip}
+            ${draftCntrChip}
+            ${reqVesselChip}
             ${evidenceBadge}
             ${routeWarnBadge}
           </div>
@@ -3564,6 +3602,369 @@
       return;
     }
     showToast(state.lang === "zh" ? "请同时包含起运港和目的港，如“古晋到上海 下周”" : "Enter origin and destination, e.g. Kuching to Shanghai");
+  }
+
+  /* ==========================================================================
+   * P10-R3: Unified Document Intake & Shipment Draft Controller
+   * ========================================================================== */
+  function formatSourceBadge(src = {}) {
+    const zh = state.lang === "zh";
+    switch (src.kind) {
+      case "pdf": return src.is_scanned_or_image ? (zh ? "扫描PDF OCR" : "Scanned PDF") : "PDF";
+      case "xlsx": return "Excel";
+      case "csv": return "CSV";
+      case "docx": return "Word";
+      case "image": return zh ? "图片OCR" : "Image OCR";
+      case "eml": return zh ? "邮件" : "Email";
+      case "pasted_text": return zh ? "粘贴资料" : "Pasted";
+      default: return (src.kind || "DOC").toUpperCase();
+    }
+  }
+
+  function renderShipmentDraftCard() {
+    const card = $("shipmentDraftCard");
+    const qCard = $("scheduleQueryCard") || document.querySelector(".schedule-query-card");
+    if (!card) return;
+    const di = state.draftIntake;
+    const zh = state.lang === "zh";
+    qCard?.classList.toggle("has-active-draft", Boolean(di.draft));
+
+    if (di.loading) {
+      card.classList.remove("hidden");
+      card.innerHTML = `
+        <div class="draft-loading-row" data-draft-state="loading">
+          <span class="draft-spinner" aria-hidden="true"></span>
+          <span>${escapeHtml(di.loadingMessage || (zh ? "正在识别资料……" : "Recognizing booking documents…"))}</span>
+        </div>`;
+      return;
+    }
+
+    if (di.error && !di.draft) {
+      card.classList.remove("hidden");
+      card.innerHTML = `
+        <div class="draft-head" data-draft-state="error">
+          <div class="draft-head-title" style="color:var(--red)">⚠️ ${escapeHtml(di.error)}</div>
+          <button type="button" class="draft-tool-btn" data-draft-action="clear">${escapeHtml(zh ? "关闭" : "Dismiss")}</button>
+        </div>`;
+      return;
+    }
+
+    const draft = di.draft;
+    if (!draft) {
+      card.classList.add("hidden");
+      card.innerHTML = "";
+      return;
+    }
+
+    const val = draft.validation || {};
+    const prompts = val.confirmation_prompts || [];
+    const qr = val.quote_readiness || {};
+    const sr = val.schedule_readiness || {};
+    const recCount = val.recognized_fields_count || 0;
+    const srcTags = (draft.sources || []).map((s) => formatSourceBadge(s)).join(" + ");
+
+    const statusSummary = sr.ready
+      ? (zh ? `已识别 ${recCount} 项资料 · 已自动匹配船期` : `Recognized ${recCount} fields · Schedules matched`)
+      : (zh ? `已识别 ${recCount} 项资料 · 请确认 ${prompts.filter((p) => p.blocking_schedule).length || prompts.length} 项待定条件` : `Recognized ${recCount} fields · Confirm pending items`);
+
+    const coreBadgeText = qr.core_fields_ready
+      ? (zh ? "报价必填 5/5 齐全" : "Quote Core 5/5")
+      : (zh ? `报价必填 ${(qr.core_present || []).length}/5` : `Quote Core ${(qr.core_present || []).length}/5`);
+
+    const confirmHtml = prompts.map((p) => {
+      if (p.kind === "port_candidates") {
+        const btns = (p.candidates || []).slice(0, 6).map((c) => {
+          const schedNote = c.has_schedule ? (zh ? "近期有航次" : "Active") : (zh ? "快照无直挂" : "No direct");
+          return `<button type="button" class="intent-confirm-btn" data-draft-confirm="port" data-draft-role="${escapeHtml(p.role)}" data-draft-code="${escapeHtml(c.port_code)}">
+            ${escapeHtml(c.port_name_cn || c.port_name || c.port_code)} · ${escapeHtml(c.port_code)}
+            <small>${escapeHtml(c.port_name || "")} · ${escapeHtml(schedNote)}</small>
+          </button>`;
+        }).join("");
+        return `<div class="draft-confirm-box" data-draft-prompt="${escapeHtml(p.id)}">
+          <div class="draft-confirm-box-title">⚠️ ${escapeHtml(p.title)}</div>
+          <div class="draft-confirm-opts">${btns}</div>
+        </div>`;
+      }
+      if (p.kind === "port_picker") {
+        return `<div class="draft-confirm-box" data-draft-prompt="${escapeHtml(p.id)}">
+          <div class="draft-confirm-box-title">⚠️ ${escapeHtml(p.title)}</div>
+          <div class="draft-confirm-opts">
+            <button type="button" class="intent-confirm-btn" data-draft-edit="${escapeHtml(p.field)}">${escapeHtml(zh ? `点击输入/修改${p.role === "origin" ? "起运港" : "目的港"}` : "Specify port")}</button>
+          </div>
+        </div>`;
+      }
+      if (p.kind === "date_candidates") {
+        const btns = (p.candidates || []).map((c) => `
+          <button type="button" class="intent-confirm-btn" data-draft-confirm="date" data-draft-from="${escapeHtml(c.from)}" data-draft-to="${escapeHtml(c.to)}" data-draft-iso="${escapeHtml(c.iso_date || c.from)}">
+            ${escapeHtml(c.label)}
+          </button>`).join("");
+        return `<div class="draft-confirm-box" data-draft-prompt="${escapeHtml(p.id)}">
+          <div class="draft-confirm-box-title">⚠️ ${escapeHtml(p.title)}</div>
+          <div class="draft-confirm-opts">${btns}</div>
+        </div>`;
+      }
+      if (p.kind === "unit_candidates") {
+        const btns = (p.candidates || []).map((c) => `
+          <button type="button" class="intent-confirm-btn" data-draft-confirm="unit" data-draft-unit="${escapeHtml(c.unit)}">
+            ${escapeHtml(c.label)}
+          </button>`).join("");
+        return `<div class="draft-confirm-box" data-draft-prompt="${escapeHtml(p.id)}">
+          <div class="draft-confirm-box-title">⚠️ ${escapeHtml(p.title)}</div>
+          <div class="draft-confirm-opts">${btns}</div>
+        </div>`;
+      }
+      return `<div class="draft-confirm-box" data-draft-prompt="${escapeHtml(p.id)}">
+        <div class="draft-confirm-box-title">⚠️ ${escapeHtml(p.title)}</div>
+        <div class="draft-confirm-opts">
+          <button type="button" class="intent-confirm-btn" data-draft-edit="${escapeHtml(p.field)}">${escapeHtml(zh ? "点击确认修改" : "Edit")}</button>
+        </div>
+      </div>`;
+    }).join("");
+
+    const polLabel = draft.routing.pol.port_code
+      ? `${portName(draft.routing.pol.port_code)} (${draft.routing.pol.port_code})`
+      : (draft.routing.pol.raw || (zh ? "待确认起运港" : "POL pending"));
+    const podLabel = draft.routing.pod.port_code
+      ? `${portName(draft.routing.pod.port_code)} (${draft.routing.pod.port_code})`
+      : (draft.routing.pod.raw || (zh ? "待确认目的港" : "POD pending"));
+    const etdLabel = draft.routing.etd.status === "needs_confirmation"
+      ? `${draft.routing.etd.raw || "ETD"} (${zh ? "待确认" : "Confirm"})`
+      : (draft.routing.etd.iso_date || `${(draft.routing.etd.query_from || "").slice(5)}~${(draft.routing.etd.query_to || "").slice(5)}`);
+    const cntrLabel = draft.flat_fields.container_summary
+      ? draft.flat_fields.container_summary.replace(/\*/g, "×")
+      : (zh ? "补充箱型箱量" : "+ Containers");
+    const gwLabel = draft.cargo.gross_weight.value
+      ? `${Number(draft.cargo.gross_weight.value).toLocaleString()} ${draft.cargo.gross_weight_unit.value || (zh ? "(待确认单位)" : "(unit?)")}`
+      : (zh ? "补充毛重" : "+ Gross Weight");
+    const cargoLabel = draft.cargo.cargo_description.value || (zh ? "补充货物品名" : "+ Commodity");
+    const shipperLabel = draft.cargo.shipper.value || (zh ? "补充发货人抬头" : "+ Shipper");
+
+    const editorField = di.editingField;
+    let editorCurrentVal = "";
+    let editorPlaceholder = "";
+    if (editorField) {
+      const mapVal = {
+        pol: [draft.routing.pol.port_code || draft.routing.pol.raw || "", "输入起运港名称或 5 位代码，如 MYWSP / 巴生西港"],
+        pod: [draft.routing.pod.port_code || draft.routing.pod.raw || "", "输入目的港名称或 5 位代码，如 CNTAO / 青岛"],
+        etd: [draft.routing.etd.iso_date || draft.routing.etd.raw || "", "输入开船日期 YYYY-MM-DD，如 2026-12-20"],
+        containers: [draft.flat_fields.container_summary || "", "输入多箱型组合，如 2*20GP + 1*40HC"],
+        gross_weight: [draft.cargo.gross_weight.value ? `${draft.cargo.gross_weight.value} ${draft.cargo.gross_weight_unit.value || "KG"}` : "", "输入总毛重及单位，如 180900 KG 或 180.9 MT"],
+        cargo_description: [draft.cargo.cargo_description.value || "", "输入货物品名 Cargo Description"],
+        shipper: [draft.cargo.shipper.value || "", "输入发货人抬头 Shipper"]
+      };
+      [editorCurrentVal, editorPlaceholder] = mapVal[editorField] || ["", ""];
+    }
+
+    const editorHtml = editorField ? `
+      <div class="draft-inline-editor" data-editing-field="${escapeHtml(editorField)}">
+        <input type="text" id="draftInlineEditInput" value="${escapeHtml(editorCurrentVal)}" placeholder="${escapeHtml(editorPlaceholder)}" />
+        <button type="button" class="intake-action-btn primary-pill" data-draft-action="save-edit">${escapeHtml(zh ? "保存" : "Save")}</button>
+        <button type="button" class="draft-tool-btn" data-draft-action="cancel-edit">${escapeHtml(zh ? "取消" : "Cancel")}</button>
+      </div>` : "";
+
+    const vvlNote = draft.routing.requested_vessel.value
+      ? `${draft.routing.requested_vessel.value}${draft.routing.requested_voyage.value ? ` ${draft.routing.requested_voyage.value}` : ""}`
+      : null;
+
+    const allDetailItems = [
+      ["Shipper 发货人", draft.cargo.shipper.value],
+      ["Consignee 收货人", draft.cargo.consignee.value],
+      ["Notify 通知人", draft.cargo.notify_party.value],
+      ["Cargo Desc 品名", draft.cargo.cargo_description.value],
+      ["Container 箱型箱量", draft.flat_fields.container_summary],
+      ["Gross Weight 毛重", draft.cargo.gross_weight.value ? `${Number(draft.cargo.gross_weight.value).toLocaleString()} ${draft.cargo.gross_weight_unit.value || ""}` : null],
+      ["Package 件数包装", [draft.cargo.package_count.value, draft.cargo.package_type.value].filter((x) => x !== null && x !== undefined && x !== "").join(" ")],
+      ["Volume 体积(CBM)", draft.cargo.volume_cbm.value !== null ? `${draft.cargo.volume_cbm.value} CBM` : null],
+      ["HS CODE", draft.cargo.hs_code.value],
+      ["Shipping Mark 唛头", draft.cargo.shipping_mark.value],
+      ["Cargo Type 货类", draft.cargo.cargo_type.value],
+      ["Pay Type 付款方式", draft.commercial.pay_type.value],
+      ["Transport Terms 条款", draft.routing.transport_terms.value],
+      ["Requested VVL 意向船次", vvlNote],
+      ["Remark 备注", draft.commercial.remark.value || draft.commercial.remark.raw]
+    ].filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== "");
+
+    const warnHtml = (val.warnings || []).map((w) => `<div style="margin-top:5px;font-size:9.5px;color:#b45309;font-weight:750">⚠️ ${escapeHtml(w)}</div>`).join("");
+
+    const sourcesHtml = (draft.sources || []).map((s) => `
+      <div class="draft-source-box">
+        <div><strong>${escapeHtml(s.filename || (zh ? "粘贴文本原文" : "Pasted Text"))}</strong> · ${escapeHtml(s.parser || s.kind)} · SHA256: <code>${escapeHtml(String(s.sha256 || "").slice(0, 12))}…</code></div>
+        ${s.raw_text_preview ? `<pre>${escapeHtml(s.raw_text_preview.slice(0, 900))}</pre>` : ""}
+      </div>`).join("");
+
+    card.classList.remove("hidden");
+    card.innerHTML = `
+      <div class="draft-head" data-draft-state="ready">
+        <div class="draft-head-title">
+          <span>📋 ${escapeHtml(statusSummary)}</span>
+          ${srcTags ? `<span class="draft-badge info">${escapeHtml(srcTags)}</span>` : ""}
+          <span class="draft-badge ${qr.core_fields_ready ? "" : "warn"}">${escapeHtml(coreBadgeText)}</span>
+        </div>
+        <div class="draft-head-tools">
+          <button type="button" class="draft-tool-btn" data-draft-action="toggle-details">${escapeHtml(di.detailsOpen ? (zh ? "收起详情" : "Hide all") : (zh ? `全部资料 (${allDetailItems.length})` : `All (${allDetailItems.length})`))}</button>
+          <button type="button" class="draft-tool-btn" data-draft-action="clear" title="${escapeHtml(zh ? "清除业务草稿" : "Clear draft")}">×</button>
+        </div>
+      </div>
+
+      ${confirmHtml ? `<div class="draft-confirm-stack">${confirmHtml}</div>` : ""}
+
+      <div class="draft-pills-bar" aria-label="核心字段快捷编辑">
+        <button type="button" class="draft-pill ${draft.routing.pol.port_code ? "" : "missing"}" data-draft-edit="pol" title="点击修改起运港"><small>POL</small>${escapeHtml(polLabel)}</button>
+        <button type="button" class="draft-pill ${draft.routing.pod.port_code ? "" : "missing"}" data-draft-edit="pod" title="点击修改目的港"><small>POD</small>${escapeHtml(podLabel)}</button>
+        <button type="button" class="draft-pill ${draft.routing.etd.status === "needs_confirmation" ? "missing" : ""}" data-draft-edit="etd" title="点击修改开船日期"><small>ETD</small>${escapeHtml(etdLabel)}</button>
+        <button type="button" class="draft-pill ${draft.flat_fields.container_summary ? "" : "missing"}" data-draft-edit="containers" title="点击修改箱型箱量"><small>${zh ? "箱型" : "Cntr"}</small>${escapeHtml(cntrLabel)}</button>
+        <button type="button" class="draft-pill ${(draft.cargo.gross_weight.value && draft.cargo.gross_weight_unit.value) ? "" : "missing"}" data-draft-edit="gross_weight" title="点击修改毛重"><small>${zh ? "毛重" : "GW"}</small>${escapeHtml(gwLabel)}</button>
+        <button type="button" class="draft-pill ${draft.cargo.cargo_description.value ? "" : "missing"}" data-draft-edit="cargo_description" title="点击修改货物品名"><small>${zh ? "品名" : "Cargo"}</small>${escapeHtml(cargoLabel.slice(0, 24))}</button>
+        <button type="button" class="draft-pill ${draft.cargo.shipper.value ? "" : "missing"}" data-draft-edit="shipper" title="点击修改发货人"><small>Shipper</small>${escapeHtml(shipperLabel.slice(0, 22))}</button>
+      </div>
+
+      ${editorHtml}
+      ${warnHtml}
+
+      <div class="draft-quote-strip ${qr.core_fields_ready ? "ready" : ""}">
+        <span>${escapeHtml(qr.message || "")}${vvlNote ? ` · ${zh ? "客户原单船次" : "Requested VVL"}: ${vvlNote}` : ""}</span>
+        ${state.selectedSchedule ? `<button type="button" class="draft-tool-btn" data-draft-action="open-booking" style="color:var(--blue);border-color:color-mix(in srgb,var(--blue) 35%,var(--line))">${escapeHtml(zh ? "预填到订舱单 →" : "Pre-fill Booking →")}</button>` : ""}
+      </div>
+
+      <div class="draft-details-panel ${di.detailsOpen ? "" : "hidden"}" id="draftDetailsPanel">
+        <div class="draft-kv-grid">
+          ${allDetailItems.map(([k, v]) => `<div class="draft-kv-item"><small>${escapeHtml(k)}</small><b>${escapeHtml(String(v))}</b></div>`).join("")}
+        </div>
+        ${sourcesHtml}
+      </div>`;
+  }
+
+  async function syncDraftToScheduleControlsAndSearch(draft, { forceSearch = false } = {}) {
+    if (!draft) return;
+    const polCode = draft.routing?.pol?.port_code || null;
+    const podCode = draft.routing?.pod?.port_code || null;
+    const sr = draft.validation?.schedule_readiness || {};
+
+    if (polCode) {
+      ensureSelectHasPortOption("origin", PORTS[polCode] || polCode);
+      if ($("originSelect")) $("originSelect").value = polCode;
+      syncPortInputDisplay("origin");
+    }
+    if (podCode) {
+      ensureSelectHasPortOption("destination", PORTS[podCode] || podCode);
+      if ($("destinationSelect")) $("destinationSelect").value = podCode;
+      syncPortInputDisplay("destination");
+    }
+    if (sr.query_date_from && sr.query_date_to && draft.routing?.etd?.status !== "needs_confirmation") {
+      if ($("departureDate")) $("departureDate").value = sr.query_date_from;
+      if ($("departureDateTo")) $("departureDateTo").value = sr.query_date_to;
+      state.activeDatePresetKey = null;
+      state.customDateDirty = false;
+      updateDateRangePresetsUi(sr.query_date_from, sr.query_date_to);
+    }
+
+    renderShipmentDraftCard();
+
+    if (sr.ready && polCode && podCode && polCode !== podCode) {
+      const sig = `${draft.draft_id}|${polCode}|${podCode}|${sr.query_date_from}|${sr.query_date_to}`;
+      if (forceSearch || sig !== state.draftIntake.lastAutoSearchedSig) {
+        state.draftIntake.lastAutoSearchedSig = sig;
+        await searchSchedules();
+        renderShipmentDraftCard();
+      }
+    }
+  }
+
+  async function submitIntakePayload({ files = [], pastedText = "" } = {}) {
+    const fileArr = Array.from(files || []).filter(Boolean);
+    const cleanText = String(pastedText || "").trim();
+    if (!fileArr.length && !cleanText) {
+      showToast(state.lang === "zh" ? "请选择文件或粘贴订舱资料" : "Select files or paste booking info");
+      return;
+    }
+
+    // Clear quick single-line intent bar state so UI does not show duplicate confirm cards
+    if ($("intentSearchInput")) $("intentSearchInput").value = "";
+    state.intent.rawQuery = "";
+    state.intent.parsed = null;
+    state.intent.phase = "EMPTY";
+    updateIntentStateBadge();
+    renderIntentTokens();
+    renderIntentConfirmCard();
+    closeIntentSuggest();
+
+    const panel = $("intakePastePanel");
+    panel?.classList.add("hidden");
+    $("intakePasteToggleBtn")?.setAttribute("aria-expanded", "false");
+
+    state.draftIntake.loading = true;
+    state.draftIntake.loadingMessage = state.lang === "zh"
+      ? (fileArr.length ? `正在识别 ${fileArr.length} 份资料……` : "正在识别资料……")
+      : "Recognizing booking details…";
+    state.draftIntake.error = null;
+    state.draftIntake.editingField = null;
+    renderShipmentDraftCard();
+
+    try {
+      const todayIso = localTodayIso();
+      let resp;
+      if (fileArr.length > 0) {
+        const fd = new FormData();
+        fd.append("todayIso", todayIso);
+        if (cleanText) fd.append("text", cleanText);
+        for (const f of fileArr) fd.append("files", f, f.name || "upload");
+        resp = await fetch("./api/intake/parse", { method: "POST", body: fd });
+      } else {
+        resp = await fetch("./api/intake/parse", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: cleanText, todayIso })
+        });
+      }
+
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data || data.ok === false || !data.draft) {
+        throw new Error(data?.message || `资料识别失败 (HTTP ${resp.status})`);
+      }
+
+      let draft = data.draft;
+      if (draftEngine && Object.keys(PORTS).length > 0) {
+        draft = draftEngine.recomputeDraftValidation(draft, {
+          todayIso,
+          hasLiveTariff: false
+        });
+      }
+
+      state.draftIntake.loading = false;
+      state.draftIntake.draft = draft;
+      state.draftIntake.error = null;
+      state.draftIntake.lastAutoSearchedSig = "";
+      renderShipmentDraftCard();
+
+      const recCount = draft.validation?.recognized_fields_count || 0;
+      showToast(state.lang === "zh"
+        ? `已识别 ${recCount} 项资料，正在检查船期条件`
+        : `Recognized ${recCount} items, checking schedule criteria`);
+
+      await syncDraftToScheduleControlsAndSearch(draft, { forceSearch: true });
+    } catch (err) {
+      state.draftIntake.loading = false;
+      state.draftIntake.error = err?.message || "资料识别异常";
+      renderShipmentDraftCard();
+      showToast(state.draftIntake.error);
+    } finally {
+      if ($("intakeFileInput")) $("intakeFileInput").value = "";
+      if ($("intakeCameraInput")) $("intakeCameraInput").value = "";
+    }
+  }
+
+  async function updateCurrentDraftWithAction(action) {
+    if (!state.draftIntake.draft || !draftEngine) return;
+    const updated = draftEngine.applyDraftFieldUpdate(state.draftIntake.draft, action, {
+      portsMap: PORTS,
+      activePortCodes: activeSchedulePortSet(),
+      todayIso: localTodayIso(),
+      hasLiveTariff: false
+    });
+    state.draftIntake.draft = updated;
+    state.draftIntake.editingField = null;
+    renderShipmentDraftCard();
+    await syncDraftToScheduleControlsAndSearch(updated, { forceSearch: true });
   }
 
   async function searchSchedules() {
@@ -4719,22 +5120,57 @@
         <div><small>${state.lang === "zh" ? "数据来源" : "Source"}</small><strong>SITC iLog V21</strong></div>
       </div>`;
   }
+  const BOOKING_CONTAINER_OPTIONS = ["20GP", "40GP", "40HC", "45HC", "20RF", "40RH", "20OT", "40OT", "20FR", "40FR", "20TK"];
   function renderBookingContainers() {
     const s = state.selectedSchedule;
     const rate = s ? selectedRate(s.destination, s.etd) : { hasRate: false };
-    $("bookingContainerRows").innerHTML = bookingContainers.map((row, idx) => `
+    $("bookingContainerRows").innerHTML = bookingContainers.map((row, idx) => {
+      const opts = BOOKING_CONTAINER_OPTIONS.includes(row.type) ? BOOKING_CONTAINER_OPTIONS : [row.type, ...BOOKING_CONTAINER_OPTIONS];
+      return `
       <div class="booking-container-row" data-container-index="${idx}">
-        <select data-container-field="type">${["20GP", "40GP", "40HC"].map((tp) => `<option value="${tp}" ${row.type === tp ? "selected" : ""}>${tp}</option>`).join("")}</select>
+        <select data-container-field="type">${opts.map((tp) => `<option value="${escapeHtml(tp)}" ${row.type === tp ? "selected" : ""}>${escapeHtml(tp)}</option>`).join("")}</select>
         <div class="booking-qty"><button type="button" data-qty-minus="${idx}">−</button><input data-container-field="quantity" type="number" min="1" max="999" value="${Number(row.quantity) || 1}"><button type="button" data-qty-plus="${idx}">＋</button></div>
         <span class="booking-row-price">${rate.hasRate ? `USD ${(row.type === "20GP" ? rate.rate20 : rate.rate40)} × ${row.quantity}` : t("noRateYet")}</span>
         <button type="button" class="booking-remove" data-remove-container="${idx}">×</button>
-      </div>`).join("");
+      </div>`;
+    }).join("");
     $("bookingEstimate").innerHTML = `<span>${t("bookingEstimate")}</span><strong>${rate.hasRate ? "USD " + bookingContainers.reduce((sum, r) => sum + (r.type === "20GP" ? rate.rate20 : rate.rate40) * r.quantity, 0).toLocaleString() : t("noRateYet")}</strong>`;
+  }
+  function prefillBookingFormFromDraft(draft) {
+    if (!draft) return;
+    const validCntrs = (draft.containers || []).filter((c) => c.container_type && Number(c.container_quantity) > 0);
+    if (validCntrs.length > 0) {
+      bookingContainers = validCntrs.map((c) => ({ type: c.container_type, quantity: Number(c.container_quantity) }));
+    }
+    if (draft.cargo?.shipper?.value && $("bookingShipper")) $("bookingShipper").value = draft.cargo.shipper.value;
+    if (draft.cargo?.cargo_description?.value && $("bookingCargoName")) $("bookingCargoName").value = draft.cargo.cargo_description.value;
+    if (draft.cargo?.hs_code?.value && $("bookingHsCode")) $("bookingHsCode").value = draft.cargo.hs_code.value;
+    if (draft.cargo?.gross_weight?.value && $("bookingGrossWeight")) $("bookingGrossWeight").value = String(draft.cargo.gross_weight.value);
+    if (draft.cargo?.gross_weight_unit?.value && $("bookingWeightUnit")) {
+      $("bookingWeightUnit").value = draft.cargo.gross_weight_unit.value === "MT" ? "MT" : "KG";
+    }
+    if ($("bookingRemarks")) {
+      const preservedLines = [];
+      const f = draft.flat_fields || {};
+      if (f.consignee) preservedLines.push(`Consignee: ${f.consignee}`);
+      if (f.notify_party) preservedLines.push(`Notify: ${f.notify_party}`);
+      if (f.package_count || f.package_type) preservedLines.push(`Packages: ${[f.package_count, f.package_type].filter(Boolean).join(" ")}`);
+      if (f.volume_cbm) preservedLines.push(`Volume: ${f.volume_cbm} CBM`);
+      if (f.shipping_mark) preservedLines.push(`Mark: ${f.shipping_mark}`);
+      if (f.pay_type) preservedLines.push(`Pay Type: ${f.pay_type}`);
+      if (f.transport_terms) preservedLines.push(`Terms: ${f.transport_terms}`);
+      if (f.cargo_type) preservedLines.push(`Cargo Type: ${f.cargo_type}`);
+      if (draft.commercial?.remark?.value) preservedLines.push(`Remark: ${draft.commercial.remark.value}`);
+      if (preservedLines.length) $("bookingRemarks").value = preservedLines.join("\n");
+    }
   }
   async function openBookingDrawer() {
     if (!state.selectedSchedule) { showToast(t("noScheduleBooking")); return; }
     renderBookingSummary();
     bookingContainers = [{ type: "20GP", quantity: 1 }];
+    if (state.draftIntake?.draft) {
+      prefillBookingFormFromDraft(state.draftIntake.draft);
+    }
     renderBookingContainers();
     $("bookingEmailRoutingText").innerHTML = state.customerUser && state.customerProfile
       ? `<b>${escapeHtml(t("customerSenderLabel"))}:</b> ${escapeHtml(state.customerProfile.sender_email)}`
@@ -4825,6 +5261,7 @@
     updateSimDockUi();
     setBookingButtonState();
     updateCustomerAccountUi();
+    renderShipmentDraftCard();
   }
 
   // Event Bindings
@@ -5063,6 +5500,192 @@
     const idx = Number(btn.dataset.intentSuggestIdx);
     const items = getEffectiveIntentState().suggestions || [];
     if (items[idx]) await applyIntentSuggestion(items[idx]);
+  });
+
+  // P10-R3 Unified Document Intake & Shipment Draft Event Bindings
+  $("intakeUploadBtn")?.addEventListener("click", () => {
+    $("intakeFileInput")?.click();
+  });
+  $("intakeCameraBtn")?.addEventListener("click", () => {
+    $("intakeCameraInput")?.click();
+  });
+  $("intakeFileInput")?.addEventListener("change", async (e) => {
+    const files = e.target.files;
+    if (files && files.length > 0) {
+      await submitIntakePayload({ files });
+    }
+  });
+  $("intakeCameraInput")?.addEventListener("change", async (e) => {
+    const files = e.target.files;
+    if (files && files.length > 0) {
+      await submitIntakePayload({ files });
+    }
+  });
+  $("intakePasteToggleBtn")?.addEventListener("click", () => {
+    const panel = $("intakePastePanel");
+    if (!panel) return;
+    const opening = panel.classList.contains("hidden");
+    panel.classList.toggle("hidden", !opening);
+    $("intakePasteToggleBtn")?.setAttribute("aria-expanded", opening ? "true" : "false");
+    if (opening) {
+      setTimeout(() => $("intakePasteTextarea")?.focus(), 20);
+    }
+  });
+  $("intakePasteCancelBtn")?.addEventListener("click", () => {
+    $("intakePastePanel")?.classList.add("hidden");
+    $("intakePasteToggleBtn")?.setAttribute("aria-expanded", "false");
+  });
+  $("intakePasteSubmitBtn")?.addEventListener("click", async () => {
+    const txt = $("intakePasteTextarea")?.value || "";
+    await submitIntakePayload({ pastedText: txt });
+  });
+  $("intakePasteTextarea")?.addEventListener("paste", async (e) => {
+    const cbFiles = e.clipboardData?.files;
+    if (cbFiles && cbFiles.length > 0) {
+      e.preventDefault();
+      await submitIntakePayload({ files: cbFiles, pastedText: $("intakePasteTextarea")?.value || "" });
+    }
+  });
+
+  // Auto-route multi-line booking pastes or image screenshots directly from #intentSearchInput
+  $("intentSearchInput")?.addEventListener("paste", async (e) => {
+    const cbFiles = e.clipboardData?.files;
+    if (cbFiles && cbFiles.length > 0) {
+      e.preventDefault();
+      await submitIntakePayload({ files: cbFiles });
+      return;
+    }
+    const pasted = e.clipboardData?.getData("text/plain") || "";
+    const isBookingDoc = draftEngine?.isStructuredBookingInput
+      ? draftEngine.isStructuredBookingInput(pasted)
+      : (pasted.includes("\n") && pasted.trim().length > 24);
+    if (isBookingDoc) {
+      e.preventDefault();
+      if ($("intakePasteTextarea")) $("intakePasteTextarea").value = pasted;
+      await submitIntakePayload({ pastedText: pasted });
+    }
+  });
+
+  // Drag & Drop support across the entire query card
+  let dragDepth = 0;
+  const queryCardEl = $("scheduleQueryCard") || document.querySelector(".schedule-query-card");
+  queryCardEl?.addEventListener("dragenter", (e) => {
+    if (!e.dataTransfer?.types?.includes("Files")) return;
+    e.preventDefault();
+    dragDepth += 1;
+    queryCardEl.classList.add("is-dragover");
+  });
+  queryCardEl?.addEventListener("dragover", (e) => {
+    if (!e.dataTransfer?.types?.includes("Files")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  });
+  queryCardEl?.addEventListener("dragleave", () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) queryCardEl.classList.remove("is-dragover");
+  });
+  queryCardEl?.addEventListener("drop", async (e) => {
+    dragDepth = 0;
+    queryCardEl.classList.remove("is-dragover");
+    const files = e.dataTransfer?.files;
+    if (files && files.length > 0) {
+      e.preventDefault();
+      await submitIntakePayload({ files });
+    }
+  });
+
+  // Shipment Draft Card Actions, Targeted Disambiguation & Inline Single-Field Editing
+  $("shipmentDraftCard")?.addEventListener("click", async (e) => {
+    const confirmBtn = e.target.closest("[data-draft-confirm]");
+    if (confirmBtn) {
+      const kind = confirmBtn.dataset.draftConfirm;
+      if (kind === "port") {
+        await updateCurrentDraftWithAction({
+          type: "confirm_port",
+          role: confirmBtn.dataset.draftRole,
+          portCode: confirmBtn.dataset.draftCode
+        });
+      } else if (kind === "date") {
+        await updateCurrentDraftWithAction({
+          type: "confirm_date",
+          from: confirmBtn.dataset.draftFrom,
+          to: confirmBtn.dataset.draftTo,
+          iso_date: confirmBtn.dataset.draftIso
+        });
+      } else if (kind === "unit") {
+        await updateCurrentDraftWithAction({
+          type: "confirm_weight_unit",
+          unit: confirmBtn.dataset.draftUnit
+        });
+      }
+      return;
+    }
+
+    const editBtn = e.target.closest("[data-draft-edit]");
+    if (editBtn) {
+      const field = editBtn.dataset.draftEdit;
+      state.draftIntake.editingField = state.draftIntake.editingField === field ? null : field;
+      renderShipmentDraftCard();
+      if (state.draftIntake.editingField) {
+        setTimeout(() => {
+          const inp = $("draftInlineEditInput");
+          inp?.focus();
+          inp?.select();
+        }, 20);
+      }
+      return;
+    }
+
+    const actBtn = e.target.closest("[data-draft-action]");
+    if (actBtn) {
+      const act = actBtn.dataset.draftAction;
+      if (act === "clear") {
+        state.draftIntake.draft = null;
+        state.draftIntake.error = null;
+        state.draftIntake.editingField = null;
+        state.draftIntake.detailsOpen = false;
+        state.draftIntake.lastAutoSearchedSig = "";
+        renderShipmentDraftCard();
+        renderSchedules();
+      } else if (act === "toggle-details") {
+        state.draftIntake.detailsOpen = !state.draftIntake.detailsOpen;
+        renderShipmentDraftCard();
+      } else if (act === "cancel-edit") {
+        state.draftIntake.editingField = null;
+        renderShipmentDraftCard();
+      } else if (act === "save-edit") {
+        const val = $("draftInlineEditInput")?.value ?? "";
+        if (state.draftIntake.editingField) {
+          await updateCurrentDraftWithAction({
+            type: "edit_field",
+            field: state.draftIntake.editingField,
+            value: val
+          });
+        }
+      } else if (act === "open-booking") {
+        await openBookingDrawer();
+      }
+    }
+  });
+
+  $("shipmentDraftCard")?.addEventListener("keydown", async (e) => {
+    if (e.target?.id === "draftInlineEditInput") {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const val = e.target.value ?? "";
+        if (state.draftIntake.editingField) {
+          await updateCurrentDraftWithAction({
+            type: "edit_field",
+            field: state.draftIntake.editingField,
+            value: val
+          });
+        }
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        state.draftIntake.editingField = null;
+        renderShipmentDraftCard();
+      }
+    }
   });
 
   $("intentConfirmCard")?.addEventListener("click", async (e) => {

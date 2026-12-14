@@ -1,4 +1,4 @@
-const CACHE_NAME = "sitc-jiaxiang-mobile-shell-v28";
+const CACHE_NAME = "sitc-jiaxiang-mobile-shell-v29";
 const CORE_ASSETS = [
   "./",
   "./index.html",
@@ -9,6 +9,8 @@ const CORE_ASSETS = [
   "./assets/mobile-v2.css",
   "./assets/mobile-v2.js",
   "./assets/sitc-live-app.js",
+  "./assets/intent-search.js",
+  "./assets/shipment-draft.js",
   "./assets/booking.css",
   "./assets/customer-account.css",
   "./assets/config.js",
