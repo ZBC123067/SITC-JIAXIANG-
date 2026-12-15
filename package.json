@@ -13,8 +13,14 @@
     "test:browser": "node tests/browser/booking.mjs && node tests/browser/ilog.mjs && node tests/browser/offline.mjs && node tests/browser/official-search.mjs && node tests/browser/ebooking-login.mjs"
   },
   "dependencies": {
+    "@arcnautical/maritime-routing": "^1.0.1",
     "@electric-sql/pglite": "^0.6.2",
+    "busboy": "^1.6.0",
+    "fflate": "^0.8.4",
+    "mammoth": "^1.13.1",
     "pg": "^8.23.1",
-    "playwright-core": "1.65.2"
+    "playwright-core": "1.65.2",
+    "tesseract.js": "^7.0.0",
+    "unpdf": "^3.0.0"
   }
 }

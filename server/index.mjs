@@ -15,6 +15,8 @@ import { changeConnection, checkCompany, companyClients, IlogConnectionError, pu
 import { ilogRegions, validateConnectionField } from "../assets/ilog-connection-fields.js";
 import { createEbookingStore, ebookingRegions, EbookingStoreError } from "./ebooking-store.mjs";
 import { attemptCookie, cookieHeader, EbookingAuthError, ownerFor, readCookie, sessionCookie, validateSignIn } from "./ebooking-auth.mjs";
+import { createAppServer, createLiveApiHandler } from "./lib/live-api-router.mjs";
+export { createAppServer, createLiveApiHandler };
 
 const projectRoot = fileURLToPath(new URL("../", import.meta.url));
 const connectionsPath = "/api/ilog/connections";
@@ -819,7 +821,14 @@ export function createIlogServer({ rootDir = projectRoot, requestProvider = fetc
   if (!options.preview && options.store?.forAccount) {
     options.ebookingStore = createEbookingStore(options.store.query);
   }
-  return createServer({ requestTimeout: 15000 }, async (request, response) => {
+  let liveApiInstance = null;
+  const getLiveApi = () => {
+    if (!liveApiInstance) {
+      liveApiInstance = createLiveApiHandler({ rootDir, ...(settings.liveApiOptions || {}) });
+    }
+    return liveApiInstance;
+  };
+  return createServer({ requestTimeout: 120000 }, async (request, response) => {
     response.setHeader("x-content-type-options", "nosniff");
     response.setHeader("referrer-policy", "strict-origin-when-cross-origin");
     try {
@@ -839,6 +848,8 @@ export function createIlogServer({ rootDir = projectRoot, requestProvider = fetc
         await handleBookingOptions(request, response, url, options);
       } else if (path === "/api/sitc/ports" || path === "/api/sitc/schedules") {
         await handleSitcLookup(request, response, url, options);
+      } else if (path.startsWith("/api/") && (await getLiveApi().handleRequest(request, response, url, { standalone: false }))) {
+        // Handled by integrated SITC live API sub-router (vessel movement, tracking, live V21 schedules, maritime router, OCR intake, East MY rates & agreements)
       } else if (path.startsWith("/api/")) {
         await handleApi(request, response, path, options);
       } else if (pageRequest && ["/admin-ilog.html", "/admin-writebacks.html/admin.html"].includes(path)) {

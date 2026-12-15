@@ -26,6 +26,7 @@
   <link rel="preconnect" href="https://tile.openstreetmap.org" media="(min-width: 901px)" />
   <link rel="stylesheet" href="./assets/typography.css?v=1" />
   <link rel="stylesheet" href="./assets/brand.css?v=1" />
+  <link rel="stylesheet" href="./assets/live-api-bridge.css?v=1" />
   <link rel="stylesheet" href="./assets/vendor/leaflet-1.9.4/leaflet.css" />
   <link rel="preload" href="./data/map-coastlines.json" as="fetch" crossorigin="anonymous" media="(min-width: 841px)" />
   <script>
@@ -1514,6 +1515,7 @@
 
       <nav class="nav-tabs" aria-label="功能切换">
         <button class="nav-tab active" type="button" data-view="schedule" data-i18n="scheduleTab" aria-pressed="true">船期与运价</button>
+        <button class="nav-tab" type="button" data-view="vessel" aria-pressed="false">船舶动态</button>
         <button class="nav-tab" type="button" data-view="tracking" data-i18n="trackingTab" aria-pressed="false">提单跟踪</button>
       </nav>
 
@@ -1743,6 +1745,64 @@
           </div>
           <p class="schedule-source" id="scheduleSource" hidden></p>
           <div class="schedule-list" id="scheduleList"></div>
+
+          <section class="lv-panel" id="lvEastMyPanel" hidden aria-label="东马与东南亚 SITC 官方实时船期与报价">
+            <div class="lv-head">
+              <strong>东马 / 东南亚 SITC 官方实时船期</strong>
+              <div class="lv-chip-row">
+                <button type="button" class="lv-btn" id="lvOpenRateAdminBtn">东马市场价维护</button>
+                <button type="button" class="lv-btn" id="lvOpenAgAdminBtn">客户协议价维护</button>
+                <button type="button" class="lv-btn" id="lvExportSchedBtn">导出客户船期 (.xlsx)</button>
+              </div>
+            </div>
+            <div class="lv-head">
+              <div class="lv-chip-row">
+                <input type="search" id="lvDestSearch" class="lv-input" placeholder="筛选目的港（支持小写/中文/代码）…" autocomplete="off" />
+                <select id="lvDestSelect" class="lv-input" aria-label="东马实时船期目的港"></select>
+              </div>
+              <div class="lv-chip-row" aria-label="查询周数">
+                <button type="button" class="lv-chip" data-lv-span="1">一周内</button>
+                <button type="button" class="lv-chip" data-lv-span="2">两周内</button>
+                <button type="button" class="lv-chip active" data-lv-span="3">三周内</button>
+                <button type="button" class="lv-chip" data-lv-span="4">四周内</button>
+                <button type="button" class="lv-chip" data-lv-span="5">五周内</button>
+              </div>
+            </div>
+            <div class="lv-head">
+              <div class="lv-chip-row">
+                <button type="button" class="lv-chip active" id="lvTabDirectBtn">直达 (0)</button>
+                <button type="button" class="lv-chip" id="lvTabTransBtn">中转 (0)</button>
+              </div>
+              <span class="lv-caption" id="lvSchedStatus">请选择目的港查看 SITC 官方实时船期、航线代码、挂靠码头与实时报价</span>
+            </div>
+            <div id="lvQuoteAndDetail"></div>
+            <div id="lvSchedList" class="schedule-list"></div>
+          </section>
+        </section>
+
+        <section class="view" id="vesselView" aria-label="SITC 官网实时船舶动态">
+          <div class="query-card">
+            <form id="lvVesselForm">
+              <div class="field">
+                <label for="lvVesselInput">船名查询 Vessel Movement（直连 SITC 官网）</label>
+                <div class="track-search" style="position:relative">
+                  <div class="field-shell">
+                    <svg class="field-icon" viewBox="0 0 24 24"><path d="M3 17h18l-2 4H5l-2-4ZM6 8h12v7H6zM10 4h4v4h-4z"/></svg>
+                    <input id="lvVesselInput" autocomplete="off" spellcheck="false" placeholder="输入船名或代码，如 SITC YUHE / SITC WENDE" />
+                  </div>
+                  <button class="primary" type="submit">查询</button>
+                  <div class="lv-suggest-box" id="lvVesselSuggest" hidden></div>
+                </div>
+              </div>
+              <p class="helper">实时获取 SITC 官方 Vessel Movement 挂靠记录，区分绿色实际 ATA/ATB/ATD 与计划预报。</p>
+            </form>
+            <div class="lv-chip-row">
+              <button type="button" class="lv-btn" id="lvVmPrevBtn">← 上一周期 (-28天)</button>
+              <button type="button" class="lv-btn" id="lvVmNowBtn">当前周期</button>
+              <button type="button" class="lv-btn" id="lvVmNextBtn">下一周期 (+28天) →</button>
+            </div>
+          </div>
+          <div id="lvVesselResult" hidden></div>
         </section>
 
         <section class="view" id="trackingView">
@@ -1774,7 +1834,21 @@
                 </div>
                 <span class="tracking-batch-count" id="batchBlCount">0 / 50</span>
               </div>
-              <textarea class="tracking-batch-input" id="batchBlInput" rows="5" spellcheck="false" autocomplete="off" data-i18n-placeholder="batchBlPlaceholder" placeholder="例如：&#10;SITBBNGG261003&#10;SITBBSMG261002"></textarea>
+              <textarea class="tracking-batch-input" id="batchBlInput" rows="5" spellcheck="false" autocomplete="off" data-i18n-placeholder="batchBlPlaceholder" placeholder="每行一个提单号（支持空格、逗号、Excel 列粘贴，单次最多 100 票）"></textarea>
+              <input type="file" id="lvBatchFileInput" hidden accept=".txt,.csv,.xlsx" />
+              <div class="lv-chip-row">
+                <button type="button" class="lv-btn primary" id="lvBatchQueryBtn">官方实时批量查询</button>
+                <button type="button" class="lv-btn" id="lvBatchImportBtn">导入 .txt / .csv / .xlsx</button>
+                <button type="button" class="lv-btn danger" id="lvBatchCancelBtn" hidden>取消</button>
+                <button type="button" class="lv-btn" id="lvBatchRetryBtn" hidden>仅重试失败项</button>
+              </div>
+              <div id="lvBatchProgressWrap" hidden class="lv-panel">
+                <div class="lv-head">
+                  <span class="lv-muted" id="lvBatchStatsText">准备查询…</span>
+                </div>
+                <div class="lv-progress-track"><div class="lv-progress-fill" id="lvBatchProgressFill"></div></div>
+                <div class="lv-batch-list" id="lvBatchResultList"></div>
+              </div>
               <div class="tracking-batch-actions">
                 <button class="data-export-button tracking-batch-export" id="exportBatchTrackingExcelButton" type="button">
                   <span class="data-export-icon">
@@ -5087,5 +5161,22 @@ ${pricing||t("noRate")}
   </script>
   <script src="./assets/homepage-ports.js?v=1"></script>
   <script src="./assets/mobile-v2.js?v=18.13"></script>
+  <div class="lv-modal-backdrop" id="lvRateAdminModal" hidden role="dialog" aria-modal="true" aria-label="东马市场价与客户协议价维护">
+    <div class="lv-modal-card">
+      <header class="lv-modal-head">
+        <div>
+          <h2>东马市场价与客户协议价维护</h2>
+          <span class="lv-caption">底价仅后台可见，客户前台输入协议号时严格隔离底价；支持上传同格式 .xlsx / .csv 价格表。</span>
+        </div>
+        <div class="lv-chip-row">
+          <button type="button" class="lv-chip active" id="lvAdminModePublic">公开市场价</button>
+          <button type="button" class="lv-chip" id="lvAdminModeAg">客户协议价</button>
+          <button type="button" class="lv-btn" id="lvAdminCloseBtn">关闭</button>
+        </div>
+      </header>
+      <div class="lv-modal-body" id="lvAdminModalBody"></div>
+    </div>
+  </div>
+  <script type="module" src="./assets/live-api-bridge.js?v=1"></script>
 </body>
 </html>

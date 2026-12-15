@@ -1,4 +1,4 @@
-const CACHE_NAME = "sitc-jiaxiang-18.1.0-shell-v43";
+const CACHE_NAME = "sitc-jiaxiang-19.0.0-unified-v44";
 const homePath = new URL("./", self.location.href).pathname;
 const LEAFLET_PATH = "./assets/vendor/leaflet-1.9.4/";
 const leafletAssetPrefix = new URL(LEAFLET_PATH, self.location.href).pathname;
@@ -12,6 +12,9 @@ const CORE_ASSETS = [
   "./manifest.webmanifest",
   "./assets/typography.css?v=1",
   "./assets/brand.css?v=1",
+  "./assets/live-api-bridge.css?v=1",
+  "./assets/live-api-bridge.js?v=1",
+  "./assets/tracking-status.js",
   "./assets/mobile-v2.css?v=18.10",
   "./assets/mobile-v2.js?v=18.13",
   "./assets/homepage.css?v=4",

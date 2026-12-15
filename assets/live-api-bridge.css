@@ -1,0 +1,478 @@
+/* SITC JIAXIANG · Unified Live API Bridge Styles (V19)
+ * Strictly adheres to .agents/skills/sitc-ui-standards/SKILL.md and assets/typography.css:
+ *   - Uses shared --text-*, --weight-*, --font-*, --surface, --line, --blue, --text, --muted tokens
+ *   - Supports light & dark themes via html[data-theme]
+ *   - Zero layout override of main's homepage/admin/ebooking/iLog UI
+ */
+
+.lv-panel {
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lv-panel[hidden] {
+  display: none !important;
+}
+
+.lv-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lv-head strong {
+  font-size: var(--text-section);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+
+.lv-muted {
+  font-size: var(--text-note);
+  color: var(--muted);
+}
+
+.lv-caption {
+  font-size: var(--text-caption);
+  color: var(--muted);
+}
+
+.lv-chip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.lv-chip {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-soft, transparent);
+  color: var(--text);
+  font-size: var(--text-note);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+
+.lv-chip.active {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #ffffff;
+  font-weight: var(--weight-semibold);
+}
+
+.lv-btn {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-label);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.lv-btn:hover:not(:disabled) {
+  border-color: var(--blue);
+  color: var(--blue);
+}
+
+.lv-btn.primary {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #ffffff;
+  font-weight: var(--weight-semibold);
+}
+
+.lv-btn.primary:hover:not(:disabled) {
+  opacity: 0.92;
+  color: #ffffff;
+}
+
+.lv-btn.danger {
+  color: #b91c1c;
+  border-color: rgba(185, 28, 28, 0.35);
+}
+
+.lv-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Live schedule card & quote box inside main's schedule workspace */
+.lv-sched-card {
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.lv-sched-card:hover {
+  border-color: var(--blue);
+}
+
+.lv-sched-card.active {
+  border-color: var(--blue);
+  box-shadow: inset 3px 0 0 var(--blue);
+}
+
+.lv-sched-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lv-vessel-btn {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #0f766e;
+  font-size: var(--text-ui);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.lv-svc-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(79, 70, 229, 0.12);
+  color: #4338ca;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  margin-right: 6px;
+}
+
+.lv-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+}
+
+.lv-tag.direct {
+  background: rgba(0, 113, 227, 0.12);
+  color: var(--blue);
+}
+
+.lv-tag.transfer {
+  background: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+}
+
+.lv-tag.warn {
+  background: rgba(185, 28, 28, 0.12);
+  color: #b91c1c;
+}
+
+.lv-tag.ok {
+  background: rgba(21, 128, 61, 0.12);
+  color: #15803d;
+}
+
+.lv-tag.dd {
+  background: rgba(14, 116, 144, 0.12);
+  color: #0e7490;
+}
+
+.lv-time-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.lv-quote-box {
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(0, 113, 227, 0.35);
+  background: rgba(0, 113, 227, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lv-quote-box.is-agreement {
+  border-color: rgba(15, 118, 110, 0.45);
+  background: rgba(15, 118, 110, 0.06);
+}
+
+.lv-quote-grid {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.lv-price-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lv-price-col small {
+  font-size: var(--text-caption);
+  color: var(--muted);
+}
+
+.lv-price-col strong {
+  font-size: var(--text-section);
+  font-weight: var(--weight-semibold);
+  color: var(--blue);
+  font-variant-numeric: tabular-nums;
+}
+
+.lv-quote-box.is-agreement .lv-price-col strong {
+  color: #0f766e;
+}
+
+.lv-qty-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lv-qty-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: var(--text-note);
+  font-variant-numeric: tabular-nums;
+}
+
+.lv-qty-stepper button {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+/* Vessel Movement view & Official Tracking 2.0 additions */
+.lv-suggest-box {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 40;
+  max-height: 240px;
+  overflow-y: auto;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+}
+
+.lv-suggest-item {
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--text-label);
+}
+
+.lv-suggest-item:hover {
+  background: rgba(0, 113, 227, 0.08);
+}
+
+.lv-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-note);
+  font-variant-numeric: tabular-nums;
+}
+
+.lv-table th,
+.lv-table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.lv-table th {
+  font-weight: var(--weight-semibold);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.lv-actual-time {
+  color: #15803d;
+  font-weight: var(--weight-semibold);
+}
+
+/* Batch tracking live stream progress & items */
+.lv-progress-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.lv-progress-fill {
+  height: 100%;
+  background: var(--blue);
+  transition: width 160ms ease;
+}
+
+.lv-batch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.lv-batch-item {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  font-size: var(--text-note);
+}
+
+.lv-batch-item:hover,
+.lv-batch-item.active {
+  border-color: var(--blue);
+}
+
+.lv-mono {
+  font-family: var(--font-mono);
+}
+
+/* Rate & Agreement Admin Modal (native theme-aware overlay) */
+.lv-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 4200;
+  background: rgba(15, 23, 42, 0.56);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+
+.lv-modal-backdrop[hidden] {
+  display: none !important;
+}
+
+.lv-modal-card {
+  width: min(1140px, 96vw);
+  max-height: 88vh;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.28);
+}
+
+.lv-modal-head {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.lv-modal-head h2 {
+  margin: 0;
+  font-size: var(--text-dialog);
+  font-weight: var(--weight-semibold);
+}
+
+.lv-modal-body {
+  padding: 12px 18px 18px;
+  overflow: auto;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lv-input {
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-note);
+  font-variant-numeric: tabular-nums;
+}
+
+.lv-input.num {
+  width: 74px;
+}
+
+.lv-input.cost {
+  width: 60px;
+}
+
+.lv-warn-banner {
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(217, 119, 6, 0.4);
+  background: rgba(217, 119, 6, 0.1);
+  color: #92400e;
+  font-size: var(--text-note);
+}
+
+/* Unobstructed active route styling on IT's existing Leaflet map */
+.lv-route-active .leaflet-tooltip.port-click-tooltip {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
