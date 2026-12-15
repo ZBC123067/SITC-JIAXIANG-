@@ -5,9 +5,10 @@ sitc-jiaxiang-*-server.zip
 .env
 .env.*
 !.env.example
+server/.cache/
+tests/local/
 
 # Private agreement sources, transient writes and exports
 server/data/agreements-table.json*
 SITC_Agreements_current*.xlsx
 内部协议原表*.xlsx
-server/.cache/
