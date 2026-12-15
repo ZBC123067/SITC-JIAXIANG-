@@ -1,4 +1,6 @@
 node_modules/
+server/.cache/
+server/data/agreements-table.json
 .local-data/
 .claude/
 sitc-jiaxiang-*-server.zip

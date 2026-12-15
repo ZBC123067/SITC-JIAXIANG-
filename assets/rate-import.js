@@ -5,7 +5,7 @@
   const escape = value => String(value ?? "").replace(/[&<>"']/g, c =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const fields = ["destination", "service", "via", "delivery", "commodity"];
-  const scopeKey = row => JSON.stringify(fields.map(k => SitcRates.normalizeCondition(k, row[k])));
+  const scopeKey = row => JSON.stringify([SitcRates.originCode(row), ...fields.map(k => SitcRates.normalizeCondition(k, row[k]))]);
   const rowKey = row => scopeKey(row) + "|" + (row.valid_from || "");
   const values = row => row.bands ? ["none", "height", "width", "both"].flatMap(b => [row.bands[b]?.[20], row.bands[b]?.[40]])
     : Object.values(row.of || row.add || { 20: row.rate20, 40: row.rate40 });
@@ -47,6 +47,17 @@
         <div class="ri-head"><div><h2 id="ri-title">导入运价表</h2><p>勾选要写入草稿的记录，保存并发布后才会更新客户报价。</p></div>
           <button type="button" class="secondary" data-close aria-label="关闭">×</button></div>
         <div class="ri-body">
+          <fieldset class="ri-origin">
+            <legend>运价表格式</legend>
+            <label><input type="radio" name="ri-format" value="shanghai" checked>上海出口</label>
+            <label><input type="radio" name="ri-format" value="east">东马三港</label>
+          </fieldset>
+          <div class="ri-source" hidden>
+            <button class="secondary" type="button" id="ri-reference">预览随附东马表</button>
+            <button class="secondary" type="button" id="ri-template">下载模板</button>
+            <button class="secondary" type="button" id="ri-original">下载原表</button>
+            <small>按 20GP / 40 尺读取，40GP 与 40HC 共用第二段。异常行需逐条核对，批量选择会跳过。</small>
+          </div>
           <label class="ri-drop" for="ri-file"><strong>拖入文件或点击选择</strong>
             <span>上海出口、特种箱或冷箱参考表 · .xls / .xlsx · 单个文件不超过 2 MB</span>
             <input id="ri-file" type="file" accept=".xls,.xlsx"></label>
@@ -68,18 +79,25 @@
       const drop = find(".ri-drop"), input = find("#ri-file"), upload = find(".ri-upload");
       const body = find("tbody"), status = find(".ri-status"), search = find("#ri-search");
       const dates = find("#ri-dates"), all = find("#ri-check"), apply = find("#ri-apply");
+      const east = () => find('[name="ri-format"]:checked').value === "east";
       const ports = draft.destination_groups.flatMap(g => g.ports).map(key => {
         const { zh, en, code } = draft.ports[key];
         return { key, label: zh + " · " + code, search: [zh, code, en].join(" · ") };
       });
       const valid = new Set(ports.map(p => p.key));
-      let rows = [], filtered = [], kind = "", request, chosen = new Set();
+      let rows = [], filtered = [], kind = "", request, chosen = new Set(), importedPorts = {};
       function reset() {
         request?.abort();
         request = null;
         input.value = search.value = "";
         rows = [];
+        importedPorts = {};
+        filtered = [];
         chosen.clear();
+        find(".ri-source").hidden = !east();
+        drop.querySelector("span").textContent = east() ? "东马普箱表 · .xlsx / .csv · 单个文件不超过 2 MB" :
+          "上海出口、特种箱或冷箱参考表 · .xls / .xlsx · 单个文件不超过 2 MB";
+        input.accept = east() ? ".xlsx,.csv" : ".xls,.xlsx";
         apply.disabled = true;
         drop.hidden = false;
         upload.hidden = find(".ri-tools").hidden = find(".ri-table").hidden = true;
@@ -87,7 +105,7 @@
         body.replaceChildren();
       }
       function summary() {
-        const available = filtered.filter(item => !item.problem);
+        const available = filtered.filter(item => !item.problem && !item.warning);
         const selected = available.filter(item => chosen.has(item)).length;
         all.disabled = !available.length;
         all.checked = !!selected && selected === available.length;
@@ -111,12 +129,13 @@
           const row = item.rate;
           const matches = (history.get(scopeKey(row)) || []).filter(old => (!old.valid_from || old.valid_from <= row.valid_from)
             && (!old.valid_to || old.valid_to >= row.valid_from)).sort((a,b) => String(b.valid_from).localeCompare(String(a.valid_from)));
-          item.old = matches[0] || (kind === "general" ? draft.base_rates?.[row.destination] : null);
-          item.problem = item.issue || (!valid.has(row.destination) ? "请选择港口" :
+          const known = key => east() ? Boolean(importedPorts[key] || draft.rate_ports?.[key]) : valid.has(key);
+          item.old = matches[0] || (kind === "general" && !east() ? draft.base_rates?.[row.destination] : null);
+          item.problem = item.issue || (!known(row.destination) ? "请选择港口" :
             kind === "special" && matches.some(old => rowKey(old) === rowKey(row) && old.applies_to?.length === 1)
               ? "已有分箱型运价，请分别编辑" :
             counts.get(rowKey(row)) > 1 || matches.filter(old => rowKey(old) === rowKey(row)).length > 1 ? "同条件重复，需核对" :
-            row.base_ref && !valid.has(row.base_ref.destination) ? "基港未匹配" : "");
+            row.base_ref && !known(row.base_ref.destination) ? "基港未匹配" : "");
           if (item.problem) chosen.delete(item);
         }
         render();
@@ -126,17 +145,17 @@
         filtered = rows.filter(({ label, source, rate }) => (!dates.value || dates.value === rate.valid_from)
           && [label, source, rate.service, draft.ports[rate.destination]?.zh, draft.ports[rate.destination]?.code, rate.destination]
             .join(" ").toLowerCase().includes(term));
-        const issues = filtered.filter(item => item.problem).length;
+        const issues = filtered.filter(item => item.problem || item.warning).length;
         status.textContent = categories[kind] + " · 当前 " + filtered.length + " 条，" + issues + " 条需核对。选中同条件、同生效日的记录将替换草稿中的原记录。";
         body.innerHTML = filtered.map((item,i) => {
           const { label, source, rate, problem, old } = item;
-          const [note, direction] = problem ? [problem, "warn"] : compare(rate, old);
+          const [note, direction] = problem || item.warning ? [problem || item.warning, "warn"] : compare(rate, old);
           const detail = [rate.service, rate.via, rate.delivery, rate.commodity].filter(Boolean).join(" · ");
-          const name = draft.ports[rate.destination]?.zh;
+          const name = (east() ? importedPorts : draft.ports)[rate.destination]?.zh;
           const scope = [rate.valid_from, rate.valid_to].filter(Boolean).join(" 至 ");
           return `<tr data-index="${i}"><td><input type="checkbox" aria-label="选择 ${escape(label)} ${escape(source)}" ${problem?"disabled":""} ${chosen.has(item)?"checked":""}></td>
             <td><strong>${escape(name || label)}</strong><small>${escape(label)} · ${escape(source)}</small>
-            <button type="button" class="ri-map">${name?"更改映射":"匹配港口"}</button></td>
+            ${east() ? "" : `<button type="button" class="ri-map">${name?"更改映射":"匹配港口"}</button>`}</td>
             <td>${escape(detail)}<small>${escape(scope)}</small></td>
             <td><small>${escape(prices(old))}</small>${escape(prices(rate))}<small>${escape(rate.remark)}</small></td>
             <td class="ri-${direction}">${escape(note)}</td></tr>`;
@@ -174,11 +193,11 @@
       dates.onchange = search.oninput = render;
       all.onchange = () => {
         for (const item of filtered) {
+          if (item.warning && all.checked) continue;
           if (!item.problem && all.checked) chosen.add(item);
           else chosen.delete(item);
         }
-        body.querySelectorAll("input:not(:disabled)").forEach(box => { box.checked = all.checked; });
-        summary();
+        render();
       };
       apply.onclick = () => {
         if (!chosen.size || getDraft() !== draft) return;
@@ -186,31 +205,35 @@
         const replace = new Map([...chosen].filter(item => !item.problem).map(({rate}) => [rowKey(rate),rate]));
         if (!replace.size) return;
         draft[key] = [...(draft[key] || []).filter(old => !replace.has(rowKey(old))), ...replace.values()];
+        if (east()) draft.rate_ports = { ...draft.rate_ports, ...importedPorts };
         draft.rate_port_aliases ||= {};
         for (const item of chosen) {
           if (item.rate.destination !== item.destination) draft.rate_port_aliases[kind + "/" + item.label] = item.rate.destination;
         }
         onChange();
+        if (east()) document.querySelector('#ratesOrigin [value="' + [...chosen][0].rate.origin_code + '"]')?.click();
         dialog.close();
       };
-      async function load(file) {
-        if (!file) return;
+      async function load(file, reference = false) {
+        if (!file && !reference) return;
         reset();
-        if (!/\.xlsx?$/i.test(file.name) || !file.size || file.size > 2097152) {
-          status.textContent = "请选择不超过 2 MB 的 .xls 或 .xlsx 文件。";
+        const extensions = east() ? /\.(xlsx|csv)$/i : /\.xlsx?$/i;
+        if (!reference && (!extensions.test(file.name) || !file.size || file.size > 2097152)) {
+          status.textContent = "请选择不超过 2 MB 的 " + (east() ? ".xlsx 或 .csv" : ".xls 或 .xlsx") + " 文件。";
           return;
         }
         const controller = request = new AbortController();
         const current = () => request === controller && !controller.signal.aborted;
         upload.hidden = false;
         drop.hidden = true;
-        find(".ri-upload span").textContent = file.name;
+        const filename = reference ? "随附东马市场价格表" : file.name;
+        find(".ri-upload span").textContent = filename;
         const progress = find("progress");
         progress.value = 0;
-        progress.setAttribute("aria-label", file.name);
+        progress.setAttribute("aria-label", filename);
         status.textContent = "正在核对工作表、港口和执行日期…";
         try {
-          const base64 = await new Promise((resolve,reject) => {
+          const base64 = reference ? "" : await new Promise((resolve,reject) => {
             const reader = new FileReader();
             reader.onprogress = e => { if (current()) progress.value = 60 * e.loaded / file.size; };
             reader.onload = () => resolve(reader.result.split(",")[1]);
@@ -220,10 +243,11 @@
           const token = await getAccessToken();
           if (!current()) return;
           progress.value = 75;
-          const response = await fetch("./api/rates/preview", {
-            method: "POST", signal: controller.signal,
+          const endpoint = east() ? "./api/rates/east-my" : "./api/rates";
+          const response = await fetch(endpoint + (reference ? "" : "/preview"), {
+            method: reference ? "GET" : "POST", signal: controller.signal,
             headers: { "Content-Type":"application/json", ...(token ? { Authorization:"Bearer " + token } : {}) },
-            body: JSON.stringify({base64})
+            body: reference ? undefined : JSON.stringify({base64,filename})
           });
           const data = await response.json();
           if (!current()) return;
@@ -231,8 +255,9 @@
           if (!targets[data.kind] || !data.rows?.length) throw new Error("未找到可识别的运价行。");
           kind = data.kind;
           rows = data.rows;
+          importedPorts = data.ports || {};
           for (const item of rows) {
-            item.rate.source_file = file.name;
+            item.rate.source_file = filename;
             const alias = draft.rate_port_aliases?.[kind + "/" + item.label];
             item.rate.destination = !item.destination && valid.has(alias) ? alias : item.destination;
           }
@@ -240,6 +265,7 @@
           find(".ri-tools").hidden = find(".ri-table").hidden = false;
           const starts = [...new Set(rows.map(item => item.rate.valid_from).filter(Boolean))].sort().reverse();
           dates.replaceChildren(new Option("全部日期", ""), ...starts.map(day => new Option(day, day)));
+          dates.parentElement.hidden = starts.length === 0;
           if (kind === "reefer" && starts.length) dates.value = starts[0];
           review();
         } catch (error) {
@@ -247,6 +273,26 @@
             ? "导入服务不可用，请确认使用本项目的 Node 服务。" : error.message;
         }
       }
+      find(".ri-origin").onchange = reset;
+      find("#ri-reference").onclick = () => load(null, true);
+      async function download(mode) {
+        try {
+          const token = await getAccessToken();
+          const response = await fetch("./api/rates/east-my/template-xlsx?mode=" + mode, {
+            headers: token ? { Authorization:"Bearer " + token } : {}
+          });
+          if (!response.ok || !response.headers.get("content-type")?.includes("spreadsheetml")) throw new Error();
+          const link = document.createElement("a");
+          link.href = URL.createObjectURL(await response.blob());
+          link.download = mode === "template" ? "东马运价维护模板.xlsx" : "东马市场价格表.xlsx";
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        } catch {
+          status.textContent = "无法下载东马表，请确认已登录管理后台并使用更新后的 Node 服务。";
+        }
+      }
+      find("#ri-template").onclick = () => download("template");
+      find("#ri-original").onclick = () => download("current");
       input.onchange = () => load(input.files[0]);
       drop.ondragover = e => { e.preventDefault(); drop.classList.add("hover"); };
       drop.ondragleave = () => drop.classList.remove("hover");
