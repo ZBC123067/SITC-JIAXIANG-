@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>系统设置 · SITC JIAXIANG</title>
+  <script>
+    const settings = new URL("./admin.html", location.href);
+    if (new URLSearchParams(location.search).get("mode") === "cloud") {
+      settings.searchParams.set("mode", "cloud");
+    }
+    settings.hash = "settings";
+    location.replace(settings);
+  </script>
+  <link rel="stylesheet" href="./assets/typography.css?v=1">
+</head>
+<body>
+  <a href="./admin.html#settings">打开系统设置</a>
+</body>
+</html>

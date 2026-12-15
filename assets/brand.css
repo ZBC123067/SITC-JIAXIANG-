@@ -1,0 +1,46 @@
+/* Shared SITC JIAXIANG mark and wordmark for the homepage and admin console. */
+.sitc-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sitc-brand strong {
+  display: block;
+  color: #1d1d1f;
+  font-size: var(--text-section);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-title);
+}
+
+:root[data-theme="dark"] .sitc-brand strong { color: #f5f5f7; }
+
+.sitc-brand-mark {
+  --ship: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40' fill='white'%3E%3Cpath d='M8 25.5h24l-4.5 6.2H12.5L8 25.5Z'/%3E%3Cpath d='M13 12.5h4.6v11H13zM19.3 8h4.6v15.5h-4.6zM25.6 14.5h4.4v9h-4.4z'/%3E%3Cpath d='M7 23.5h26' fill='none' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+  display: block;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  background: var(--ship) center / 26px 26px no-repeat, linear-gradient(145deg, #1a95ff, #0064d8);
+  box-shadow: 0 9px 24px rgb(0 122 255 / 29%);
+}
+
+@media (min-width: 841px) and (max-width: 1110px) {
+  .sitc-brand { gap: 6px; }
+  .sitc-brand strong { font-size: var(--text-ui); }
+}
+
+@media (max-width: 840px), (pointer: coarse) and (hover: none) and (max-width: 1180px) {
+  .sitc-brand { gap: 8px; }
+  .sitc-brand strong { font-size: var(--text-label); }
+  .sitc-brand-mark {
+    width: 34px;
+    height: 34px;
+    border: 1px solid rgb(255 255 255 / 25%);
+    border-radius: 11px;
+    background: var(--ship) center / 21px 21px no-repeat, linear-gradient(145deg, #299cff, #0067db);
+    box-shadow: 0 7px 18px rgb(0 70 150 / 25%);
+  }
+}

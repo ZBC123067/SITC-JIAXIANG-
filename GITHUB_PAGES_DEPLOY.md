@@ -1,24 +1,27 @@
-# SITC JIAXIANG V14 · GitHub Pages 发布说明
+# GitHub Pages 发布与检查
 
-当前公开仓库 `ZBC123067/SITC-JIAXIANG-` 只有 `index.html`。这会导致：管理后台 404、手机顶部功能区缺失、CVM 无法隐藏、按钮样式和交互全部失效。
+[公开首页](https://zbc123067.github.io/SITC-JIAXIANG-/) · [部署检查](https://zbc123067.github.io/SITC-JIAXIANG-/deploy-check.html) · [线上版本](https://zbc123067.github.io/SITC-JIAXIANG-/VERSION.txt) · [更新记录](CHANGELOG.md)
 
-## 正确上传方式
+本项目使用仓库 `ZBC123067/SITC-JIAXIANG-` 的 `main` 分支根目录发布静态页面。项目地址包含末尾的短横线和斜杠 `/SITC-JIAXIANG-/`。
 
-1. 解压 `SITC_JIAXIANG_GitHub_Pages_v14.zip`。
-2. 打开仓库 `https://github.com/ZBC123067/SITC-JIAXIANG-`。
-3. 删除或覆盖旧的 `index.html`，并把解压后的**全部文件和文件夹**上传到 `main` 分支根目录。
-4. 上传完成后，仓库根目录必须至少能看到：
-   - `index.html`
-   - `admin.html`
-   - `deploy-check.html`
-   - `service-worker.js`
-   - `manifest.webmanifest`
-   - `VERSION.txt`
-   - `assets` 文件夹
-   - `data` 文件夹
-5. 等待 GitHub Pages 更新后打开：
-   `https://zbc123067.github.io/SITC-JIAXIANG-/deploy-check.html`
-6. 看到“6/6 全部通过”后，再打开：
-   `https://zbc123067.github.io/SITC-JIAXIANG-/`
+## 发布前
 
-注意：正确地址包含 `/SITC-JIAXIANG-/`。`https://zbc123067.github.io/` 根地址目前没有独立站点。
+1. 在项目根目录执行 `npm ci`、`npm test` 和 `npm run test:browser`。运行 `npm run preview` 后，打开 [本机部署检查](http://127.0.0.1:4173/deploy-check.html)。
+2. 核对 [版本文件](VERSION.txt)、[项目版本](package.json) 和 [更新记录](CHANGELOG.md)。变更版本时，同步前后台的 `sitc-build`、移动端构建标识、[检查页](deploy-check.html) 和 [Service Worker](service-worker.js) 缓存名。更新资源查询参数时，页面和离线清单使用相同的 URL。
+3. 确认前台、后台和工作台 HTML、`deploy-check.html`、`manifest.webmanifest`、`service-worker.js`、`VERSION.txt`、`assets/` 和 `data/` 一同提交。仅上传 `index.html` 会缺少样式、脚本和数据。
+4. 用 `git status` 和 `git diff --cached --stat` 检查提交范围。公开仓库内只能存放可公开的配置与数据。不要提交 `.env`、`.local-data/`、公司凭证、客户原件、备份包或 `node_modules/`。
+
+## 发布后
+
+将审核过的提交推送至 `main`。在 [Actions](https://github.com/ZBC123067/SITC-JIAXIANG-/actions) 查看对应提交的 Pages 构建与部署。部署完成后，先看线上版本，再打开部署检查页。
+
+**V18.1.0 的预期结果为 7/7 全部通过。** 检查项包括首页、管理后台、统一排版、手机端样式、手机端脚本、Service Worker 和版本文件。再分别用电脑和手机打开首页，选择随附船期覆盖的开航日期，核对航线和地图。
+
+| 现象 | 处理方法 |
+| --- | --- |
+| 打开后出现 404 | 核对仓库名末尾的短横线、Pages 发布来源和最新部署结果。 |
+| 仍显示上一版 | 比对线上 `VERSION.txt` 和当前提交。待部署完成后刷新，在无痕窗口复查。 |
+| 某项文件缺失或版本不符 | 按检查页列出的路径核对文件名大小写、构建标识和缓存清单。 |
+| 静态检查通过，但无法登录或回写 | Pages 不运行 Node.js。使用 [本机预览](README.md#本机快速开始) 或 [部署企业服务](docs/server-deployment.md)，单独检查授权与接口。 |
+
+Pages 只负责静态资源。上传源码不会配置生产数据库、发布业务草稿或开通 SITC 与 iLog 权限。

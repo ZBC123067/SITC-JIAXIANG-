@@ -1,36 +1,260 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="sitc-build" content="V18">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="sitc-build" content="V18.1.0">
 <title>SITC JIAXIANG 订舱管理后台</title>
+<meta name="theme-color" content="#f4f7fb">
+<style>
+  html[data-theme="dark"] { color-scheme: dark; background: #000; }
+</style>
+<script>
+  // Read the homepage preference before styles and the login SDK can delay first paint.
+  (() => {
+    const key = "sitc-theme";
+    const syncTheme = () => {
+      let dark = false;
+      try { dark = localStorage.getItem(key) === "dark"; } catch {}
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+      document.querySelector('meta[name="theme-color"]').content = dark ? "#000000" : "#f4f7fb";
+    };
+    syncTheme();
+    window.addEventListener("storage", event => {
+      if (event.key === key || event.key === null) syncTheme();
+    });
+    window.addEventListener("pageshow", event => {
+      if (event.persisted) syncTheme();
+    });
+  })();
+</script>
+<link rel="icon" type="image/png" sizes="192x192" href="./assets/icons/icon-192.png">
+<link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="./assets/config.js"></script>
-<link rel="stylesheet" href="./assets/admin.css?v=18">
-<link rel="stylesheet" href="./assets/admin-price-periods.css?v=18">
+<link rel="stylesheet" href="./assets/typography.css?v=1">
+<link rel="stylesheet" href="./assets/brand.css?v=1">
+<link rel="stylesheet" href="./assets/admin.css?v=31">
+<link rel="stylesheet" href="./assets/admin-price-periods.css?v=20">
+<link rel="stylesheet" href="./assets/admin-ilog.css?v=24">
+<link rel="stylesheet" href="./assets/admin-rates.css?v=2">
+<link rel="stylesheet" href="./assets/rate-quote.css?v=1">
+<link rel="stylesheet" href="./assets/rate-import.css?v=2">
 </head>
-<body>
+<body class="admin-console">
 <div class="setup-banner hidden" id="setupBanner">Supabase 尚未配置。请先按 README 完成云端初始化并填写 assets/config.js。</div>
 <section class="login-shell hidden" id="loginView">
   <div class="login-card">
-    <div class="logo">J</div><h1>SITC JIAXIANG 订舱管理后台</h1><p>客户前台免登录；此页面仅供管理员维护订舱、船期与基础数据。</p>
+    <div class="sitc-brand"><span class="sitc-brand-mark" aria-hidden="true"></span><strong>SITC JIAXIANG</strong></div>
+    <h1>订舱管理后台</h1><p>客户前台免登录；此页面仅供管理员维护订舱、船期与基础数据。</p>
     <form id="loginForm"><label>管理员邮箱<input id="loginEmail" type="email" required placeholder="admin@example.com"></label><label>密码<input id="loginPassword" type="password" required placeholder="••••••••"></label><button type="submit">登录后台</button></form>
     <div class="message" id="loginMessage"></div><a href="./index.html">← 返回 SITC JIAXIANG 订舱前台</a>
   </div>
 </section>
 <div class="admin-app" id="adminView">
-<header><div><div class="eyebrow">SITC JIAXIANG Booking Cloud</div><h1>订舱业务数据管理</h1><p id="workspaceStatus">加载中…</p></div><div class="header-actions"><button class="ghost" id="openFrontend">订舱前台</button><button class="ghost" id="logoutButton">退出</button></div></header>
-<nav id="tabs"><button class="active" data-tab="overview">概览</button><button data-tab="rates">市场价</button><button data-tab="agreements">客户协议</button><button data-tab="schedules">船期</button><button data-tab="bookings">订舱申请</button><button data-tab="settings">系统设置</button><button data-tab="advanced">高级数据</button><button data-tab="history">修改记录</button></nav>
+<header>
+  <div class="console-brand">
+    <div class="sitc-brand"><span class="sitc-brand-mark" aria-hidden="true"></span><strong>SITC JIAXIANG</strong></div>
+    <h1>订舱业务数据管理</h1>
+  </div>
+  <p id="workspaceStatus">加载中…</p>
+  <div class="header-actions">
+    <button class="ghost" id="openFrontend"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>订舱前台</button>
+    <button class="ghost" id="logoutButton">退出</button>
+  </div>
+</header>
+<nav id="tabs" aria-label="后台导航" role="tablist">
+  <button id="nav-overview" data-tab="overview" role="tab" aria-controls="tab-overview" aria-selected="true" class="active"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v8H3zm11 0h7v5h-7zM3 15h7v6H3zm11-3h7v9h-7z"/></svg>概览</button>
+  <button id="nav-rates" data-tab="rates" role="tab" aria-controls="tab-rates" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v16h18M6 14l5-5 4 3 6-7m-5 0h5v5"/></svg>市场价</button>
+  <button id="nav-agreements" data-tab="agreements" role="tab" aria-controls="tab-agreements" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H5v20h14V7zm0 0v5h5M9 11h6m-6 4h4m-4 4h3"/></svg>客户协议</button>
+  <button id="nav-schedules" data-tab="schedules" role="tab" aria-controls="tab-schedules" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v16H3zM7 7V2m10 5V2M3 10h18M7 14h2m4 0h4M7 18h2"/></svg>船期</button>
+  <button id="nav-bookings" data-tab="bookings" role="tab" aria-controls="tab-bookings" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H4v16h16V5h-4M8 3h8v4H8zm0 10 3 3 5-5"/></svg>订舱申请</button>
+  <button id="nav-settings" data-tab="settings" role="tab" aria-controls="tab-settings" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h8m4 0h4M4 12h3m4 0h9M4 18h9m4 0h3M16 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM11 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM17 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"/></svg>系统设置</button>
+  <button id="nav-history" data-tab="history" role="tab" aria-controls="tab-history" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v5h5M3 9a9 9 0 1 1 .5 7M12 7v5l3 2"/></svg>修改记录</button>
+</nav>
 <main>
-<section class="tab active" id="tab-overview"><div class="stats" id="stats"></div><div class="panel"><h2>发布控制</h2><label>本次修改说明<textarea id="publishNotes" placeholder="例如：更新 8 月古晋出口船期和 TGL 运价"></textarea></label><div class="actions"><button class="secondary" id="saveDraftButton">保存草稿</button><button class="primary" id="publishButton">发布到客户前台</button></div><div class="message" id="publishMessage"></div></div></section>
-<section class="tab" id="tab-rates"><div class="panel wide"><div class="panel-head"><div><h2>市场价</h2><p>客户不输入协议号时看到的价格。</p></div></div><div class="table-scroll"><table><thead><tr><th>国家</th><th>目的港</th><th>代码</th><th>20GP</th><th>40HC</th><th>附加费</th><th>FT</th></tr></thead><tbody id="ratesBody"></tbody></table></div></div></section>
-<section class="tab" id="tab-agreements"><div class="panel wide"><div class="panel-head"><div><h2>客户协议</h2><p>一个协议号管理该客户全部目的港价格。</p></div><button class="primary small" id="addAgreementButton">新增客户协议</button></div><div id="agreementList"></div></div></section>
-<section class="tab" id="tab-schedules"><div class="panel wide"><div class="panel-head"><div><h2>船期维护</h2><p>按目的港维护方案和每一段船程。</p></div><button class="primary small" id="addScheduleButton">新增船期</button></div><div id="scheduleEditor"></div></div></section>
-<section class="tab" id="tab-bookings"><div class="panel wide"><div class="panel-head"><div><h2>订舱申请</h2><p>查看客户提交的订舱资料、邮件发送状态并更新处理进度。</p></div><div class="inline-actions"><select id="bookingStatusFilter"><option value="all">全部状态</option><option value="new">新申请</option><option value="confirmed">已确认</option><option value="rejected">已拒绝</option><option value="completed">已完成</option></select><button class="secondary small" id="refreshBookingsButton">刷新</button><button class="secondary small" id="exportBookingsButton">导出 CSV</button></div></div><div class="booking-admin-layout"><div class="table-scroll"><table><thead><tr><th>临时 B/L</th><th>申请号</th><th>时间</th><th>航线</th><th>客户/协议</th><th>箱量</th><th>发货人</th><th>联系人</th><th>邮件</th><th>状态</th><th></th></tr></thead><tbody id="bookingsBody"></tbody></table></div><aside class="booking-detail" id="bookingDetail"><div class="empty-detail">选择一条订舱申请查看完整资料。</div></aside></div></div></section>
-<section class="tab" id="tab-settings"><div class="panel"><h2>订舱邮件设置</h2><p>设置船司团队的主要收件人和抄送人。客户提交订舱后，客户发件人、客户抄送人以及这里设置的船司同事都会收到同一封邮件。</p><label>船司主要收件邮箱（可多个）<textarea id="bookingToEmails" rows="4" placeholder="每行一个邮箱，或使用逗号分隔">zhongbenchao@sitc.com</textarea></label><label>船司抄送邮箱（可多个）<textarea id="bookingCcEmails" rows="4" placeholder="每行一个邮箱，或使用逗号分隔"></textarea></label><label class="switch-row"><span><b>启用订舱邮件</b><small>关闭后仍保存订舱记录和临时 B/L，但不会发送邮件。</small></span><select id="bookingEmailEnabled"><option value="true">启用</option><option value="false">停用</option></select></label><div class="actions"><button class="primary" id="saveBookingSettingsButton">保存设置</button></div><div class="message" id="settingsMessage"></div><div class="settings-note"><b>邮件发送方式</b><code>RESEND_API_KEY</code><code>BOOKING_FROM_EMAIL</code><p>系统必须使用经过验证的发件域名。客户设置的发件人邮箱会作为 Reply-To，并同时加入邮件抄送；这样所有参与人都能收到邮件并使用“回复全部”。</p></div></div></section>
-<section class="tab" id="tab-advanced"><div class="panel wide"><h2>高级数据</h2><p>用于维护港口、国家排序和地图路径。修改前建议先导出备份。</p><textarea class="json-editor" id="jsonEditor" spellcheck="false"></textarea><div class="actions"><button class="secondary" id="formatJsonButton">格式化 JSON</button><button class="secondary" id="downloadJsonButton">导出备份</button><button class="primary" id="applyJsonButton">应用到草稿</button></div><div class="message" id="jsonMessage"></div></div></section>
-<section class="tab" id="tab-history"><div class="panel wide"><h2>修改记录</h2><div class="table-scroll"><table><thead><tr><th>时间</th><th>管理员</th><th>操作</th><th>对象</th><th>说明</th></tr></thead><tbody id="historyBody"></tbody></table></div></div></section>
+<section class="tab active" id="tab-overview" role="tabpanel" aria-labelledby="nav-overview"><div class="stats" id="stats"></div>
+  <div class="panel">
+    <div class="panel-head"><div><h2>发布管理</h2><p>保存草稿后，发布才会更新客户前台。协议价在「客户协议」中单独发布。</p></div></div>
+    <label for="publishNotes">本次修改说明<textarea id="publishNotes" rows="4" placeholder="例如，更新上海出口船期"></textarea></label>
+    <div class="actions panel-actions"><button class="secondary" id="saveDraftButton">保存草稿</button><button class="primary" id="publishButton">发布到客户前台</button></div>
+    <div class="message" id="publishMessage" role="status"></div>
+  </div>
+</section>
+<section class="tab" inert id="tab-rates" role="tabpanel" aria-labelledby="nav-rates">
+  <div class="panel wide rate-panel">
+    <div class="rates-heading">
+      <div>
+        <h2 id="ratesTitle">市场价</h2>
+        <p id="ratesStatus" role="status">按开船日匹配上海出口运价，发布后可在订舱时试算。</p>
+      </div>
+      <div class="actions">
+        <div id="rateImportHost"></div>
+        <button class="secondary" id="ratesPreview" aria-haspopup="dialog">试算报价</button>
+        <button class="secondary" id="ratesSave">保存草稿</button>
+        <button class="primary" id="ratesPublish">发布到前台</button>
+      </div>
+    </div>
+    <div class="rates-tabs" role="group" aria-label="市场价设置">
+      <button data-market="general" aria-pressed="true">普箱</button>
+      <button data-market="special" aria-pressed="false">特种箱</button>
+      <button data-market="specs" aria-pressed="false">箱型尺寸</button>
+      <button data-market="tiers" aria-pressed="false">重量附加</button>
+    </div>
+    <div class="rates-filter">
+      <label class="rates-search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        <input type="search" id="ratesSearch" placeholder="搜索港口、代码或航线" aria-label="搜索港口、代码或航线">
+      </label>
+      <label class="rates-only"><input type="checkbox" id="ratesOnly">仅看已设置</label>
+      <span id="ratesCount" aria-live="polite"></span>
+      <button class="primary" id="ratesNew" aria-haspopup="dialog">新增运价</button>
+    </div>
+    <div id="ratesList"></div>
+  </div>
+  <dialog class="panel rate-editor" id="ratesEditor" aria-labelledby="ratesEditorTitle">
+    <form id="ratesForm" novalidate autocomplete="off"></form>
+  </dialog>
+</section>
+<section class="tab" inert id="tab-agreements" role="tabpanel" aria-labelledby="nav-agreements"><div class="panel wide"><div class="panel-head"><div><h2>客户协议</h2><p>按协议号设置有效期、各目的港运价和价格期。</p></div><button class="primary small" id="addAgreementButton">新增客户协议</button></div><div id="agreementList"></div></div></section>
+<section class="tab" inert id="tab-schedules" role="tabpanel" aria-labelledby="nav-schedules"><div class="panel wide"><div class="panel-head"><div><h2>船期维护</h2><p>按目的港编辑航程方案和船段，在「概览」中保存或发布。</p></div><button class="primary small" id="addScheduleButton">新增船期</button></div><div id="scheduleEditor"></div></div></section>
+<section class="tab" inert id="tab-bookings" role="tabpanel" aria-labelledby="nav-bookings"><div class="panel wide"><div class="panel-head"><div><h2>订舱申请</h2><p>查看客户资料、邮件状态和处理进度。</p></div><div class="inline-actions"><select id="bookingStatusFilter" aria-label="筛选处理状态"><option value="all">全部状态</option><option value="new">新申请</option><option value="confirmed">已确认</option><option value="rejected">已拒绝</option><option value="completed">已完成</option></select><button class="secondary small" id="refreshBookingsButton">刷新</button><button class="primary small" id="exportBookingsButton">导出 CSV</button></div></div><div class="booking-admin-layout"><div class="table-scroll"><table><thead><tr><th>临时 B/L</th><th>申请号</th><th>提交时间</th><th>航线</th><th>客户 / 协议</th><th>箱量</th><th>发货人</th><th>联系人</th><th>邮件</th><th>状态</th><th>操作</th></tr></thead><tbody id="bookingsBody"></tbody></table><p class="table-empty" id="bookingsEmpty" hidden>暂无符合条件的订舱申请</p></div><aside class="booking-detail" id="bookingDetail" aria-label="订舱申请详情" hidden></aside></div></div></section>
+<section class="tab" inert id="tab-settings" role="tabpanel" aria-labelledby="nav-settings">
+  <div id="ilog-settings" class="panel">
+    <div class="panel-head">
+      <div>
+        <h2 id="ilog-settings-title">iLog 连接配置</h2>
+        <p id="ilog-current" hidden>当前 e-booking 账号 <strong id="ilog-owner" translate="no"></strong></p>
+      </div>
+      <button type="button" class="secondary small rates-link" data-tab="rates">市场价设置 <span aria-hidden="true">→</span></button>
+    </div>
+    <div id="ilog-gate">
+      <p id="ilog-gate-note" role="status">正在确认当前 e-booking 账号…</p>
+      <a class="primary admin-page-link" id="ilog-signin" href="./index.html?signin=ilog-settings" hidden>登录 e-booking</a>
+      <button class="secondary" type="button" id="ilog-reload" hidden>重新加载</button>
+    </div>
+    <div class="ilog-layout" id="ilog-layout" hidden>
+      <aside class="ilog-sidebar" aria-label="组织设置">
+        <fieldset class="ilog-regions">
+          <legend>选择组织</legend>
+          <label class="ilog-region">
+            <input type="radio" name="region" id="ilog-local" value="" disabled>
+            <span><strong id="ilog-local-label"></strong><small id="region-status-local"></small></span>
+          </label>
+          <label class="ilog-region">
+            <input type="radio" name="region" value="HK" disabled>
+            <span><strong>嘉祥香港</strong><small id="region-status-HK"></small></span>
+          </label>
+        </fieldset>
+        <span class="ilog-visually-hidden" id="ilog-status" role="status">加载中</span>
+        <dl class="ilog-metadata">
+          <div><dt>最近保存</dt><dd id="ilog-updated">—</dd></div>
+          <div><dt>最近验证</dt><dd id="ilog-verified">—</dd></div>
+        </dl>
+      </aside>
+
+      <section class="ilog-panel" aria-label="组织连接">
+        <form id="ilog-form" method="post" novalidate>
+          <fieldset id="ilog-fields" disabled>
+            <legend class="ilog-visually-hidden">iLog 账号与业务默认值</legend>
+            <section class="ilog-section" aria-labelledby="ilog-credentials-title">
+              <h3 id="ilog-credentials-title"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></svg>账号连接</h3>
+              <p class="ilog-note" id="ilog-mode-note" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 11v5m0-9v.5"/></svg>本地预览仅保存示例账号和业务设置。请勿输入真实密码。</p>
+              <div id="ilog-profile" hidden>
+                <dl class="ilog-identity">
+                  <div><dt>iLog 账号</dt><dd id="ilog-bound-account" translate="no"></dd></div>
+                  <div><dt>操作员 ID</dt><dd id="ilog-operator" translate="no"></dd></div>
+                  <div><dt>组织 ID</dt><dd id="ilog-office" translate="no"></dd></div>
+                </dl>
+                <p class="ilog-help" id="ilog-access"></p>
+                <button type="button" class="secondary small" id="ilog-reconnect">重新连接</button>
+              </div>
+              <div class="ilog-form-grid" id="ilog-login">
+                <div class="ilog-field">
+                  <label for="account">iLog 账号</label>
+                  <input id="account" name="account" required spellcheck="false" autocapitalize="none" autocomplete="off" aria-describedby="error-account help-account">
+                  <p class="ilog-error" id="error-account"></p>
+                  <p class="ilog-help" id="help-account">输入所选组织的 iLog 网页登录账号。</p>
+                </div>
+                <div class="ilog-field">
+                  <label for="password">iLog 密码 <span class="ilog-optional" id="ilog-demo-password" hidden>预览选填</span></label>
+                  <div class="ilog-secret">
+                    <input id="password" name="password" type="password" autocomplete="off" spellcheck="false" autocapitalize="none" required aria-describedby="error-password help-password secret-strength-label">
+                    <button type="button" id="secret-toggle" aria-label="显示密码" aria-controls="password" aria-pressed="false">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/><path class="ilog-eye-slash" d="M3 3l18 18"/></svg>
+                    </button>
+                  </div>
+                  <p class="ilog-error" id="error-password"></p>
+                  <div class="ilog-strength">
+                    <meter id="secret-strength" min="0" max="4" value="0" low="2" high="3" optimum="4" aria-label="密码强度"></meter>
+                    <span id="secret-strength-label">未输入密码</span>
+                  </div>
+                  <p class="ilog-help" id="help-password">仅用于本次核验，系统不保存密码。</p>
+                </div>
+              </div>
+            </section>
+
+            <section class="ilog-section ilog-defaults" aria-labelledby="ilog-defaults-title">
+              <h3 id="ilog-defaults-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H4v16h16V5h-5M9 3h6v4H9zm-1 9h8m-8 4h5"/></svg>业务默认值</h3>
+              <div class="ilog-form-grid">
+                <div class="ilog-field">
+                  <label for="businessType">业务类型</label>
+                  <select id="businessType" name="businessType" required aria-describedby="error-businessType help-businessType">
+                    <option value="">选择业务类型</option>
+                    <option value="OFC">OFC</option>
+                    <option value="OZB">OZB</option>
+                    <option value="IFC">IFC</option>
+                    <option value="OLC">OLC</option>
+                    <option value="ILC">ILC</option>
+                    <option value="SOC">SOC</option>
+                    <option value="COC">COC</option>
+                  </select>
+                  <p class="ilog-error" id="error-businessType"></p>
+                  <p class="ilog-help" id="help-businessType">选择当前组织使用的类型。</p>
+                </div>
+                <div class="ilog-field">
+                  <label for="sales">默认业务员 <span class="ilog-optional">选填</span></label>
+                  <input id="sales" name="sales" spellcheck="false" autocapitalize="none" autocomplete="off" aria-describedby="error-sales help-sales">
+                  <p class="ilog-error" id="error-sales"></p>
+                  <p class="ilog-help" id="help-sales">填写工号或完整姓名，留空沿用 iLog 默认值。</p>
+                </div>
+                <div class="ilog-field" id="ilog-department" hidden>
+                  <label for="department">默认部门 ID <span class="ilog-optional">选填</span></label>
+                  <input id="department" name="department" spellcheck="false" autocapitalize="none" autocomplete="off" aria-describedby="error-department help-department">
+                  <p class="ilog-error" id="error-department"></p>
+                  <p class="ilog-help" id="help-department">仅泰国使用，填写 20 位十六进制 ID。</p>
+                </div>
+              </div>
+            </section>
+
+            <div class="ilog-form-actions">
+              <div class="ilog-field ilog-enabled">
+                <label for="enabled"><input type="checkbox" id="enabled" name="enabled" aria-describedby="error-enabled">启用此组织连接</label>
+                <p class="ilog-error" id="error-enabled"></p>
+              </div>
+              <div class="actions">
+                <button class="secondary" id="ilog-cancel" type="button" hidden>取消</button>
+                <button class="secondary" id="ilog-test" type="button" hidden>测试连接</button>
+                <button class="primary" id="ilog-save" type="submit">连接并保存</button>
+              </div>
+            </div>
+          </fieldset>
+        </form>
+        <p class="message ilog-feedback" id="ilog-feedback" role="status" aria-atomic="true">正在读取组织配置…</p>
+      </section>
+    </div>
+  </div>
+</section>
+<section class="tab" inert id="tab-history" role="tabpanel" aria-labelledby="nav-history">
+  <div class="panel">
+    <div class="panel-head"><div><h2>修改记录</h2><p>按时间查看管理员的操作及修改说明。</p></div></div>
+    <div class="table-scroll"><table aria-label="管理员修改记录"><thead><tr><th>时间</th><th>管理员</th><th>操作</th><th>对象</th><th>说明</th></tr></thead><tbody id="historyBody"></tbody></table><p class="table-empty" id="historyEmpty" hidden>暂无修改记录</p></div>
+  </div>
+</section>
 </main>
 <div class="toast" id="toast"></div>
 </div>
-<script src="./assets/admin.js?v=18"></script>
+  <script src="./assets/rate-engine.js?v=1"></script>
+  <script src="./assets/rate-quote.js?v=1"></script>
+  <script src="./assets/admin-rates.js?v=2"></script>
+  <script src="./assets/rate-import.js?v=1"></script>
+  <script src="./assets/admin.js?v=29"></script>
 </body></html>
