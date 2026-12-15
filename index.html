@@ -1748,18 +1748,14 @@
 
           <section class="lv-panel" id="lvEastMyPanel" hidden aria-label="东马与东南亚 SITC 官方实时船期与报价">
             <div class="lv-head">
-              <strong>东马 / 东南亚 SITC 官方实时船期</strong>
+              <strong>SITC 官方实时船期与报价</strong>
               <div class="lv-chip-row">
-                <button type="button" class="lv-btn" id="lvOpenRateAdminBtn">东马市场价维护</button>
-                <button type="button" class="lv-btn" id="lvOpenAgAdminBtn">客户协议价维护</button>
-                <button type="button" class="lv-btn" id="lvExportSchedBtn">导出客户船期 (.xlsx)</button>
+                <button type="button" class="lv-btn" id="lvOpenRateAdminBtn">市场价维护</button>
+                <button type="button" class="lv-btn" id="lvOpenAgAdminBtn">协议价维护</button>
+                <button type="button" class="lv-btn" id="lvExportSchedBtn">导出船期 (.xlsx)</button>
               </div>
             </div>
             <div class="lv-head">
-              <div class="lv-chip-row">
-                <input type="search" id="lvDestSearch" class="lv-input" placeholder="筛选目的港（支持小写/中文/代码）…" autocomplete="off" />
-                <select id="lvDestSelect" class="lv-input" aria-label="东马实时船期目的港"></select>
-              </div>
               <div class="lv-chip-row" aria-label="查询周数">
                 <button type="button" class="lv-chip" data-lv-span="1">一周内</button>
                 <button type="button" class="lv-chip" data-lv-span="2">两周内</button>
@@ -1767,14 +1763,12 @@
                 <button type="button" class="lv-chip" data-lv-span="4">四周内</button>
                 <button type="button" class="lv-chip" data-lv-span="5">五周内</button>
               </div>
-            </div>
-            <div class="lv-head">
               <div class="lv-chip-row">
                 <button type="button" class="lv-chip active" id="lvTabDirectBtn">直达 (0)</button>
                 <button type="button" class="lv-chip" id="lvTabTransBtn">中转 (0)</button>
               </div>
-              <span class="lv-caption" id="lvSchedStatus">请选择目的港查看 SITC 官方实时船期、航线代码、挂靠码头与实时报价</span>
             </div>
+            <span class="lv-caption" id="lvSchedStatus">请在上方选择目的港查看 SITC 官方实时船期、航线代码、挂靠码头与实时报价</span>
             <div id="lvQuoteAndDetail"></div>
             <div id="lvSchedList" class="schedule-list"></div>
           </section>
@@ -2924,6 +2918,7 @@
       zoomControl:true,minZoom:2,maxZoom:18,zoomSnap:.25,wheelPxPerZoomLevel:90,
       preferCanvas:true,fadeAnimation:false
     }).setView([25,115],4.25);
+    window.__SITC_MAIN_MAP__ = map;
     const landPane = map.createPane("landOutline");
     landPane.style.zIndex = "180";
     landPane.style.pointerEvents = "none";
@@ -5161,6 +5156,17 @@ ${pricing||t("noRate")}
   </script>
   <script src="./assets/homepage-ports.js?v=1"></script>
   <script src="./assets/mobile-v2.js?v=18.13"></script>
+  <div class="lv-loop-bar" id="lvLoopControlBar" hidden aria-label="船舶循环航线模拟控制">
+    <span class="lv-tag ok" id="lvLoopVesselBadge">循环航线</span>
+    <span class="lv-caption" id="lvLoopLegText">—</span>
+    <button type="button" class="lv-chip active" id="lvLoopPlayBtn">暂停</button>
+    <select id="lvLoopSpeedSel" class="lv-input" aria-label="循环模拟速度">
+      <option value="1">1×</option>
+      <option value="3" selected>3×</option>
+      <option value="8">8×</option>
+    </select>
+    <button type="button" class="lv-chip" id="lvLoopCloseBtn" title="关闭循环航线">关闭</button>
+  </div>
   <div class="lv-modal-backdrop" id="lvRateAdminModal" hidden role="dialog" aria-modal="true" aria-label="东马市场价与客户协议价维护">
     <div class="lv-modal-card">
       <header class="lv-modal-head">

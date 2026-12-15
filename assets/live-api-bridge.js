@@ -1,10 +1,11 @@
-/* SITC JIAXIANG · Unified Live API Bridge (V19)
- * Non-destructively connects the SITC Live API engines (server/lib/*) into main's original UI:
- *   1. Vessel Movement tab (#vesselView) -> /api/sitc/vessels/search & /api/sitc/vessel-movement
- *   2. Official B/L Tracking 2.0 (in-place inside #trackingView) -> /api/tracking/* & TGL 13-col .xlsx
- *   3. East Malaysia / Brunei Live V21 Schedules + 218 Market Rates + 5 Customer Agreements (84 lanes,
- *      selling-only) + Samsung .xlsx export + Rate/Agreement Maintenance Modal inside #scheduleView
- * Leaves 100% of main's Shanghai workflow, OOG pricing, e-booking assistant & iLog workbench untouched.
+/* SITC JIAXIANG · Unified Live API Bridge (V19.1)
+ * Non-destructively connects ALL SITC Live API engines into main's original UI:
+ *   1. ALL 135 verified ports in BOTH #originSelect & #destinationSelect/#destinationSearch (country-grouped, lowercase instant search)
+ *   2. ALL 135 verified ports rendered on #map with zoom-adaptive labels + unobstructed route mode + 1-click POL/POD popup
+ *   3. Click ANY vessel name (Shanghai OR Live schedules) -> jump to 船舶动态 (#vesselView) -> official ATA/ATB/ATD
+ *      + deduced circular service rotation loop animated continuously on #map (P8 land-free sea paths!)
+ *   4. Official B/L Tracking 2.0 inside #trackingView (supports NDJSON stream & JSON fallback, 100 B/L batch, TGL 13-col .xlsx)
+ *   5. Seamless sync of 218 East Malaysia Market Rates + 5 Customer Agreements (84 lanes, selling-only) + Rate/Agreement Admin modal
  */
 
 import { parseBatchBlInput, TRACKING_STEPS } from "./tracking-status.js";
@@ -63,15 +64,46 @@ async function copyTextSafe(text, okMsg = "已复制") {
   return false;
 }
 
-const LIVE_ORIGINS = [
-  { code: "MYKCH", label: "古晋 · MYKCH（SITC 官方实时）" },
-  { code: "MYBTU", label: "民都鲁 · MYBTU（SITC 官方实时）" },
-  { code: "MYBKI", label: "亚庇 · MYBKI（SITC 官方实时）" },
-  { code: "BNMUA", label: "文莱摩拉港 · BNMUA（SITC 官方实时）" }
+const COUNTRY_NAMES_CN = {
+  MY: "马来西亚 Malaysia",
+  CN: "中国 China",
+  JP: "日本 Japan",
+  KR: "韩国 Korea",
+  VN: "越南 Vietnam",
+  TH: "泰国 Thailand",
+  PH: "菲律宾 Philippines",
+  ID: "印度尼西亚 Indonesia",
+  SG: "新加坡 Singapore",
+  BN: "文莱 Brunei",
+  KH: "柬埔寨 Cambodia",
+  MM: "缅甸 Myanmar",
+  BD: "孟加拉国 Bangladesh",
+  IN: "印度 India",
+  HK: "中国香港 Hong Kong",
+  TW: "中国台湾 Taiwan"
+};
+
+const FEATURED_ORIGINS = [
+  { code: "Shanghai", realCode: "CNSHA", label: "上海 · CNSHA" },
+  { code: "MYKCH", realCode: "MYKCH", label: "古晋 · MYKCH" },
+  { code: "MYBTU", realCode: "MYBTU", label: "民都鲁 · MYBTU" },
+  { code: "MYBKI", realCode: "MYBKI", label: "亚庇 · MYBKI" },
+  { code: "BNMUA", realCode: "BNMUA", label: "文莱摩拉港 · BNMUA" },
+  { code: "MYPKG", realCode: "MYPKG", label: "巴生港 · MYPKG" }
 ];
+
+const COUNTRY_ANCHOR_PORTS = new Set([
+  "MYKCH", "CNSHA", "SGSIN", "JPTYO", "KRPUS", "VNSGN", "THLCH", "PHMNS", "IDJKT"
+]);
+const REGIONAL_HUB_PORTS = new Set([
+  "MYBTU", "MYBKI", "MYPKG", "MYWSP", "BNMUA", "CNSHK", "CNNSA", "CNXMN", "CNNGB", "CNTAO",
+  "CNTXG", "CNDLC", "HKHKG", "TWKHH", "VNHPH", "JPOSA", "JPNGO", "KRINC", "IDSUB",
+  "THBKK", "PHCEB", "KHSHV"
+]);
 
 const state = {
   networkPorts: {},
+  shanghaiDestHtmlBackup: "",
   ratesStore: { items: [], origins: [], warnings: [] },
   ratesIndex: new Map(),
   agreementsAdminStore: { items: [], agreements: [], warnings: [] },
@@ -93,8 +125,23 @@ const state = {
   vessel: {
     query: "",
     cycleOffset: 0,
-    data: null,
     timer: null
+  },
+  loop: {
+    active: false,
+    playing: false,
+    vesselName: "",
+    layers: [],
+    shipMarker: null,
+    points: [],
+    legRanges: [],
+    progress: 0,
+    lastTs: 0,
+    rafId: null
+  },
+  mapOverlay: {
+    portMarkers: [],
+    routeLayers: []
   },
   tracking: {
     running: false,
@@ -133,8 +180,412 @@ function portLabel(code) {
   return rec ? `${rec.port_name_cn || rec.port_name || c}` : c;
 }
 
+function countryLabel(cc) {
+  const k = String(cc || "").toUpperCase();
+  return COUNTRY_NAMES_CN[k] || k || "其他区域 Other";
+}
+
+function extractVesselNameOnly(raw) {
+  // Strip trailing voyage token like "2625N", "2633S", "2630S:2631N", "V.2610N"
+  const s = String(raw || "").trim().replace(/\s*\/\s*.*$/, "");
+  return s.replace(/\s+(?:V\.?)?\d{3,4}[A-Z](?::\d{3,4}[A-Z])?\b.*$/i, "").trim();
+}
+
+function getMainMap() {
+  return window.__SITC_MAIN_MAP__ || null;
+}
+
 // ============================================================================
-// 1. TAB SWITCHING INTEGRATION (Vessel Movement 3rd Tab)
+// 1. ALL 135 VERIFIED PORTS ON MAP (ZOOM-ADAPTIVE + UNOBSTRUCTED ROUTE MODE)
+// ============================================================================
+function updateAllPortMarkerDensity() {
+  const map = getMainMap();
+  if (!map || !state.mapOverlay.portMarkers.length) return;
+  const container = map.getContainer?.();
+  const zoom = typeof map.getZoom === "function" ? map.getZoom() : 4.25;
+  const routeActive = Boolean(container?.classList.contains("lv-route-active") || state.loop.active || state.mapOverlay.routeLayers.length);
+  const bounds = typeof map.getBounds === "function" && map.getBounds().isValid() ? map.getBounds().pad(0.08) : null;
+
+  for (const m of state.mapOverlay.portMarkers) {
+    const code = m._lvCode;
+    const tier = m._lvTier;
+    const isSelected = code === state.live.origin || code === state.live.destination;
+
+    if (routeActive) {
+      m.setStyle({ radius: 3.5, weight: 1, fillOpacity: 0.35, opacity: 0.45 });
+      m.closeTooltip();
+      continue;
+    }
+
+    m.setStyle({
+      radius: isSelected ? 7.5 : (tier === "anchor" ? 6 : 4.5),
+      weight: isSelected ? 2.5 : 1.5,
+      fillOpacity: 0.92,
+      opacity: 1
+    });
+
+    const inView = !bounds || bounds.contains(m.getLatLng());
+    const show = inView && (
+      isSelected ||
+      tier === "anchor" ||
+      (zoom >= 5.75 && tier === "regional") ||
+      zoom >= 7.25
+    );
+    if (show) m.openTooltip();
+    else m.closeTooltip();
+  }
+}
+
+function renderAll135PortsOnMap() {
+  const map = getMainMap();
+  if (!map || !window.L) return;
+  for (const m of state.mapOverlay.portMarkers) {
+    try { map.removeLayer(m); } catch {}
+  }
+  state.mapOverlay.portMarkers = [];
+
+  const ports = Object.values(state.networkPorts || {}).filter((p) => p?.coordinate_verified && Number.isFinite(p.latitude) && Number.isFinite(p.longitude));
+  for (const p of ports) {
+    const code = String(p.port_code).toUpperCase();
+    const tier = COUNTRY_ANCHOR_PORTS.has(code) ? "anchor" : (REGIONAL_HUB_PORTS.has(code) ? "regional" : "local");
+    const color = p.country_code === "MY" || p.country_code === "BN"
+      ? "#0f766e"
+      : p.country_code === "CN" || p.country_code === "HK" || p.country_code === "TW"
+        ? "#007aff"
+        : p.country_code === "JP" || p.country_code === "KR"
+          ? "#5856d6"
+          : "#16a34a";
+
+    const marker = window.L.circleMarker([p.latitude, p.longitude], {
+      radius: tier === "anchor" ? 6 : 4.5,
+      color: "#ffffff",
+      weight: 1.5,
+      fillColor: color,
+      fillOpacity: 0.92,
+      opacity: 1
+    }).addTo(map);
+    marker._lvCode = code;
+    marker._lvTier = tier;
+
+    marker.bindTooltip(`${p.port_name_cn || p.port_name} · ${code}`, {
+      permanent: true,
+      interactive: false,
+      direction: "bottom",
+      offset: [0, 6],
+      className: `lv-port-tip tier-${tier}`
+    });
+
+    marker.on("mouseover", () => {
+      if (!marker.isTooltipOpen()) marker.openTooltip();
+    });
+    marker.on("mouseout", () => updateAllPortMarkerDensity());
+    marker.on("click", () => {
+      const popupHtml = `
+        <div class="lv-port-popup">
+          <strong>${esc(p.port_name_cn || p.port_name)} · ${esc(code)}</strong>
+          <span class="lv-caption">${esc(p.port_name || "")} (${esc(countryLabel(p.country_code))})</span>
+          <div class="lv-port-popup-actions">
+            <button type="button" class="lv-btn" data-lv-set-pol="${esc(code)}">设为起运港</button>
+            <button type="button" class="lv-btn primary" data-lv-set-pod="${esc(code)}">设为目的港</button>
+          </div>
+        </div>`;
+      marker.bindPopup(popupHtml, { maxWidth: 250 }).openPopup();
+      setTimeout(() => {
+        document.querySelector(`[data-lv-set-pol="${code}"]`)?.addEventListener("click", () => {
+          selectOriginProgrammatically(code === "CNSHA" ? "Shanghai" : code);
+          marker.closePopup();
+        });
+        document.querySelector(`[data-lv-set-pod="${code}"]`)?.addEventListener("click", () => {
+          selectDestProgrammatically(code);
+          marker.closePopup();
+        });
+      }, 30);
+    });
+
+    state.mapOverlay.portMarkers.push(marker);
+  }
+
+  map.off("zoomend moveend", updateAllPortMarkerDensity);
+  map.on("zoomend moveend", updateAllPortMarkerDensity);
+  updateAllPortMarkerDensity();
+}
+
+function clearLiveRouteOverlay() {
+  const map = getMainMap();
+  if (map) {
+    for (const l of state.mapOverlay.routeLayers) {
+      try { map.removeLayer(l); } catch {}
+    }
+    if (!state.loop.active) map.getContainer?.()?.classList.remove("lv-route-active");
+  }
+  state.mapOverlay.routeLayers = [];
+  updateAllPortMarkerDensity();
+}
+
+function drawLiveScheduleOnMap(sched) {
+  const map = getMainMap();
+  if (!map || !window.L || !sched) return;
+  stopVesselLoopAnimation({ clearLayers: true });
+  clearLiveRouteOverlay();
+
+  const legColors = ["#007aff", "#0f766e", "#d97706"];
+  const allPts = [];
+  const legs = Array.isArray(sched.legs) ? sched.legs : [];
+
+  legs.forEach((leg, idx) => {
+    const pts = Array.isArray(leg.sea_points) ? leg.sea_points : [];
+    if (pts.length >= 2) {
+      allPts.push(...pts);
+      const line = window.L.polyline(pts, {
+        color: legColors[idx % legColors.length],
+        weight: 4.5,
+        opacity: 0.95,
+        dashArray: idx === 0 ? null : "8 7"
+      }).addTo(map);
+      state.mapOverlay.routeLayers.push(line);
+    }
+  });
+
+  const stopCodes = [sched.origin, ...(sched.transshipment_ports || []), sched.destination];
+  const seen = new Set();
+  for (const code of stopCodes) {
+    if (!code || seen.has(code)) continue;
+    seen.add(code);
+    const p = state.networkPorts[code];
+    if (!p?.coordinate_verified) continue;
+    allPts.push([p.latitude, p.longitude]);
+    const roleBg = code === sched.origin ? "#007aff" : (code === sched.destination ? "#ea580c" : "#0f766e");
+    const m = window.L.marker([p.latitude, p.longitude], {
+      icon: window.L.divIcon({
+        className: "",
+        iconSize: [0, 0],
+        html: `<div class="lv-loop-stop-badge" style="background:${roleBg};transform:translate(-50%,-50%)">${esc(portLabel(code))}</div>`
+      }),
+      zIndexOffset: 700
+    }).addTo(map);
+    state.mapOverlay.routeLayers.push(m);
+  }
+
+  if (allPts.length >= 2) {
+    map.getContainer?.()?.classList.add("lv-route-active");
+    updateAllPortMarkerDensity();
+    try {
+      map.fitBounds(window.L.latLngBounds(allPts), { paddingTopLeft: [450, 86], paddingBottomRight: [48, 60], maxZoom: 6 });
+    } catch {}
+  }
+}
+
+// ============================================================================
+// 2. VESSEL ROTATION LOOP DEDUCTION & CONTINUOUS MAP ANIMATION (ISSUE #5)
+// ============================================================================
+function stopVesselLoopAnimation({ clearLayers = false } = {}) {
+  state.loop.playing = false;
+  if (state.loop.rafId) {
+    cancelAnimationFrame(state.loop.rafId);
+    state.loop.rafId = null;
+  }
+  if (clearLayers) {
+    const map = getMainMap();
+    if (map) {
+      for (const l of state.loop.layers) {
+        try { map.removeLayer(l); } catch {}
+      }
+      if (state.loop.shipMarker) {
+        try { map.removeLayer(state.loop.shipMarker); } catch {}
+      }
+      map.getContainer?.()?.classList.remove("lv-route-active");
+    }
+    state.loop.layers = [];
+    state.loop.shipMarker = null;
+    state.loop.points = [];
+    state.loop.legRanges = [];
+    state.loop.active = false;
+    if ($("lvLoopControlBar")) $("lvLoopControlBar").hidden = true;
+    updateAllPortMarkerDensity();
+  }
+}
+
+function deduceServiceLoopPorts(calls = []) {
+  // Extract ordered verified port sequence representing one full service rotation loop
+  const seq = [];
+  for (const c of calls) {
+    const code = String(c.portCode || c.port_code || "").toUpperCase();
+    const rec = state.networkPorts[code];
+    const lat = Number(c.latitude ?? rec?.latitude);
+    const lng = Number(c.longitude ?? rec?.longitude);
+    if (!code || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    if (seq.length && seq[seq.length - 1].code === code) continue;
+    seq.push({
+      code,
+      name: c.portNameCn || rec?.port_name_cn || c.portName || code,
+      lat,
+      lng
+    });
+  }
+  if (seq.length < 2) return seq;
+
+  // Detect natural repeat of first port to isolate one clean cycle; otherwise close the loop cleanly
+  const firstIdxMap = new Map();
+  let bestLoop = null;
+  for (let i = 0; i < seq.length; i++) {
+    const prev = firstIdxMap.get(seq[i].code);
+    if (prev !== undefined && i - prev >= 2) {
+      bestLoop = seq.slice(prev, i);
+      break;
+    }
+    firstIdxMap.set(seq[i].code, i);
+  }
+  if (bestLoop && bestLoop.length >= 2) return bestLoop;
+
+  // Deduplicate keeping order (max 10 stops for clean loop visualization)
+  const unique = [];
+  const seen = new Set();
+  for (const p of seq) {
+    if (!seen.has(p.code)) {
+      seen.add(p.code);
+      unique.push(p);
+    }
+  }
+  return unique.slice(0, 12);
+}
+
+function interpolatePolyline(points, frac) {
+  if (!points.length) return [0, 0];
+  if (points.length === 1) return points[0];
+  const f = ((frac % 1) + 1) % 1;
+  const totalSegs = points.length - 1;
+  const exact = f * totalSegs;
+  const idx = Math.min(totalSegs - 1, Math.floor(exact));
+  const local = exact - idx;
+  const a = points[idx];
+  const b = points[idx + 1];
+  return [a[0] + (b[0] - a[0]) * local, a[1] + (b[1] - a[1]) * local];
+}
+
+async function startVesselLoopOnMap(vesselName, calls = []) {
+  const map = getMainMap();
+  if (!map || !window.L) return;
+  stopVesselLoopAnimation({ clearLayers: true });
+  clearLiveRouteOverlay();
+
+  const loopPorts = deduceServiceLoopPorts(calls);
+  if (loopPorts.length < 2) return;
+
+  // Fetch verified P8 maritime sea paths for every leg in the loop (closing last -> first)
+  const legPairs = [];
+  for (let i = 0; i < loopPorts.length; i++) {
+    const from = loopPorts[i];
+    const to = loopPorts[(i + 1) % loopPorts.length];
+    legPairs.push({ from, to });
+  }
+
+  const routeResults = await Promise.all(legPairs.map(async ({ from, to }) => {
+    try {
+      const resp = await fetch(apiUrl(`api/sitc/maritime-route?origin=${encodeURIComponent(from.code)}&destination=${encodeURIComponent(to.code)}`));
+      const data = await resp.json();
+      if (data?.ok && Array.isArray(data.sea_points) && data.sea_points.length >= 2) {
+        return { from, to, points: data.sea_points };
+      }
+    } catch {}
+    return { from, to, points: null };
+  }));
+
+  const validLegs = routeResults.filter((r) => Array.isArray(r.points) && r.points.length >= 2);
+  if (!validLegs.length) return;
+
+  const combinedPoints = [];
+  const legRanges = [];
+
+  for (const leg of validLegs) {
+    const startIdx = combinedPoints.length;
+    for (let i = 0; i < leg.points.length; i++) {
+      if (i === 0 && combinedPoints.length > 0) continue;
+      combinedPoints.push(leg.points[i]);
+    }
+    const endIdx = combinedPoints.length - 1;
+    legRanges.push({
+      startIdx,
+      endIdx,
+      label: `${leg.from.name} → ${leg.to.name}`
+    });
+  }
+
+  const glow = window.L.polyline(combinedPoints, {
+    color: "#0f766e",
+    weight: 10,
+    opacity: 0.16,
+    interactive: false
+  }).addTo(map);
+  const line = window.L.polyline(combinedPoints, {
+    color: "#0f766e",
+    weight: 4,
+    opacity: 0.94,
+    dashArray: "9 7",
+    interactive: false
+  }).addTo(map);
+  state.loop.layers.push(glow, line);
+
+  loopPorts.forEach((p, idx) => {
+    const m = window.L.marker([p.lat, p.lng], {
+      icon: window.L.divIcon({
+        className: "",
+        iconSize: [0, 0],
+        html: `<div class="lv-loop-stop-badge" style="transform:translate(-50%,-50%)">#${idx + 1} ${esc(p.name)}</div>`
+      }),
+      zIndexOffset: 650
+    }).addTo(map);
+    state.loop.layers.push(m);
+  });
+
+  const shipIcon = window.L.divIcon({
+    className: "",
+    iconSize: [28, 28],
+    iconAnchor: [14, 14],
+    html: `<div class="lv-loop-ship-marker" title="${esc(vesselName)} 循环航线模拟"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M3 17h18l-2 4H5l-2-4ZM6 8h12v7H6zM10 4h4v4h-4z"/></svg></div>`
+  });
+  state.loop.shipMarker = window.L.marker(combinedPoints[0], { icon: shipIcon, zIndexOffset: 900 }).addTo(map);
+  state.loop.points = combinedPoints;
+  state.loop.legRanges = legRanges;
+  state.loop.vesselName = vesselName;
+  state.loop.active = true;
+  state.loop.playing = true;
+  state.loop.progress = 0;
+  state.loop.lastTs = performance.now();
+
+  map.getContainer?.()?.classList.add("lv-route-active");
+  updateAllPortMarkerDensity();
+  try {
+    map.fitBounds(window.L.latLngBounds(combinedPoints), { paddingTopLeft: [450, 86], paddingBottomRight: [48, 86], maxZoom: 5.75 });
+  } catch {}
+
+  const bar = $("lvLoopControlBar");
+  if (bar) {
+    bar.hidden = false;
+    if ($("lvLoopVesselBadge")) $("lvLoopVesselBadge").textContent = `${vesselName} 循环航线（${loopPorts.length} 港）`;
+    if ($("lvLoopPlayBtn")) $("lvLoopPlayBtn").textContent = "暂停";
+  }
+
+  const tick = (now) => {
+    if (!state.loop.active || !state.loop.playing) return;
+    const dt = Math.min(0.1, Math.max(0.008, (now - state.loop.lastTs) / 1000));
+    state.loop.lastTs = now;
+    const speed = Number($("lvLoopSpeedSel")?.value || 3);
+    state.loop.progress = (state.loop.progress + dt * 0.018 * speed) % 1;
+    const pos = interpolatePolyline(state.loop.points, state.loop.progress);
+    state.loop.shipMarker?.setLatLng(pos);
+
+    const ptIdx = Math.floor(state.loop.progress * (state.loop.points.length - 1));
+    const curLeg = state.loop.legRanges.find((r) => ptIdx >= r.startIdx && ptIdx <= r.endIdx) || state.loop.legRanges[0];
+    if (curLeg && $("lvLoopLegText")) {
+      $("lvLoopLegText").textContent = `推算循环：${curLeg.label} · 非实时定位`;
+    }
+    state.loop.rafId = requestAnimationFrame(tick);
+  };
+  state.loop.rafId = requestAnimationFrame(tick);
+}
+
+// ============================================================================
+// 3. TAB SWITCHING & CLICKABLE VESSEL NAMES (SHANGHAI + LIVE SCHEDULES)
 // ============================================================================
 function wireVesselTabNavigation() {
   const tabs = document.querySelectorAll(".nav-tab");
@@ -153,17 +604,39 @@ function wireVesselTabNavigation() {
         $("trackingView")?.classList.remove("active");
         vesselView.classList.add("active");
         $("floatingCard")?.classList.remove("show");
-        if ($("workspaceTitle")) $("workspaceTitle").textContent = "船舶动态";
+        if ($("workspaceTitle")) $("workspaceTitle").textContent = "船舶动态与循环航线";
         $("lvVesselInput")?.focus();
       } else {
         vesselView.classList.remove("active");
+        if (view === "schedule" && $("workspaceTitle")) $("workspaceTitle").textContent = "智能航运查询";
+        if (view === "tracking" && $("workspaceTitle")) $("workspaceTitle").textContent = "提单跟踪";
       }
     });
   });
+
+  // Make ALL vessel names in main's Shanghai schedule cards & floating card clickable!
+  const enhanceMainVesselNodes = () => {
+    document.querySelectorAll("#scheduleList .schedule-vessel, #floatVessel").forEach((el) => {
+      if (el.dataset.lvVesselWired) return;
+      const vName = extractVesselNameOnly(el.textContent);
+      if (!vName || vName.length < 3 || /^—/.test(vName)) return;
+      el.dataset.lvVesselWired = "1";
+      el.classList.add("lv-clickable-vessel");
+      el.title = `点击直查 ${vName} 官网船舶动态与循环航线`;
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        jumpToVessel(vName);
+      });
+    });
+  };
+  const obs = new MutationObserver(enhanceMainVesselNodes);
+  if ($("scheduleList")) obs.observe($("scheduleList"), { childList: true, subtree: true });
+  if ($("floatVessel")) obs.observe($("floatVessel"), { childList: true, characterData: true, subtree: true });
+  enhanceMainVesselNodes();
 }
 
-function jumpToVessel(vesselName) {
-  const clean = String(vesselName || "").trim();
+function jumpToVessel(vesselNameRaw) {
+  const clean = extractVesselNameOnly(vesselNameRaw);
   if (!clean) return;
   document.querySelector('.nav-tab[data-view="vessel"]')?.click();
   if ($("lvVesselInput")) $("lvVesselInput").value = clean;
@@ -172,7 +645,7 @@ function jumpToVessel(vesselName) {
 }
 
 // ============================================================================
-// 2. VESSEL MOVEMENT (OFFICIAL REALTIME ATA/ATB/ATD)
+// 4. VESSEL MOVEMENT QUERY (OFFICIAL ATA/ATB/ATD + AUTO LOOP ON MAP)
 // ============================================================================
 async function queryVesselSuggestions(q) {
   const box = $("lvVesselSuggest");
@@ -216,9 +689,9 @@ async function queryVesselMovement(vesselName, cycleOffset = 0) {
   if (!name || !host) return;
   state.vessel.query = name;
   state.vessel.cycleOffset = cycleOffset;
-  $("lvVesselSuggest") && ($("lvVesselSuggest").hidden = true);
+  if ($("lvVesselSuggest")) $("lvVesselSuggest").hidden = true;
   host.hidden = false;
-  host.innerHTML = `<div class="lv-panel"><span class="lv-muted">正在直连 SITC 官网查询 ${esc(name)} 船舶动态…</span></div>`;
+  host.innerHTML = `<div class="lv-panel"><span class="lv-muted">正在直连 SITC 官网查询 ${esc(name)} 船舶动态并推算循环航线…</span></div>`;
 
   try {
     const qs = new URLSearchParams({ vesselName: name });
@@ -241,27 +714,27 @@ async function queryVesselMovement(vesselName, cycleOffset = 0) {
     };
     const st = statusMap[data.operational_status || data.status] || { label: "官方动态", cls: "direct" };
     const vesselDisplay = data.vessel?.name || data.vessel_name || name;
+    const loopPorts = deduceServiceLoopPorts(calls);
+    const loopLine = loopPorts.length >= 2
+      ? `${loopPorts.map((p) => p.name).join(" → ")} → ${loopPorts[0].name}`
+      : "";
 
     host.innerHTML = `
       <div class="lv-panel">
         <div class="lv-head">
           <div>
             <strong>${esc(vesselDisplay)}</strong>
-            <span class="lv-tag ${st.cls}" style="margin-left:8px">${st.label}</span>
+            <span class="lv-tag ${st.cls}" style="margin-left:6px">${st.label}</span>
           </div>
-          <span class="lv-caption">数据来源：SITC 官网 Vessel Movement · 绿色为实际 ATA/ATB/ATD</span>
+          ${loopPorts.length >= 2 ? `<button type="button" class="lv-btn primary" id="lvReplayLoopBtn">在地图循环播放航线</button>` : ""}
         </div>
+        ${loopLine ? `<div class="lv-caption"><strong>推算循环港序：</strong>${esc(loopLine)}</div>` : ""}
+        <span class="lv-caption">数据来源：SITC 官网 Vessel Movement · 绿色为实际 ATA/ATB/ATD</span>
         <div class="table-wrap">
           <table class="lv-table">
             <thead>
               <tr>
-                <th>航次</th>
-                <th>港口</th>
-                <th>挂靠码头</th>
-                <th>到港 ETA / ATA</th>
-                <th>靠泊 ETB / ATB</th>
-                <th>离港 ETD / ATD</th>
-                <th>更新时间</th>
+                <th>航次</th><th>港口</th><th>挂靠码头</th><th>到港 ETA/ATA</th><th>靠泊 ETB/ATB</th><th>离港 ETD/ATD</th><th>更新</th>
               </tr>
             </thead>
             <tbody>
@@ -278,7 +751,7 @@ async function queryVesselMovement(vesselName, cycleOffset = 0) {
                   <tr>
                     <td><strong>${esc(voy)}</strong></td>
                     <td>${esc(pName)} <span class="lv-caption">${esc(pCode)}</span></td>
-                    <td>${esc(term)}</td>
+                    <td title="${esc(term)}">${esc(term)}</td>
                     <td>${arr ? `<span class="lv-actual-time">${esc(fmtShortDt(arr))}</span>` : esc(fmtShortDt(c.eta || c.arrival_plan))}</td>
                     <td>${ber ? `<span class="lv-actual-time">${esc(fmtShortDt(ber))}</span>` : esc(fmtShortDt(c.etb || c.berth_plan))}</td>
                     <td>${dep ? `<span class="lv-actual-time">${esc(fmtShortDt(dep))}</span>` : esc(fmtShortDt(c.etd || c.departure_plan))}</td>
@@ -289,6 +762,12 @@ async function queryVesselMovement(vesselName, cycleOffset = 0) {
           </table>
         </div>
       </div>`;
+
+    $("lvReplayLoopBtn")?.addEventListener("click", () => startVesselLoopOnMap(vesselDisplay, calls));
+    // Auto-launch the continuous rotation loop on the map!
+    if (loopPorts.length >= 2) {
+      startVesselLoopOnMap(vesselDisplay, calls);
+    }
   } catch (err) {
     host.innerHTML = `<div class="lv-panel"><span class="lv-muted">船舶动态接口暂时繁忙，请稍后重试（${esc(err?.message || "网络异常")}）。</span></div>`;
   }
@@ -309,24 +788,40 @@ function wireVesselMovementUi() {
     queryVesselMovement(input.value, 0);
   });
   $("lvVmPrevBtn")?.addEventListener("click", () => {
-    if (state.vessel.query || input.value.trim()) {
-      queryVesselMovement(state.vessel.query || input.value, state.vessel.cycleOffset - 1);
-    }
+    if (state.vessel.query || input.value.trim()) queryVesselMovement(state.vessel.query || input.value, state.vessel.cycleOffset - 1);
   });
   $("lvVmNowBtn")?.addEventListener("click", () => {
-    if (state.vessel.query || input.value.trim()) {
-      queryVesselMovement(state.vessel.query || input.value, 0);
-    }
+    if (state.vessel.query || input.value.trim()) queryVesselMovement(state.vessel.query || input.value, 0);
   });
   $("lvVmNextBtn")?.addEventListener("click", () => {
-    if (state.vessel.query || input.value.trim()) {
-      queryVesselMovement(state.vessel.query || input.value, state.vessel.cycleOffset + 1);
+    if (state.vessel.query || input.value.trim()) queryVesselMovement(state.vessel.query || input.value, state.vessel.cycleOffset + 1);
+  });
+  $("lvLoopPlayBtn")?.addEventListener("click", () => {
+    if (!state.loop.active) return;
+    state.loop.playing = !state.loop.playing;
+    $("lvLoopPlayBtn").textContent = state.loop.playing ? "暂停" : "播放";
+    if (state.loop.playing) {
+      state.loop.lastTs = performance.now();
+      const resume = (now) => {
+        if (!state.loop.active || !state.loop.playing) return;
+        const dt = Math.min(0.1, Math.max(0.008, (now - state.loop.lastTs) / 1000));
+        state.loop.lastTs = now;
+        const speed = Number($("lvLoopSpeedSel")?.value || 3);
+        state.loop.progress = (state.loop.progress + dt * 0.018 * speed) % 1;
+        state.loop.shipMarker?.setLatLng(interpolatePolyline(state.loop.points, state.loop.progress));
+        const ptIdx = Math.floor(state.loop.progress * (state.loop.points.length - 1));
+        const curLeg = state.loop.legRanges.find((r) => ptIdx >= r.startIdx && ptIdx <= r.endIdx) || state.loop.legRanges[0];
+        if (curLeg && $("lvLoopLegText")) $("lvLoopLegText").textContent = `推算循环：${curLeg.label} · 非实时定位`;
+        state.loop.rafId = requestAnimationFrame(resume);
+      };
+      state.loop.rafId = requestAnimationFrame(resume);
     }
   });
+  $("lvLoopCloseBtn")?.addEventListener("click", () => stopVesselLoopAnimation({ clearLayers: true }));
 }
 
 // ============================================================================
-// 3. OFFICIAL B/L TRACKING 2.0 (IN-PLACE UPGRADE INSIDE #trackingView)
+// 5. OFFICIAL B/L TRACKING 2.0 (FIX ISSUE #4: NDJSON + JSON + REAL FIELDS)
 // ============================================================================
 function renderSingleTrackingIntoMainDom(item) {
   const resEl = $("trackingResult");
@@ -336,38 +831,42 @@ function renderSingleTrackingIntoMainDom(item) {
   if (!item || item.status !== "found") {
     if ($("trackUpdated")) {
       $("trackUpdated").textContent = item?.status === "not_found"
-        ? "SITC 官方未查到此提单号，请核对"
-        : (item?.message || "官方接口暂时繁忙，请稍后重试");
+        ? (item.error || "SITC 官方未查到此提单号，请核对")
+        : (item?.error || item?.message || "官方接口暂时繁忙，请稍后重试");
     }
     if ($("progressRail")) $("progressRail").innerHTML = "";
-    if ($("trackSummary")) $("trackSummary").innerHTML = "";
-    if ($("trackRouteList")) $("trackRouteList").innerHTML = "";
+    if ($("trackSummary")) {
+      $("trackSummary").innerHTML = `<div><small>提单号 B/L</small><strong class="lv-mono">${esc(item?.blNo || "—")}</strong></div><div><small>查询结果</small><strong>${esc(item?.currentStepLabel || (item?.status === "not_found" ? "未找到" : "查询失败"))}</strong></div>`;
+    }
+    if ($("trackRouteList")) $("trackRouteList").innerHTML = `<span class="lv-caption">${esc(item?.error || "—")}</span>`;
     if ($("sailingBody")) $("sailingBody").innerHTML = "";
     if ($("containerBody")) $("containerBody").innerHTML = "";
     return;
   }
 
-  const queriedAt = fmtShortDt(item.queriedAt || new Date().toISOString());
-  if ($("trackUpdated")) $("trackUpdated").textContent = `数据来源：SITC 官方 · 查询时间 ${queriedAt}`;
+  const queriedAt = item.queriedAt || fmtShortDt(item.queriedAtIso || new Date().toISOString());
+  if ($("trackUpdated")) $("trackUpdated").textContent = `数据来源：${item.sourceLabel || "SITC 官方"} · 查询时间 ${queriedAt}`;
 
-  const steps = Array.isArray(item.steps) && item.steps.length ? item.steps : TRACKING_STEPS.map((s) => ({ ...s, done: false, current: false, time: "" }));
+  const steps = Array.isArray(item.timeline) && item.timeline.length
+    ? item.timeline
+    : (Array.isArray(item.steps) && item.steps.length ? item.steps : TRACKING_STEPS.map((s) => ({ ...s, done: false, current: false, time: "" })));
+
   if ($("progressRail")) {
     $("progressRail").innerHTML = steps.map((st) => `
-      <div class="progress-step ${st.done ? "done" : ""} ${st.current ? "current" : ""}">
+      <div class="progress-step ${st.done || st.completed ? "done" : ""} ${st.current || st.active ? "current" : ""}">
         <strong>${esc(st.label || st.name || st.key)}</strong>
         <span>${esc(st.time ? fmtShortDt(st.time).slice(5) : "—")}</span>
       </div>`).join("");
   }
 
-  const s0 = item.summary || {};
   const legs = Array.isArray(item.sailing) && item.sailing.length ? item.sailing : (Array.isArray(item.legs) ? item.legs : []);
   const cntrs = Array.isArray(item.containers) ? item.containers : [];
   if ($("trackSummary")) {
     $("trackSummary").innerHTML = `
       <div><small>提单号 B/L</small><strong class="lv-mono">${esc(item.blNo)}</strong></div>
-      <div><small>当前状态</small><strong>${esc(item.currentStepLabel || s0.currentStepLabel || "—")}</strong></div>
-      <div><small>航线 Route</small><strong>${esc(s0.pol || legs[0]?.pol || "—")} → ${esc(s0.pod || legs[legs.length - 1]?.pod || "—")}</strong></div>
-      <div><small>箱量</small><strong>${esc(String(cntrs.length || s0.containerCount || 0))} 箱</strong></div>`;
+      <div><small>当前状态</small><strong>${esc(item.currentStepLabel || "—")}</strong></div>
+      <div><small>航线 Route</small><strong>${esc(item.routeLabel || `${legs[0]?.pol || "—"} → ${legs[legs.length - 1]?.pod || "—"}`)}</strong></div>
+      <div><small>箱量</small><strong>${esc(String(item.containerCount ?? cntrs.length ?? 0))} 箱</strong></div>`;
   }
 
   if ($("trackRouteList")) {
@@ -387,14 +886,14 @@ function renderSingleTrackingIntoMainDom(item) {
         <td>${lg.atd ? `<span class="lv-actual-time">${esc(fmtShortDt(lg.atd))}</span>` : "—"}</td>
         <td>${esc(lg.pod || "—")}</td>
         <td>${esc(fmtShortDt(lg.eta))}</td>
-        <td>${lg.ata ? `<span class="lv-actual-time">${esc(fmtShortDt(lg.ata))}</span>` : esc(fmtShortDt(lg.etb || ""))}</td>
+        <td>${lg.ata ? `<span class="lv-actual-time">${esc(fmtShortDt(lg.ata))}</span>` : esc(fmtShortDt(lg.etb || lg.ataOrEtb || ""))}</td>
       </tr>`).join("") || `<tr><td colspan="8">暂无船期记录</td></tr>`;
   }
 
   if ($("containerBody")) {
     $("containerBody").innerHTML = cntrs.map((c, idx) => `
       <tr>
-        <td>${idx + 1}</td>
+        <td>${c.seq ?? idx + 1}</td>
         <td class="lv-mono">${esc(c.containerNo || c.cntrNo || "—")}</td>
         <td class="lv-mono">${esc(c.sealNo || "—")}</td>
         <td>${esc(c.voyage || "—")}</td>
@@ -430,10 +929,9 @@ function renderBatchTrackingPanel() {
       ? (it.currentStepLabel || "已查到")
       : (it.status === "not_found" ? "未找到" : "查询失败");
     const active = state.tracking.selectedBlNo === it.blNo ? "active" : "";
-    const legs = Array.isArray(it.sailing) && it.sailing.length ? it.sailing : (it.legs || []);
     const sub = it.status === "found"
-      ? `${legs[0]?.pol || it.summary?.pol || "—"} → ${legs[legs.length - 1]?.pod || it.summary?.pod || "—"} · ${it.containers?.length || 0} 箱`
-      : (it.message || "请核对提单号或点击重试");
+      ? `${it.routeLabel || "—"} · ${it.containerCount ?? it.containers?.length ?? 0} 箱`
+      : (it.error || it.message || "请核对提单号或点击重试");
     return `
       <div class="lv-batch-item ${active}" data-lv-bl="${esc(it.blNo)}">
         <div>
@@ -469,58 +967,80 @@ async function runOfficialTrackingQuery(blNumbers, { merge = false } = {}) {
   const ctrl = new AbortController();
   state.tracking.abortCtrl = ctrl;
   state.tracking.running = true;
-  if (!merge) state.tracking.items = [];
+  if (!merge) {
+    state.tracking.items = [];
+    state.tracking.selectedBlNo = null;
+  }
 
   const progWrap = $("lvBatchProgressWrap");
   const progFill = $("lvBatchProgressFill");
   const cancelBtn = $("lvBatchCancelBtn");
   if (progWrap) progWrap.hidden = false;
   if (cancelBtn) cancelBtn.hidden = false;
-  if (progFill) progFill.style.width = "4%";
+  if (progFill) progFill.style.width = "6%";
   if ($("lvBatchStatsText")) $("lvBatchStatsText").textContent = `正在直连 SITC 官方接口查询 0 / ${list.length}…`;
+
+  const ingestItem = (item, doneCount) => {
+    if (!item?.blNo) return;
+    const idx = state.tracking.items.findIndex((x) => x.blNo === item.blNo);
+    if (idx >= 0) state.tracking.items[idx] = item;
+    else state.tracking.items.push(item);
+    if (progFill) progFill.style.width = `${Math.min(100, Math.round((doneCount / list.length) * 100))}%`;
+    if (list.length === 1 || !state.tracking.selectedBlNo) {
+      state.tracking.selectedBlNo = item.blNo;
+      renderSingleTrackingIntoMainDom(item);
+    }
+    renderBatchTrackingPanel();
+  };
 
   try {
     const resp = await fetch(apiUrl("api/tracking/query"), {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ blNumbers: list }),
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/x-ndjson, application/json"
+      },
+      body: JSON.stringify({ blNumbers: list, stream: true }),
       signal: ctrl.signal
     });
-    if (!resp.ok || !resp.body) {
+    if (!resp.ok) {
       const errJson = await resp.json().catch(() => ({}));
       throw new Error(errJson.message || `HTTP ${resp.status}`);
     }
 
-    const reader = resp.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    let doneCount = 0;
-
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop() || "";
-      for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line) continue;
-        let evt;
-        try { evt = JSON.parse(line); } catch { continue; }
-        if (evt.type === "item" && evt.item) {
-          doneCount += 1;
-          const idx = state.tracking.items.findIndex((x) => x.blNo === evt.item.blNo);
-          if (idx >= 0) state.tracking.items[idx] = evt.item;
-          else state.tracking.items.push(evt.item);
-          if (progFill) progFill.style.width = `${Math.min(100, Math.round((doneCount / list.length) * 100))}%`;
-          if (list.length === 1 || !state.tracking.selectedBlNo) {
-            state.tracking.selectedBlNo = evt.item.blNo;
-            renderSingleTrackingIntoMainDom(evt.item);
+    const ctype = String(resp.headers.get("content-type") || "").toLowerCase();
+    if (ctype.includes("ndjson") && resp.body) {
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let doneCount = 0;
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line) continue;
+          let evt;
+          try { evt = JSON.parse(line); } catch { continue; }
+          if (evt.type === "item" && evt.item) {
+            doneCount += 1;
+            ingestItem(evt.item, doneCount);
+          } else if (Array.isArray(evt.items)) {
+            evt.items.forEach((it, idx) => ingestItem(it, idx + 1));
           }
-          renderBatchTrackingPanel();
         }
       }
+    } else {
+      // Standard application/json response fallback
+      const data = await resp.json();
+      const items = Array.isArray(data?.items) ? data.items : [];
+      items.forEach((it, idx) => ingestItem(it, idx + 1));
     }
+
+    if (progFill) progFill.style.width = "100%";
     toast(`查询完成：共 ${state.tracking.items.length} 票`);
   } catch (err) {
     if (err.name === "AbortError") toast("已取消提单查询");
@@ -535,7 +1055,6 @@ async function runOfficialTrackingQuery(blNumbers, { merge = false } = {}) {
 
 async function exportOfficialTrackingTglXlsx() {
   if (!state.tracking.items.length) {
-    // If user pasted B/Ls and clicked export directly, query first!
     const parsed = parseBatchBlInput($("batchBlInput")?.value || "");
     if (!parsed.valid.length) {
       toast("请先输入或查询提单号后再导出");
@@ -567,7 +1086,6 @@ async function exportOfficialTrackingTglXlsx() {
 }
 
 function wireOfficialTrackingUpgrade() {
-  // Remove hardcoded demo B/L value from main's tracking view
   const blInput = $("blInput");
   if (blInput && /^SITBBNGG261003$/i.test(blInput.value.trim())) {
     blInput.value = "";
@@ -578,7 +1096,6 @@ function wireOfficialTrackingUpgrade() {
     helper.textContent = "直连 SITC 官方提单接口，无演示数据；下方支持一次粘贴最多 100 个提单号批量查询并导出 TGL 13 列 Excel。";
   }
 
-  // Intercept single B/L submit
   $("trackingForm")?.addEventListener("submit", (e) => {
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -587,10 +1104,9 @@ function wireOfficialTrackingUpgrade() {
       toast("请输入有效提单号（8–30 位字母数字）");
       return;
     }
-    runOfficialTrackingQuery(parsed.valid.slice(0, 1));
+    runOfficialTrackingQuery(parsed.valid);
   }, true);
 
-  // Batch count up to 100
   const batchTa = $("batchBlInput");
   if (batchTa) {
     batchTa.placeholder = "每行一个提单号（支持空格、逗号、Excel 列粘贴，单次最多 100 票）";
@@ -622,12 +1138,7 @@ function wireOfficialTrackingUpgrade() {
     e.target.value = "";
     if (!f) return;
     try {
-      const base64 = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ""));
-        reader.onerror = () => reject(new Error("读取文件失败"));
-        reader.readAsDataURL(f);
-      });
+      const base64 = await readFileAsDataUrl(f);
       const resp = await fetch(apiUrl("api/tracking/parse-file"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -645,7 +1156,6 @@ function wireOfficialTrackingUpgrade() {
     }
   });
 
-  // Intercept main's batch export button to output genuine TGL 13-col .xlsx
   $("exportBatchTrackingExcelButton")?.addEventListener("click", (e) => {
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -654,8 +1164,204 @@ function wireOfficialTrackingUpgrade() {
 }
 
 // ============================================================================
-// 4. EAST MALAYSIA / BRUNEI LIVE SCHEDULES + AUTO QUOTATION + AGREEMENTS
+// 6. UNIFIED ALL-135-PORT ORIGIN & DESTINATION + LIVE SCHEDULES + RATES + AGREEMENTS
 // ============================================================================
+function groupPortsByCountry(excludeCode = "") {
+  const ports = Object.values(state.networkPorts || {})
+    .filter((p) => p?.port_code && p.port_code !== excludeCode)
+    .sort((a, b) =>
+      String(a.country_code || "ZZ").localeCompare(String(b.country_code || "ZZ")) ||
+      String(a.port_name_cn || a.port_code).localeCompare(String(b.port_name_cn || b.port_code), "zh")
+    );
+  const groups = new Map();
+  for (const p of ports) {
+    const g = countryLabel(p.country_code);
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(p);
+  }
+  return groups;
+}
+
+let isUpdatingOriginSelect = false;
+
+function populateAllOriginSelect() {
+  const sel = $("originSelect");
+  if (!sel || !Object.keys(state.networkPorts || {}).length) return;
+  const cur = sel.value || "Shanghai";
+  const featuredCodes = new Set(FEATURED_ORIGINS.map((o) => o.realCode));
+  let html = `<optgroup label="常用起运港">${FEATURED_ORIGINS.map((o) =>
+    `<option value="${esc(o.code)}" ${cur === o.code ? "selected" : ""}>${esc(o.label)}</option>`
+  ).join("")}</optgroup>`;
+
+  const grouped = groupPortsByCountry();
+  for (const [grp, list] of grouped.entries()) {
+    const rest = list.filter((p) => !featuredCodes.has(p.port_code));
+    if (!rest.length) continue;
+    html += `<optgroup label="${esc(grp)}">${rest.map((p) =>
+      `<option value="${esc(p.port_code)}" ${cur === p.port_code ? "selected" : ""}>${esc(p.port_name_cn || p.port_name)} · ${esc(p.port_code)}</option>`
+    ).join("")}</optgroup>`;
+  }
+  isUpdatingOriginSelect = true;
+  sel.innerHTML = html;
+  sel.value = [...sel.options].some((o) => o.value === cur) ? cur : "Shanghai";
+  isUpdatingOriginSelect = false;
+  appendMissingPortsToShanghaiDest();
+}
+
+function appendMissingPortsToShanghaiDest() {
+  const destSel = $("destinationSelect");
+  if (!destSel || state.live.origin) return;
+  if (!Object.keys(state.networkPorts || {}).length) return;
+  if (destSel.querySelector("[data-lv-extra-pod]")) return;
+
+  // Backup IT's pristine Shanghai options before appending extra verified SITC ports
+  if (!state.shanghaiDestHtmlBackup && destSel.innerHTML.includes("<option")) {
+    state.shanghaiDestHtmlBackup = destSel.innerHTML;
+  }
+
+  const existingCodes = new Set();
+  for (const opt of destSel.options) {
+    const m = opt.textContent.match(/\b([A-Z]{5})\b/);
+    if (m) existingCodes.add(m[1]);
+    if (/^[A-Z]{5}$/.test(opt.value)) existingCodes.add(opt.value);
+  }
+  existingCodes.add("CNSHA");
+
+  const grouped = groupPortsByCountry("CNSHA");
+  const frag = document.createDocumentFragment();
+  for (const [grp, list] of grouped.entries()) {
+    const extras = list.filter((p) => !existingCodes.has(p.port_code));
+    if (!extras.length) continue;
+    const og = document.createElement("optgroup");
+    og.label = `${grp}（SITC 实时船期）`;
+    og.dataset.lvExtraGroup = "1";
+    for (const p of extras) {
+      const opt = document.createElement("option");
+      opt.value = p.port_code;
+      opt.dataset.lvExtraPod = "1";
+      opt.dataset.search = [p.port_name_cn, p.port_name, p.port_code, grp].filter(Boolean).join(" ");
+      opt.textContent = `${p.port_name_cn || p.port_name} · ${p.port_code}`;
+      og.appendChild(opt);
+    }
+    frag.appendChild(og);
+  }
+  destSel.appendChild(frag);
+}
+
+function populatePrimaryDestForLiveOrigin(originCode, selectedPod = "") {
+  const destSel = $("destinationSelect");
+  const destSearch = $("destinationSearch");
+  if (!destSel) return;
+  if (!state.shanghaiDestHtmlBackup && destSel.innerHTML.includes("<option")) {
+    state.shanghaiDestHtmlBackup = destSel.innerHTML;
+  }
+
+  const grouped = groupPortsByCountry(originCode);
+  let html = `<option value="">选择目的港（共 ${Object.keys(state.networkPorts).length} 港，按国家分组）…</option>`;
+  for (const [grp, list] of grouped.entries()) {
+    html += `<optgroup label="${esc(grp)}">${list.map((p) =>
+      `<option value="${esc(p.port_code)}" data-search="${esc([p.port_name_cn, p.port_name, p.port_code, grp].filter(Boolean).join(" "))}" ${p.port_code === selectedPod ? "selected" : ""}>${esc(p.port_name_cn || p.port_name)} · ${esc(p.port_code)}</option>`
+    ).join("")}</optgroup>`;
+  }
+  destSel.innerHTML = html;
+  // Keep IT's single combobox pattern: hide native <select> when #destinationSearch is active
+  if (destSearch) {
+    destSel.hidden = true;
+    destSearch.hidden = false;
+    destSearch.placeholder = "输入目的港（支持小写 / 中文 / 代码）";
+    destSearch.value = selectedPod ? `${portLabel(selectedPod)} · ${selectedPod}` : "";
+  } else {
+    destSel.hidden = false;
+  }
+}
+
+function restoreShanghaiPrimaryDest() {
+  const destSel = $("destinationSelect");
+  if (destSel && state.shanghaiDestHtmlBackup) {
+    destSel.innerHTML = state.shanghaiDestHtmlBackup;
+    appendMissingPortsToShanghaiDest();
+    destSel.dispatchEvent(new Event("sitc:destination-sync"));
+  }
+}
+
+function selectOriginProgrammatically(code) {
+  const sel = $("originSelect");
+  if (!sel) return;
+  sel.value = code === "CNSHA" ? "Shanghai" : code;
+  sel.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+function selectDestProgrammatically(code) {
+  const destSel = $("destinationSelect");
+  if (!destSel) return;
+  if (!state.live.origin) {
+    // If currently on Shanghai, switch to CNSHA live if port not in Shanghai static options
+    const existsInShanghai = [...destSel.options].some((o) => o.value === code || o.textContent.includes(code));
+    if (!existsInShanghai) {
+      selectOriginProgrammatically("MYKCH");
+    }
+  }
+  if (state.live.origin) {
+    state.live.destination = code;
+    destSel.value = code;
+    if ($("destinationSearch")) $("destinationSearch").value = `${portLabel(code)} · ${code}`;
+    fetchLiveSchedules();
+  } else {
+    const matchOpt = [...destSel.options].find((o) => o.value === code || o.textContent.includes(code));
+    if (matchOpt) {
+      destSel.value = matchOpt.value;
+      destSel.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  }
+}
+
+function renderLiveDestinationSuggestions(query) {
+  const box = $("destinationSuggestions");
+  const ul = $("destinationOptions");
+  const noMatch = $("destinationNoMatch");
+  if (!box || !ul || !state.live.origin) return;
+
+  const q = String(query || "").trim().toLowerCase();
+  const matches = Object.values(state.networkPorts || {})
+    .filter((p) => p?.port_code && p.port_code !== state.live.origin)
+    .filter((p) => {
+      if (!q) return true;
+      return `${p.port_code} ${p.port_name || ""} ${p.port_name_cn || ""} ${countryLabel(p.country_code)}`.toLowerCase().includes(q);
+    })
+    .slice(0, 24);
+
+  if (!matches.length) {
+    ul.innerHTML = "";
+    if (noMatch) {
+      noMatch.textContent = "未找到匹配港口，请尝试拼音、英文或 5 位港口代码";
+      noMatch.hidden = false;
+    }
+    box.hidden = false;
+    return;
+  }
+
+  if (noMatch) noMatch.hidden = true;
+  ul.innerHTML = matches.map((p) => `
+    <li role="option" data-lv-pod-opt="${esc(p.port_code)}" style="padding:8px 12px;cursor:pointer;display:flex;justify-content:space-between;align-items:center">
+      <span><strong>${esc(p.port_name_cn || p.port_name)}</strong> · ${esc(p.port_code)}</span>
+      <small class="lv-caption">${esc(countryLabel(p.country_code))}</small>
+    </li>`).join("");
+  box.hidden = false;
+
+  ul.querySelectorAll("[data-lv-pod-opt]").forEach((li) => {
+    li.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const code = li.dataset.lvPodOpt;
+      state.live.destination = code;
+      if ($("destinationSelect")) $("destinationSelect").value = code;
+      if ($("destinationSearch")) $("destinationSearch").value = `${portLabel(code)} · ${code}`;
+      box.hidden = true;
+      fetchLiveSchedules();
+    });
+  });
+}
+
 async function loadLiveRatesAndNetwork() {
   const [netRes, ratesRes] = await Promise.allSettled([
     fetch(apiUrl("api/sitc/live/network"), { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
@@ -663,7 +1369,8 @@ async function loadLiveRatesAndNetwork() {
   ]);
   if (netRes.status === "fulfilled" && netRes.value?.ports) {
     state.networkPorts = netRes.value.ports;
-    populateLiveDestOptions();
+    populateAllOriginSelect();
+    renderAll135PortsOnMap();
   }
   if (ratesRes.status === "fulfilled" && ratesRes.value?.ok) {
     applyRatesStore(ratesRes.value);
@@ -692,48 +1399,17 @@ function lookupPublicRate(pol, pod) {
   return { ...rec, rate20: Number(rec.rate20), rate40: Number(rec.rate40), hasRate: true, isAgreement: false };
 }
 
-function populateLiveDestOptions(filterText = "") {
-  const sel = $("lvDestSelect");
-  if (!sel) return;
-  const q = String(filterText || "").trim().toLowerCase();
-  const ports = Object.values(state.networkPorts || {})
-    .filter((p) => p?.port_code && p.port_code !== state.live.origin)
-    .filter((p) => {
-      if (!q) return true;
-      const hay = `${p.port_code} ${p.port_name || ""} ${p.port_name_cn || ""} ${p.country_code || ""} ${p.subregion || ""}`.toLowerCase();
-      return hay.includes(q);
-    })
-    .sort((a, b) => String(a.country_code || "ZZ").localeCompare(String(b.country_code || "ZZ")) || String(a.port_name_cn || a.port_code).localeCompare(String(b.port_name_cn || b.port_code), "zh"));
-
-  const currentVal = state.live.destination;
-  const grouped = new Map();
-  for (const p of ports) {
-    const grp = p.subregion || p.country_code || "Other";
-    if (!grouped.has(grp)) grouped.set(grp, []);
-    grouped.get(grp).push(p);
-  }
-  let html = `<option value="">选择目的港（支持 135 港）…</option>`;
-  for (const [grp, list] of grouped.entries()) {
-    html += `<optgroup label="${esc(grp)}">${list.map((p) =>
-      `<option value="${esc(p.port_code)}" ${p.port_code === currentVal ? "selected" : ""}>${esc(p.port_name_cn || p.port_name || p.port_code)} · ${esc(p.port_code)}</option>`
-    ).join("")}</optgroup>`;
-  }
-  sel.innerHTML = html;
-}
-
 async function resolveLiveAgreementForCurrentLane() {
   const code = String($("agreementInput")?.value || "").trim().toUpperCase();
-  if (!code || !state.live.origin || !state.live.destination) {
+  const pol = state.live.origin || "CNSHA";
+  const pod = state.live.destination || "";
+  if (!code) {
     state.activeAgreement = null;
-    renderLiveQuoteAndDetail();
+    if (state.live.origin) renderLiveQuoteAndDetail();
     return;
   }
   try {
-    const qs = new URLSearchParams({
-      code,
-      origin: state.live.origin,
-      destination: state.live.destination
-    });
+    const qs = new URLSearchParams({ code, origin: pol, destination: pod });
     const resp = await fetch(apiUrl(`api/agreements/lookup?${qs.toString()}`), { cache: "no-store" });
     const data = await resp.json();
     state.activeAgreement = { ...data, code };
@@ -749,7 +1425,7 @@ async function resolveLiveAgreementForCurrentLane() {
   } catch {
     state.activeAgreement = null;
   }
-  renderLiveQuoteAndDetail();
+  if (state.live.origin) renderLiveQuoteAndDetail();
 }
 
 async function fetchLiveSchedules() {
@@ -790,6 +1466,8 @@ async function fetchLiveSchedules() {
     }
     renderLiveScheduleList();
     await resolveLiveAgreementForCurrentLane();
+    const selSched = state.live.schedules.find((s) => s.id === state.live.selectedId);
+    if (selSched) drawLiveScheduleOnMap(selSched);
   };
 
   try {
@@ -804,6 +1482,19 @@ async function fetchLiveSchedules() {
   } finally {
     state.live.loading = false;
   }
+}
+
+function getEffectiveLiveRate() {
+  const ag = state.activeAgreement;
+  if (
+    ag?.valid &&
+    ag?.matched &&
+    ag.originCode === state.live.origin &&
+    (ag.podCode === state.live.destination || ag.queryPod === state.live.destination)
+  ) {
+    return { ...ag, hasRate: ag.rate20 !== null || ag.rate40 !== null, isAgreement: true };
+  }
+  return lookupPublicRate(state.live.origin, state.live.destination);
 }
 
 function renderLiveScheduleList() {
@@ -823,10 +1514,15 @@ function renderLiveScheduleList() {
 
   const activeList = state.live.modeTab === "direct" ? state.live.direct : state.live.trans;
   if (!activeList.length) {
-    listEl.innerHTML = `<div class="lv-muted">当前查询范围内暂无班期，可尝试延长查询周数（如四周内/五周内）或联系口岸确认中转。</div>`;
+    listEl.innerHTML = `<div class="lv-muted">当前查询范围内暂无班期，可尝试延长查询周数（如四周内/五周内）。</div>`;
     renderLiveQuoteAndDetail();
     return;
   }
+
+  const rate = getEffectiveLiveRate();
+  const rateBadge = rate.hasRate
+    ? `<span class="lv-tag ${rate.isAgreement ? "ok" : "direct"}">${rate.isAgreement ? `协议 ${esc(rate.agreementCode)} · ` : ""}20GP ${rate.rate20 !== null ? `$${rate.rate20}` : "—"} / 40HC ${rate.rate40 !== null ? `$${rate.rate40}` : "—"}</span>`
+    : "";
 
   listEl.innerHTML = activeList.map((s) => {
     const leg0 = s.legs?.[0] || {};
@@ -841,7 +1537,7 @@ function renderLiveScheduleList() {
         <div class="lv-sched-top">
           <div>
             ${svc ? `<span class="lv-svc-badge">${esc(svc)}</span>` : ""}
-            <button type="button" class="lv-vessel-btn" data-lv-jump-vessel="${esc(leg0.vessel || "")}" title="点击直查该船实时动态">${esc(leg0.vessel || "SITC")} ${esc(leg0.voyage || "")}</button>
+            <button type="button" class="lv-vessel-btn" data-lv-jump-vessel="${esc(leg0.vessel || "")}" title="点击直查该船实时动态与循环航线">${esc(leg0.vessel || "SITC")} ${esc(leg0.voyage || "")}</button>
           </div>
           <span class="lv-tag ${s.transfers > 0 ? "transfer" : "direct"}">${s.transfers > 0 ? `中转 ${s.transfers} 次` : "直达"}</span>
         </div>
@@ -852,7 +1548,7 @@ function renderLiveScheduleList() {
         </div>
         <div class="lv-head">
           <span class="lv-caption">${esc(transferLine)}</span>
-          ${crossWarn}
+          <div class="lv-chip-row">${rateBadge}${crossWarn}</div>
         </div>
       </article>`;
   }).join("");
@@ -861,8 +1557,10 @@ function renderLiveScheduleList() {
     card.addEventListener("click", (e) => {
       if (e.target.closest("[data-lv-jump-vessel]")) return;
       state.live.selectedId = card.dataset.lvSchedId;
+      const sel = state.live.schedules.find((s) => s.id === state.live.selectedId);
       renderLiveScheduleList();
       renderLiveQuoteAndDetail();
+      if (sel) drawLiveScheduleOnMap(sel);
     });
   });
   listEl.querySelectorAll("[data-lv-jump-vessel]").forEach((btn) => {
@@ -871,19 +1569,6 @@ function renderLiveScheduleList() {
       jumpToVessel(btn.dataset.lvJumpVessel);
     });
   });
-}
-
-function getEffectiveLiveRate() {
-  const ag = state.activeAgreement;
-  if (
-    ag?.valid &&
-    ag?.matched &&
-    ag.originCode === state.live.origin &&
-    (ag.podCode === state.live.destination || ag.queryPod === state.live.destination)
-  ) {
-    return { ...ag, hasRate: ag.rate20 !== null || ag.rate40 !== null, isAgreement: true };
-  }
-  return lookupPublicRate(state.live.origin, state.live.destination);
 }
 
 function renderLiveQuoteAndDetail() {
@@ -900,8 +1585,8 @@ function renderLiveQuoteAndDetail() {
   const enteredCode = String($("agreementInput")?.value || "").trim().toUpperCase();
   let agNotice = "";
   if (enteredCode && ag) {
-    if (ag.valid && !ag.matched) agNotice = `<span class="lv-tag transfer">协议 ${esc(enteredCode)} 未覆盖此航线，以下参考公开市场价</span>`;
-    else if (!ag.valid) agNotice = `<span class="lv-tag warn">未找到协议号 ${esc(enteredCode)}，以下参考公开市场价</span>`;
+    if (ag.valid && !ag.matched) agNotice = `<span class="lv-tag transfer">协议 ${esc(enteredCode)} 未含此航线，参考公开价</span>`;
+    else if (!ag.valid) agNotice = `<span class="lv-tag warn">未找到协议号 ${esc(enteredCode)}</span>`;
   }
 
   let quoteHtml = "";
@@ -911,13 +1596,13 @@ function renderLiveQuoteAndDetail() {
     const q20 = has20 ? Math.max(0, state.live.qty20) : 0;
     const q40 = has40 ? Math.max(0, state.live.qty40) : 0;
     const total = (has20 ? q20 * Number(rate.rate20) : 0) + (has40 ? q40 * Number(rate.rate40) : 0);
-    const ddText = [rate.originDd ? `起运港 ${rate.originDd}` : "", rate.destDd ? `目的港 ${rate.destDd}` : ""].filter(Boolean).join(" · ");
+    const ddText = [rate.originDd ? `起 ${rate.originDd}` : "", rate.destDd ? `目 ${rate.destDd}` : ""].filter(Boolean).join(" · ");
 
     quoteHtml = `
       <div class="lv-quote-box ${rate.isAgreement ? "is-agreement" : ""}">
         <div class="lv-head">
-          <div>
-            <span class="lv-tag ${rate.isAgreement ? "ok" : "direct"}">${rate.isAgreement ? `协议价 · ${esc(rate.agreementCode)}` : "公开市场表价"}</span>
+          <div class="lv-chip-row">
+            <span class="lv-tag ${rate.isAgreement ? "ok" : "direct"}">${rate.isAgreement ? `协议价 · ${esc(rate.agreementCode)}` : "公开市场价"}</span>
             ${rate.includes ? `<span class="lv-tag ok">${esc(rate.includes)}</span>` : ""}
             ${rate.via ? `<span class="lv-tag transfer">VIA ${esc(rate.via)}</span>` : ""}
             ${ddText ? `<span class="lv-tag dd">D&D: ${esc(ddText)}</span>` : ""}
@@ -937,7 +1622,7 @@ function renderLiveQuoteAndDetail() {
           <div class="lv-qty-row">
             <span class="lv-qty-stepper">20'GP <button type="button" data-lv-q="20:-1" ${has20 ? "" : "disabled"}>−</button><b>${q20}</b><button type="button" data-lv-q="20:1" ${has20 ? "" : "disabled"}>+</button></span>
             <span class="lv-qty-stepper">40'HC <button type="button" data-lv-q="40:-1" ${has40 ? "" : "disabled"}>−</button><b>${q40}</b><button type="button" data-lv-q="40:1" ${has40 ? "" : "disabled"}>+</button></span>
-            <span class="lv-price-col"><small>海运费合计</small><strong>USD ${total.toLocaleString()}</strong></span>
+            <span class="lv-price-col"><small>合计</small><strong>USD ${total.toLocaleString()}</strong></span>
           </div>
         </div>
         ${rate.formulaBreakdown ? `<span class="lv-caption">公式构成：${esc(rate.formulaBreakdown)}</span>` : ""}
@@ -946,13 +1631,12 @@ function renderLiveQuoteAndDetail() {
     quoteHtml = `
       <div class="lv-quote-box">
         <div class="lv-head">
-          <span class="lv-muted">该航线暂未维护公开运价${agNotice ? ` · ${agNotice}` : "，可在上方输入客户协议号或前往运价维护后台录入。"}</span>
+          <span class="lv-muted">该航线暂未维护公开运价${agNotice ? ` · ${agNotice}` : "，可在上方输入协议号或点击维护录入。"}</span>
           <button type="button" class="lv-btn" id="lvOpenAdminFromEmptyBtn">维护运价</button>
         </div>
       </div>`;
   }
 
-  // Build 8-column rotation table
   const legRows = [];
   (sched.legs || []).forEach((leg, legIdx) => {
     const calls = Array.isArray(leg.portCalls) ? [...leg.portCalls].sort((a, b) => Number(a.itemNo) - Number(b.itemNo)) : [];
@@ -961,7 +1645,7 @@ function renderLiveQuoteAndDetail() {
         ? "起运港"
         : legIdx === sched.legs.length - 1 && idx === calls.length - 1
           ? "目的港"
-          : (idx === calls.length - 1 && legIdx < sched.legs.length - 1) ? "中转换船" : "途经港";
+          : (idx === calls.length - 1 && legIdx < sched.legs.length - 1) ? "换船" : "途经";
       legRows.push({
         portCode: c.portCode,
         terminal: c.terminalName || c.terminalCode || "—",
@@ -980,15 +1664,11 @@ function renderLiveQuoteAndDetail() {
     <div class="lv-panel">
       <div class="lv-head">
         <strong>航线挂靠表（${esc(portLabel(sched.origin))} → ${esc(portLabel(sched.destination))}）</strong>
-        <span class="lv-caption">点击蓝色船名自动查询官网实时动态</span>
+        <span class="lv-caption">点船名跳船舶动态并循环播放航线</span>
       </div>
       <div class="table-wrap">
         <table class="lv-table">
-          <thead>
-            <tr>
-              <th>#</th><th>港口</th><th>挂靠码头 (Terminal)</th><th>节点</th><th>ETA</th><th>ETD</th><th>航线 / 船名航次</th>
-            </tr>
-          </thead>
+          <thead><tr><th>#</th><th>港口</th><th>码头</th><th>节点</th><th>ETA</th><th>ETD</th><th>航线 / 船名航次</th></tr></thead>
           <tbody>
             ${legRows.map((r, i) => `
               <tr>
@@ -1037,7 +1717,7 @@ function renderLiveQuoteAndDetail() {
 
 async function exportLiveScheduleSamsungXlsx() {
   if (!state.live.schedules.length) {
-    toast("请先查询东马实时船期后再导出");
+    toast("请先查询船期后再导出");
     return;
   }
   try {
@@ -1066,8 +1746,8 @@ async function exportLiveScheduleSamsungXlsx() {
   }
 }
 
-function toggleEastMalaysiaLiveMode(originCode) {
-  const isLive = LIVE_ORIGINS.some((o) => o.code === originCode);
+function toggleLiveOriginMode(originValue) {
+  const isLive = Boolean(originValue && originValue !== "Shanghai");
   const panel = $("lvEastMyPanel");
   const scheduleView = $("scheduleView");
   if (!panel) return;
@@ -1076,19 +1756,25 @@ function toggleEastMalaysiaLiveMode(originCode) {
     state.live.origin = "";
     panel.hidden = true;
     scheduleView?.classList.remove("lv-east-my-mode");
+    document.body.classList.remove("lv-live-origin-active");
+    clearLiveRouteOverlay();
+    restoreShanghaiPrimaryDest();
     return;
   }
 
-  state.live.origin = originCode;
+  state.live.origin = originValue;
   panel.hidden = false;
   scheduleView?.classList.add("lv-east-my-mode");
+  document.body.classList.add("lv-live-origin-active");
   $("floatingCard")?.classList.remove("show");
-  populateLiveDestOptions($("lvDestSearch")?.value || "");
-  if (state.live.destination) fetchLiveSchedules();
+  populatePrimaryDestForLiveOrigin(originValue, state.live.destination);
+  if (state.live.destination && state.live.destination !== originValue) {
+    fetchLiveSchedules();
+  }
 }
 
 // ============================================================================
-// 5. UNIFIED RATE & AGREEMENT MAINTENANCE MODAL (EAST MY + 5 AGREEMENTS)
+// 7. RATE & AGREEMENT MAINTENANCE MODAL (HOMEPAGE DIRECT ACCESS)
 // ============================================================================
 async function openRateAdminModal(mode = "public") {
   const modal = $("lvRateAdminModal");
@@ -1184,9 +1870,7 @@ function renderAdminModalContent() {
     host.querySelectorAll("[data-r-save]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const tr = btn.closest("tr");
-        const originCode = tr.dataset.rPol;
-        const podCode = tr.dataset.rPod;
-        const origRec = items.find((x) => x.originCode === originCode && x.podCode === podCode) || {};
+        const origRec = items.find((x) => x.originCode === tr.dataset.rPol && x.podCode === tr.dataset.rPod) || {};
         const resp = await fetch(apiUrl("api/rates/item"), {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -1203,14 +1887,13 @@ function renderAdminModalContent() {
           applyRatesStore(data);
           renderAdminModalContent();
           renderLiveQuoteAndDetail();
-          toast(`已保存 ${originCode} → ${podCode}`);
+          toast(`已保存 ${tr.dataset.rPol} → ${tr.dataset.rPod}`);
         } else toast(data?.message || "保存失败");
       });
     });
     return;
   }
 
-  // Agreement tab
   const store = state.agreementsAdminStore || { items: [], agreements: [], warnings: [] };
   const items = store.items || [];
   const ags = store.agreements || [];
@@ -1285,10 +1968,7 @@ function renderAdminModalContent() {
   host.querySelectorAll("[data-ag-save]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const tr = btn.closest("tr");
-      const agreementCode = tr.dataset.agCode;
-      const originCode = tr.dataset.agPol;
-      const podCode = tr.dataset.agPod;
-      const origRec = items.find((x) => x.agreementCode === agreementCode && x.originCode === originCode && x.podCode === podCode) || {};
+      const origRec = items.find((x) => x.agreementCode === tr.dataset.agCode && x.originCode === tr.dataset.agPol && x.podCode === tr.dataset.agPod) || {};
       const resp = await fetch(apiUrl("api/agreements/item"), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -1307,7 +1987,7 @@ function renderAdminModalContent() {
         state.agreementsAdminStore = data;
         renderAdminModalContent();
         resolveLiveAgreementForCurrentLane();
-        toast(`已保存协议 ${agreementCode} (${originCode} → ${podCode})`);
+        toast(`已保存协议 ${tr.dataset.agCode} (${tr.dataset.agPol} → ${tr.dataset.agPod})`);
       } else toast(data?.message || "保存失败");
     });
   });
@@ -1322,26 +2002,80 @@ function readFileAsDataUrl(file) {
   });
 }
 
-function wireEastMalaysiaScheduleBridge() {
+function wireUnifiedScheduleBridge() {
   const originSel = $("originSelect");
+  originSel?.addEventListener("change", (e) => toggleLiveOriginMode(e.target.value));
   if (originSel) {
-    for (const o of LIVE_ORIGINS) {
-      if (![...originSel.options].some((opt) => opt.value === o.code)) {
-        const opt = document.createElement("option");
-        opt.value = o.code;
-        opt.textContent = o.label;
-        originSel.appendChild(opt);
+    new MutationObserver(() => {
+      if (isUpdatingOriginSelect) return;
+      if (originSel.options.length <= 1 && Object.keys(state.networkPorts || {}).length > 1) {
+        populateAllOriginSelect();
       }
-    }
-    originSel.addEventListener("change", () => toggleEastMalaysiaLiveMode(originSel.value));
+    }).observe(originSel, { childList: true });
   }
 
-  $("lvDestSearch")?.addEventListener("input", (e) => populateLiveDestOptions(e.target.value));
-  $("lvDestSelect")?.addEventListener("change", (e) => {
-    state.live.destination = e.target.value;
+  // Primary #destinationSelect and #destinationSearch work for BOTH Shanghai AND all 135 live ports!
+  $("destinationSelect")?.addEventListener("change", (e) => {
+    const sel = e.target;
+    const selectedOpt = sel.selectedOptions?.[0];
+    const isExtraShanghaiPod = $("originSelect")?.value === "Shanghai" && selectedOpt?.dataset?.lvExtraPod === "1";
+
+    if (isExtraShanghaiPod) {
+      e.stopImmediatePropagation();
+      state.live.origin = "CNSHA";
+      state.live.destination = sel.value;
+      state.live.selectedId = null;
+      const panel = $("lvEastMyPanel");
+      if (panel) panel.hidden = false;
+      $("scheduleView")?.classList.add("lv-east-my-mode");
+      document.body.classList.add("lv-live-origin-active");
+      $("floatingCard")?.classList.remove("show");
+      if ($("destinationSearch")) {
+        $("destinationSearch").value = `${portLabel(sel.value)} · ${sel.value}`;
+      }
+      fetchLiveSchedules();
+      return;
+    }
+
+    // If user was on Shanghai -> extra live port and switched back to a native IT Shanghai port
+    if ($("originSelect")?.value === "Shanghai" && state.live.origin === "CNSHA") {
+      state.live.origin = "";
+      const panel = $("lvEastMyPanel");
+      if (panel) panel.hidden = true;
+      $("scheduleView")?.classList.remove("lv-east-my-mode");
+      document.body.classList.remove("lv-live-origin-active");
+      clearLiveRouteOverlay();
+      return; // allow IT's native Shanghai change handler to run!
+    }
+
+    if (!state.live.origin) return;
+    e.stopImmediatePropagation();
+    state.live.destination = sel.value;
     state.live.selectedId = null;
+    if ($("destinationSearch") && state.live.destination) {
+      $("destinationSearch").value = `${portLabel(state.live.destination)} · ${state.live.destination}`;
+    }
     if (state.live.destination) fetchLiveSchedules();
-  });
+  }, true);
+
+  $("destinationSearch")?.addEventListener("input", (e) => {
+    if (!state.live.origin || $("originSelect")?.value === "Shanghai") return;
+    e.stopImmediatePropagation();
+    renderLiveDestinationSuggestions(e.target.value);
+  }, true);
+
+  $("destinationSearch")?.addEventListener("focus", (e) => {
+    if (!state.live.origin || $("originSelect")?.value === "Shanghai") return;
+    e.stopImmediatePropagation();
+    renderLiveDestinationSuggestions(e.target.value);
+  }, true);
+
+  $("destinationSearch")?.addEventListener("click", (e) => {
+    if (!state.live.origin || $("originSelect")?.value === "Shanghai") return;
+    e.stopImmediatePropagation();
+    renderLiveDestinationSuggestions("");
+  }, true);
+
   document.querySelectorAll("[data-lv-span]").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.live.spanWeeks = Number(btn.dataset.lvSpan) || 3;
@@ -1371,12 +2105,10 @@ function wireEastMalaysiaScheduleBridge() {
     if (e.target === $("lvRateAdminModal")) $("lvRateAdminModal").hidden = true;
   });
 
-  // Sync main's #agreementInput & #departureDate with East Malaysia live panel
   let agTimer = null;
   $("agreementInput")?.addEventListener("input", () => {
-    if (!state.live.origin) return;
     clearTimeout(agTimer);
-    agTimer = setTimeout(() => resolveLiveAgreementForCurrentLane(), 320);
+    agTimer = setTimeout(() => resolveLiveAgreementForCurrentLane(), 300);
   });
   $("departureDate")?.addEventListener("change", () => {
     if (state.live.origin && state.live.destination) fetchLiveSchedules();
@@ -1390,13 +2122,15 @@ function boot() {
   wireVesselTabNavigation();
   wireVesselMovementUi();
   wireOfficialTrackingUpgrade();
-  wireEastMalaysiaScheduleBridge();
+  wireUnifiedScheduleBridge();
   loadLiveRatesAndNetwork();
   window.__SITC_LIVE_BRIDGE__ = {
     jumpToVessel,
     openRateAdminModal,
     fetchLiveSchedules,
-    runOfficialTrackingQuery
+    runOfficialTrackingQuery,
+    startVesselLoopOnMap,
+    stopVesselLoopAnimation
   };
 }
 
