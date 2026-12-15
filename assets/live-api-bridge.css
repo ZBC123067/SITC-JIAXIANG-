@@ -472,17 +472,248 @@
 }
 
 /* Unobstructed active route styling on IT's existing Leaflet map */
-.lv-route-active .leaflet-tooltip.port-click-tooltip {
+.lv-route-active .leaflet-tooltip.port-click-tooltip,
+.lv-route-active .leaflet-tooltip.lv-port-tip {
   opacity: 0 !important;
   pointer-events: none !important;
 }
 
-/* When an East Malaysia / Brunei live origin is chosen, cleanly hide Shanghai static sections so zero duplicate/conflicting UI appears */
+.leaflet-tooltip.lv-port-tip {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  background: rgba(255, 255, 255, 0.94);
+  color: #0f172a;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+  white-space: nowrap;
+}
+
+.leaflet-tooltip.lv-port-tip::before {
+  display: none !important;
+}
+
+.lv-port-popup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 196px;
+}
+
+.lv-port-popup strong {
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+}
+
+.lv-port-popup-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+/* Vessel Loop Playback Bar docked cleanly at bottom-center of map */
+.lv-loop-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 2150;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--glass-strong, var(--surface));
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.18);
+  backdrop-filter: blur(12px);
+  max-width: min(760px, 92vw);
+  flex-wrap: wrap;
+}
+
+.lv-loop-bar[hidden] {
+  display: none !important;
+}
+
+.lv-loop-ship-marker {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: #0f766e;
+  border: 2px solid #ffffff;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 14px rgba(15, 118, 110, 0.45);
+}
+
+.lv-loop-stop-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #0f766e;
+  color: #ffffff;
+  border: 1.5px solid #ffffff;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.24);
+}
+
+/* Clickable vessel name styling across both Shanghai & Live schedule cards */
+.schedule-vessel.lv-clickable-vessel {
+  color: #0f766e;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.schedule-vessel.lv-clickable-vessel:hover {
+  color: var(--blue);
+}
+
+/* When a non-Shanghai live origin is chosen, KEEP .destination-field visible and hide ONLY Shanghai static results & Shanghai floating card */
 #scheduleView.lv-east-my-mode #scheduleList,
 #scheduleView.lv-east-my-mode > .section-title,
 #scheduleView.lv-east-my-mode #scheduleSource,
 #scheduleView.lv-east-my-mode #agreementState,
 #scheduleView.lv-east-my-mode .export-tools,
-#scheduleView.lv-east-my-mode .destination-field {
+body.lv-live-origin-active #floatingCard {
   display: none !important;
+}
+
+#lvVesselResult .lv-table td:nth-child(3) {
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Issue #6: Compact, higher-density UI spacing & typography (strictly using shared typography.css tokens) */
+.workspace-head {
+  padding: 10px 14px 4px !important;
+}
+
+#workspaceTitle {
+  font-size: var(--text-section) !important;
+  line-height: var(--leading-tight) !important;
+}
+
+.workspace-body {
+  padding: 6px 12px 14px !important;
+}
+
+.query-card.schedule-query-card {
+  padding: 10px 12px !important;
+  border-radius: 14px !important;
+}
+
+.query-group-label {
+  margin-bottom: 4px !important;
+  font-size: var(--text-caption) !important;
+}
+
+.route-stack {
+  gap: 6px !important;
+}
+
+.route-field {
+  min-height: 44px !important;
+  padding: 6px 10px !important;
+}
+
+.route-field label {
+  font-size: var(--text-caption) !important;
+}
+
+.route-field select,
+.route-field .destination-search {
+  font-size: var(--text-label) !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.query-options {
+  margin-top: 8px !important;
+  gap: 6px !important;
+}
+
+.compact-field label {
+  font-size: var(--text-caption) !important;
+}
+
+.compact-shell {
+  min-height: 36px !important;
+  padding: 0 8px !important;
+}
+
+.compact-shell input {
+  font-size: var(--text-note) !important;
+}
+
+.agreement-input-help {
+  margin-top: 2px !important;
+  font-size: var(--text-caption) !important;
+}
+
+.export-tools {
+  margin-top: 8px !important;
+  padding: 8px 10px !important;
+}
+
+.export-tools-title {
+  margin-bottom: 6px !important;
+}
+
+.sheet-export {
+  padding: 6px 8px !important;
+  min-height: 38px !important;
+}
+
+.section-title {
+  margin: 10px 0 6px !important;
+}
+
+.schedule-card {
+  padding: 10px 12px !important;
+  border-radius: 12px !important;
+}
+
+.schedule-card .schedule-vessel {
+  font-size: var(--text-label) !important;
+}
+
+.schedule-card .port-block strong,
+.schedule-card .duration strong {
+  font-size: var(--text-label) !important;
+}
+
+.schedule-card .schedule-rate-summary {
+  margin-top: 6px !important;
+  padding: 6px 8px !important;
+}
+
+.schedule-card .schedule-card-actions {
+  margin-top: 6px !important;
+}
+
+.schedule-card .schedule-quote-button,
+.schedule-card .schedule-book-button {
+  min-height: 32px !important;
+  font-size: var(--text-note) !important;
+}
+
+.lv-panel {
+  margin-top: 8px !important;
+  padding: 10px 12px !important;
+  gap: 8px !important;
+}
+
+.lv-sched-card {
+  padding: 9px 10px !important;
+  gap: 4px !important;
 }
