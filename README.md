@@ -1,20 +1,24 @@
 # SITC JIAXIANG
 
-面向海运客户和订舱业务人员的上海出口船期、运价与订舱工作台。客户可以查航线、试算运费、跟踪提单，业务人员可以核对托书、查询 SITC 官网舱位，并把已锁定的正式订舱及补料写入获授权的 iLog 组织。
+**English** · [简体中文](README.zh-CN.md)
 
-**V18.1.0 · 2026-12-15**　[更新记录](CHANGELOG.md) · [在线查看船期](https://zbc123067.github.io/SITC-JIAXIANG-/) · [订舱助手操作指南](docs/assistant-parity.md) · [部署指南](docs/server-deployment.md)
+SITC JIAXIANG helps shippers check sailing schedules from Shanghai, estimate freight charges, and track bills of lading. Booking teams can review customer instructions, check space on the SITC website, and send locked bookings and their shipping instructions to an authorized iLog organization.
 
-## 选择运行方式
+**V18.1.0 · 15 December 2026** · [View sailing schedules](https://zbc123067.github.io/SITC-JIAXIANG-/) · [Release notes](CHANGELOG.md) · [Booking guide](docs/assistant-parity.md) · [Deployment guide](docs/server-deployment.md)
 
-| 使用场景 | 入口 | 可用范围 |
+The release notes and detailed guides are available in Simplified Chinese.
+
+## Choose how to run the project
+
+| Option | How to start | What you can do |
 | --- | --- | --- |
-| 浏览公开信息 | [GitHub Pages](https://zbc123067.github.io/SITC-JIAXIANG-/) | 加载随站船期、地图和前端页面。静态站点无法运行本项目的 Node.js 接口。 |
-| 在自己的电脑上操作 | `npm run preview` | 本机数据库、独立 e-booking 会话、订舱助手和 iLog 配置预览。仅监听本机回环地址。 |
-| 部署企业服务 | `npm start` | PostgreSQL 存储、Supabase 权限校验、企业授权的 SITC 查询和 iLog 读写。客户登录与官网操作需要独立的授权接入。 |
+| Public website | [GitHub Pages](https://zbc123067.github.io/SITC-JIAXIANG-/) | Browse the bundled schedules and maps. The static site cannot run the Node.js APIs. |
+| Local preview | `npm run preview` | Use a local database, a separate browser session for each e-booking account, the booking assistant, and a preview of iLog settings. The server listens only on the loopback interface. |
+| Production server | `npm start` | Use PostgreSQL storage, Supabase access controls, authorized SITC queries, and iLog connections. Customer sign-in and actions on the SITC website require separate authorization. |
 
-## 本机快速开始
+## Quick start
 
-安装 **Node.js 22.17 或更高版本**和 npm。Windows 本机助手默认调用 Microsoft Edge。已有源码时，在项目根目录直接执行最后两条命令。
+Install **Node.js 22.17 or later** and npm. On Windows, the local booking assistant uses Microsoft Edge by default. If you already have the source code, run the last two commands from the project root.
 
 ```sh
 git clone https://github.com/ZBC123067/SITC-JIAXIANG-.git
@@ -23,55 +27,57 @@ npm ci
 npm run preview
 ```
 
-打开 [客户首页](http://127.0.0.1:4173/)，选择目的港和开航日期查询。随附的 [上海出口船期](data/fallback-public.json) 来自 2026 年 12 月工作表，开航日期覆盖 2026 年 12 月 1 日至 2027 年 1 月 10 日。查不到结果时，先核对日期和当前加载的数据版本。后续船期和运价以业务人员发布的数据为准。
+Open the [local homepage](http://127.0.0.1:4173/), choose a destination, and select a departure date. The [bundled Shanghai schedule](data/fallback-public.json) comes from the December 2026 workbook and covers departures from **1 December 2026 through 10 January 2027**. If the search returns no sailings, check the date range and the loaded dataset. Administrators publish subsequent schedule and rate updates.
 
-- **Windows 启动**　安装依赖后也可双击 [启动网站.cmd](启动网站.cmd)。它会复用已运行的服务。升级后先关闭旧服务，再重新启动。直接双击 HTML 无法启动登录服务。
-- **本机存储**　预览无需配置 `.env`。数据库、密钥和账号会话默认放在 `.local-data/`。升级前备份整个目录。需要隔离测试时，可设置 `ILOG_PREVIEW_DIR` 和 `PORT`。
-- **只看页面**　设置 `SITC_LOCAL_ASSISTANT=0` 后用 `npm run preview` 启动，可关闭本机助手和 e-booking 登录。双击启动脚本需要登录服务开启。
+- **Windows launcher** — After installing dependencies, you can double-click [启动网站.cmd](启动网站.cmd). It reuses a running server, so stop the old server before restarting after an upgrade. Opening the HTML file directly cannot start the sign-in service.
+- **Local storage** — Preview works without an `.env` file. Back up the entire `.local-data/` directory before upgrading. It contains the database, encryption key, and account sessions. Set `ILOG_PREVIEW_DIR` and `PORT` to isolate a test instance.
+- **Preview without sign-in** — Set `SITC_LOCAL_ASSISTANT=0` and run `npm run preview` to disable the local assistant and e-booking sign-in. The Windows launcher requires sign-in to be enabled.
 
-## 常用操作
+## Common tasks
 
-### 查船期和运价
+### Check sailings and rates
 
-首页按目的港和日期查看直达或中转航次。地图按挂靠顺序绘制航线，供查询时参考。公开市场价可免登录查询，有效协议号可匹配已发布的协议价。选择航次后可试算运费或导出报价。提单跟踪使用站内已有数据。
+Search by destination and departure date for direct and connecting sailings. The map illustrates the route in port-call order. Public rates are available without signing in. Enter a valid agreement number to retrieve published contract rates. Select a sailing to estimate freight charges or export a quote. Bill of lading tracking uses records already available on the site.
 
-[管理后台](http://127.0.0.1:4173/admin.html) 可维护船期、运价和协议，处理已有的站内申请。默认测试模式将修改保存在当前浏览器。云端管理员需在云端模式核对草稿并发布，客户才能看到变更。
+Use the [admin console](http://127.0.0.1:4173/admin.html) to manage schedules, rates, and agreements or review existing booking requests. The default test mode saves changes in the current browser. In cloud mode, administrators must review and publish drafts before customers can see them.
 
-### 办理官网订舱
+### Book through SITC
 
-1. 在首页选择「网上订舱 → 新建订舱」或「一键订舱」。手机端从「更多」进入。首次使用已有 SITC 账号时，先确认订舱地区，再由本人完成官网验证。
-2. 粘贴客户资料或导入 Excel、Word、文字型 PDF、TXT。多票资料可按客户分票，逐票核对港口、开航日、箱型箱量和附件。
-3. 点击「查官网舱位」。首页公开船期仅用于展示。以官网同一行的舱位和普通订舱按钮为准，过滤 `No Space`。粘贴结果缺少按钮状态时，需返回官网核对后确认。
-4. 选航后复核官网必填项。结果不明时，先查「订舱回执与跟踪」或「我的订舱」，避免重复提交。
+1. Open **e-booking → New booking** or select **One-click booking**. On mobile, open **More** first. When you first use an existing SITC account, confirm the booking region and complete verification yourself.
+2. Paste customer instructions or import Excel, Word, text-based PDF, or TXT files. For multiple bookings, split the documents by customer and review each shipment’s ports, departure date, container types and quantities, and attachments.
+3. Select **Check SITC space**. The public schedule shows routes. To confirm availability, check both the space status and the standard booking button on the same row of the SITC website. The assistant filters out `No Space` rows. If copied results omit the button status, check the original row before confirming.
+4. Select a sailing and review all required fields on the SITC form before submitting. If the outcome is unclear, check the booking receipt or **My bookings** before trying again.
 
-> **本机预览能操作真实 SITC 官网。** 上传附件、保存官网草稿或正式提交前，请核实当前账号、航次和本票资料。开发验证请使用测试账号和模拟数据。
+> **Local preview can perform real actions on the SITC website.** Verify the account, sailing, and shipment details before uploading attachments, saving a draft, or submitting a booking. Use test accounts and mock data for development.
 
-### 核对 iLog 回写
+### Send booking data to iLog
 
-从首页「ILOG」进入 [回写工作台](http://127.0.0.1:4173/admin-writebacks.html)。用正式 SITC 订舱号或船东提单号读取同一票已锁定的订舱与补料。站内申请号和临时提单号不能用于回写。核对组织和委托人，完成预检并确认出运。系统重读补料、查重并回读结果，状态不明时先查回执。
+Select **ILOG** to open the [iLog workspace](http://127.0.0.1:4173/admin-writebacks.html). Enter the official SITC booking number or master bill of lading number to retrieve a locked booking and its matching shipping instructions. Internal request numbers and temporary bill numbers are invalid for this operation.
 
-本机可在 [系统设置](http://127.0.0.1:4173/admin.html#settings) 用示例账号保存和回读配置，不连接真实 iLog。请勿在预览中输入真实 iLog 密码。批量回写、补料差异、香港费用追加及货物限制见 [iLog 工作台说明](docs/assistant-parity.md#ilog-工作台)。
+Check the target organization and client, run the preflight checks, and confirm the shipment. The service retrieves the instructions again, checks for duplicates, and reads back the result. If the status is unclear, check the receipt first.
 
-## 服务器部署
+In preview, use a sample account in [system settings](http://127.0.0.1:4173/admin.html#settings) to save and reload configuration. Preview does not connect to live iLog. **Never enter a real iLog password in preview.** The [iLog guide](docs/assistant-parity.md#ilog-工作台) covers batch processing, changes to shipping instructions, adding charges in Hong Kong, and cargo restrictions.
 
-静态展示请参阅 [GitHub Pages 发布与检查](GITHUB_PAGES_DEPLOY.md)。运行企业接口需另行部署 [Node.js 服务](server/index.mjs)。
+## Server deployment
 
-1. 准备 PostgreSQL 数据库和 Supabase 项目。按 [环境变量示例](.env.example) 在服务器设置数据库连接、加密密钥、HTTPS 来源和 Supabase 公开参数。
-2. 在 [前端配置](assets/config.js) 填写对应的 Supabase URL 和 publishable key。数据库连接、集成密钥、iLog 凭证及本机数据都应留在服务端。
-3. 依照 [服务器部署与企业接口](docs/server-deployment.md) 配置管理员权限、账号归属、SITC 上游及组织授权。在服务器执行 `npm ci --omit=dev`、`npm start`，通过同一 HTTPS 域名提供页面和 `/api/`。
+For static hosting, see the [GitHub Pages checklist](GITHUB_PAGES_DEPLOY.md). Enterprise integrations require a separate [Node.js service](server/index.mjs).
 
-仓库提供 [应用数据库脚本](database/ilog.sql)。云端业务表、Supabase 业务函数和企业 SITC 授权服务需要部署方提供。生产环境不会启用本机浏览器助手。
+1. Prepare a PostgreSQL database and a Supabase project. Use the [environment template](.env.example) to configure the database connection, encryption key, public HTTPS origin, and Supabase settings on the server.
+2. Set the matching Supabase URL and publishable key in the [frontend configuration](assets/config.js). Keep the database connection string, integration keys, iLog credentials, and local data on the server.
+3. Follow the [deployment guide](docs/server-deployment.md) to configure administrator access, account ownership, the SITC integration, and organization permissions. Run `npm ci --omit=dev` and then `npm start`. Serve the website and `/api/` from the same HTTPS origin.
 
-## 测试与维护
+The repository includes the [application database script](database/ilog.sql). Your deployment must supply the cloud business tables, Supabase functions, and authorized SITC integration service. Production mode disables the local browser assistant.
 
-| 命令 | 用途 |
+## Testing and maintenance
+
+| Command | Purpose |
 | --- | --- |
-| `npm test` | 检查船期、地图、计价、订舱、权限、存储和 iLog 业务规则 |
-| `npm run test:browser` | 用隔离浏览器和模拟接口验证订舱、iLog、部署检查、离线缓存、官网查询和登录 |
-| `node scripts/sync-inline-styles.mjs` | 修改 `assets/booking.css` 或 `assets/customer-account.css` 后同步首页内联样式 |
+| `npm test` | Check schedules, maps, pricing, booking rules, permissions, storage, and iLog workflows. |
+| `npm run test:browser` | Test booking, iLog, deployment checks, offline caching, SITC searches, and sign-in using isolated browser sessions and mock services. |
+| `node scripts/sync-inline-styles.mjs` | Refresh the homepage’s inline styles after editing `assets/booking.css` or `assets/customer-account.css`. |
 
-浏览器测试在 Windows 默认使用 Edge，其他平台默认使用 Chrome，可通过 `SITC_TEST_BROWSER` 指定浏览器可执行文件。测试通过后，仍需在获授权的环境核对实际官网表单和组织权限。
+Browser tests use Edge on Windows and Chrome on other platforms by default. Set `SITC_TEST_BROWSER` to choose a browser executable. Verify live SITC forms and organization permissions separately in an authorized environment.
 
-- [前端资源](assets/) 与 [公开数据](data/) 由首页、管理后台及工作台共用。新增港口或港口组合后，按 [航线生成脚本](scripts/build-sea-lanes.py) 的说明更新本地海上路径并运行测试。
-- [订舱助手指南](docs/assistant-parity.md) 介绍分票、回执、加密备份与迁移。[e-booking 设计](docs/ebooking-design.md) 和 [运价与超限箱设计](docs/pricing-oog-design.md) 说明业务规则。
-- [版本标识](VERSION.txt) 与 [更新记录](CHANGELOG.md) 记录对外版本。发布前核对 [静态资源检查页](http://127.0.0.1:4173/deploy-check.html) 及 [离线资源清单](service-worker.js)。
+- The homepage, admin console, and iLog workspace share [frontend assets](assets/) and [public data](data/). After adding ports or new port pairs, follow the [sea lane generator instructions](scripts/build-sea-lanes.py) and run the tests.
+- The [booking assistant guide](docs/assistant-parity.md) covers splitting bookings, receipts, encrypted backups, and migration. See the [e-booking design](docs/ebooking-design.md) and [pricing and out-of-gauge cargo design](docs/pricing-oog-design.md) for business rules.
+- Check the [version file](VERSION.txt) and [release notes](CHANGELOG.md) before publishing. Run the [local deployment check](http://127.0.0.1:4173/deploy-check.html) and review the [offline asset list](service-worker.js).
