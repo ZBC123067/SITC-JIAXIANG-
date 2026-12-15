@@ -17,21 +17,25 @@
   }
 
   function route(dataset, sailing) {
+    const pol = String(sailing.origin || "").split("·").at(-1).trim().toUpperCase();
+    const pod = String(sailing.destination || "").split("·").at(-1).trim().toUpperCase();
+    const east = pol !== "CNSHA" && Object.hasOwn(SitcRates.originPorts, pol);
     const origin = portKey(dataset, sailing.origin);
-    const destination = portKey(dataset, sailing.destination);
-    if (origin !== "Shanghai" || !destination || !dataset.destination_groups.some(group => group.ports.includes(destination))) return null;
+    const destination = east ? pod : portKey(dataset, sailing.destination);
+    if (east ? !/^[A-Z]{2}[A-Z0-9]{3}$/.test(pod) || pol === pod :
+      origin !== "Shanghai" || !destination || !dataset.destination_groups.some(group => group.ports.includes(destination))) return null;
     const legs = sailing.legs || [];
     const via = sailing.viaCodes?.[0] || (Array.isArray(sailing.via) ? sailing.via[0] : sailing.via) || (legs.length > 1 && legs[0].to);
     return {
-      destination, etd: dateOnly(sailing.etd || sailing.startDate),
-      service: String(legs[0]?.service || sailing.service || "").split("→")[0].trim(),
-      via: via ? portKey(dataset, via) || String(via) : sailing.mode === "direct" || sailing.transfers === 0 ? "direct" : ""
+      ...(east ? { origin_code: pol } : {}), destination, etd: dateOnly(sailing.etd || sailing.startDate),
+      service: String(legs[0]?.service || legs[0]?.service_line_code || sailing.service || "").split("→")[0].trim(),
+      via: via ? (east ? String(via) : portKey(dataset, via) || String(via)) : sailing.mode === "direct" || sailing.transfers === 0 ? "direct" : ""
     };
   }
 
   function general(dataset, context, agreement) {
     const market = SitcRates.resolveGeneralRate(dataset, context);
-    if (!agreement) return market;
+    if (!agreement || SitcRates.originCode(context) !== "CNSHA") return market;
     const { destination, etd, lang } = context;
     const start = agreement.validFrom || agreement.valid_from;
     const end = agreement.validTo || agreement.valid_to;
@@ -88,7 +92,7 @@
     const periods = agreement ? source.__periods || [] : dataset.base_rate_periods || [];
     for (const destination of new Set(dataset.destination_groups.flatMap(group => group.ports))) {
       const base = source[destination];
-      const entries = periods.filter(p => p.destination === destination);
+      const entries = periods.filter(p => p.destination === destination && SitcRates.originCode(p) === SitcRates.originCode(context));
       if (agreement) entries.push(...(base?.periods || []));
       if (base) entries.unshift(base);
       const seen = new Set();

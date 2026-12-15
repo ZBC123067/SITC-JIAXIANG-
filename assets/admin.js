@@ -124,7 +124,9 @@
     localStorage.setItem(TEST_AGREEMENT_DRAFT_KEY, JSON.stringify(agreements));
     if (!publishAgreement) return;
     const visible = readTestValue(TEST_AGREEMENT_KEY, []).filter(entry => entry.id !== item.id);
-    if (item.active) visible.push({ ...item, rates: item.published_rates });
+    // Retain an inactive marker so a disabled agreement cannot reappear
+    // from the local reference table. No price is needed for that marker.
+    visible.push(item.active ? { ...item, rates: item.published_rates } : { id: item.id, code: item.code, active: false });
     localStorage.setItem(TEST_AGREEMENT_KEY, JSON.stringify(visible));
   }
   async function enterTestAdmin() {
@@ -200,27 +202,29 @@
   }
 
   function renderAgreements() {
-    $("agreementList").innerHTML = agreements.map((agreement, index) => {
-      const rates = agreement.draft_rates || {};
-      return `<article class="agreement-card" data-index="${index}">
-        <div class="agreement-grid">
-          <label>客户<input data-a="customer_name" value="${esc(agreement.customer_name)}"></label>
-          <label>协议号<input data-a="code" value="${esc(agreement.code)}"></label>
-          <label>生效日期<input data-a="valid_from" type="date" value="${agreement.valid_from || ""}"></label>
-          <label>失效日期<input data-a="valid_to" type="date" value="${agreement.valid_to || ""}"></label>
-          <fieldset class="agreement-status">
-            <legend>状态</legend>
-            <label><input type="radio" name="active-${index}" data-a="active" value="true" ${agreement.active ? "checked" : ""}>启用</label>
-            <label><input type="radio" name="active-${index}" data-a="active" value="false" ${!agreement.active ? "checked" : ""}>停用</label>
-          </fieldset>
-        </div>
-        <div class="matrix table-scroll"><table aria-label="各目的港协议价"><thead><tr><th>国家</th><th>目的港</th><th>20GP</th><th>40HC</th></tr></thead><tbody>
-          ${destinationKeys().map((destination) => `<tr data-rate="${destination}"><td>${esc(groupFor(destination)?.zh || "")}</td><td>${esc(portName(destination))}</td><td><input aria-label="${esc(portName(destination))} 20GP" data-r="rate20" type="number" value="${rates[destination]?.rate20 ?? ""}"></td><td><input aria-label="${esc(portName(destination))} 40HC" data-r="rate40" type="number" value="${rates[destination]?.rate40 ?? ""}"></td></tr>`).join("")}
-        </tbody></table></div>
-        <div class="actions"><button class="secondary" data-save-agreement="${index}">保存协议草稿</button><button class="primary" data-publish-agreement="${index}">发布协议价</button></div>
-        <p>最后更新：${formatDate(agreement.updated_at)} · 最后发布：${formatDate(agreement.published_at)}</p>
-      </article>`;
-    }).join("") || "<p>还没有客户协议。</p>";
+    $("agreementList").innerHTML = agreements.map(agreementCard).join("") || "<p>还没有客户协议。</p>";
+  }
+  function agreementCard(agreement, index) {
+    const rates = agreement.draft_rates || {};
+    return `<article class="agreement-card" data-index="${index}">
+      <div class="agreement-grid">
+        <label>客户<input data-a="customer_name" value="${esc(agreement.customer_name)}"></label>
+        <label>协议号<input data-a="code" value="${esc(agreement.code)}"></label>
+        <label>生效日期<input data-a="valid_from" type="date" value="${agreement.valid_from || ""}"></label>
+        <label>失效日期<input data-a="valid_to" type="date" value="${agreement.valid_to || ""}"></label>
+        <fieldset class="agreement-status">
+          <legend>状态</legend>
+          <label><input type="radio" name="active-${index}" data-a="active" value="true" ${agreement.active ? "checked" : ""}>启用</label>
+          <label><input type="radio" name="active-${index}" data-a="active" value="false" ${!agreement.active ? "checked" : ""}>停用</label>
+        </fieldset>
+      </div>
+      <div class="matrix table-scroll"><table aria-label="各目的港协议价"><thead><tr><th>国家</th><th>目的港</th><th>20GP</th><th>40HC</th></tr></thead><tbody>
+        ${destinationKeys().map((destination) => `<tr data-rate="${destination}"><td>${esc(groupFor(destination)?.zh || "")}</td><td>${esc(portName(destination))}</td><td><input aria-label="${esc(portName(destination))} 20GP" data-r="rate20" type="number" value="${rates[destination]?.rate20 ?? ""}"></td><td><input aria-label="${esc(portName(destination))} 40HC" data-r="rate40" type="number" value="${rates[destination]?.rate40 ?? ""}"></td></tr>`).join("")}
+      </tbody></table></div>
+      ${SitcAgreementImport.matrix(rates.__lanes, esc)}
+      <div class="actions"><button class="secondary" data-save-agreement="${index}">保存协议草稿</button><button class="primary" data-publish-agreement="${index}">发布协议价</button></div>
+      <p>最后更新：${formatDate(agreement.updated_at)} · 最后发布：${formatDate(agreement.published_at)}</p>
+    </article>`;
   }
   function renderAgreementPeriods(cards = document.querySelectorAll(".agreement-card")) {
     cards.forEach((card) => {
@@ -260,11 +264,14 @@
     const card = document.querySelector(`.agreement-card[data-index="${index}"]`);
     const base = agreements[index];
     const value = (field) => card.querySelector(`[data-a="${field}"]`).value;
-    const rates = {};
+    const rates = { ...base.draft_rates };
+    const lanes = SitcAgreementImport.read(card, rates.__lanes);
+    if (lanes) rates.__lanes = lanes;
     card.querySelectorAll("tr[data-rate]").forEach((row) => {
       const rate20 = row.querySelector('[data-r="rate20"]').value;
       const rate40 = row.querySelector('[data-r="rate40"]').value;
-      if (rate20 || rate40) rates[row.dataset.rate] = { rate20: rate20 ? Number(rate20) : null, rate40: rate40 ? Number(rate40) : null };
+      if (rate20 || rate40) rates[row.dataset.rate] = { ...rates[row.dataset.rate], rate20: rate20 ? Number(rate20) : null, rate40: rate40 ? Number(rate40) : null };
+      else if (rates[row.dataset.rate]?.rate20 != null || rates[row.dataset.rate]?.rate40 != null) delete rates[row.dataset.rate];
     });
     const periodAmount = (row, field) => {
       const amount = row.querySelector(`[data-ap="${field}"]`).valueAsNumber;
@@ -286,6 +293,7 @@
   }
   async function saveAgreement(index, publishAgreement = false) {
     try {
+      if (!SitcAgreementImport.validate(document.querySelector(`.agreement-card[data-index="${index}"]`))) return;
       const agreement = agreementFromCard(index);
       if (testMode) {
         agreements[index] = {
@@ -691,9 +699,34 @@
   const ratesEditor = window.SitcAdminRates.mount({
     getDraft: () => draft, esc, toast, saveDraft, publish, testMode
   });
+  const getAccessToken = async () => testMode ? "" : (await client.auth.getSession()).data.session?.access_token;
+  SitcAgreementImport.mount({
+    esc, getAccessToken,
+    onApply(code, merge) {
+      let card = [...document.querySelectorAll(".agreement-card")].find(node =>
+        node.querySelector('[data-a="code"]').value.trim().toUpperCase() === code);
+      if (!card) {
+        const index = agreements.length;
+        const agreement = { id: null, code, customer_name: "", active: true, draft_rates: {}, published_rates: {} };
+        agreements.push(agreement);
+        if (!index) $("agreementList").replaceChildren();
+        $("agreementList").insertAdjacentHTML("beforeend", agreementCard(agreement, index));
+        card = $("agreementList").lastElementChild;
+        renderAgreementPeriods([card]);
+      }
+      if (!SitcAgreementImport.validate(card)) return "请先核对该协议中已有的多起运港价格。";
+      const draftRates = agreements[Number(card.dataset.index)].draft_rates ||= {};
+      draftRates.__lanes = merge(SitcAgreementImport.read(card, draftRates.__lanes));
+      card.querySelector(".agreement-lanes")?.remove();
+      card.querySelector(".actions").insertAdjacentHTML("beforebegin", SitcAgreementImport.matrix(draftRates.__lanes, esc));
+      card.querySelector(".agreement-lanes").open = true;
+      requestAnimationFrame(() => card.scrollIntoView({ block: "start" }));
+      toast("协议卖价已填入，请核对客户、有效期及条款后保存草稿。");
+    }
+  });
   window.SitcRateImport?.mount({
     host: $("rateImportHost"), getDraft: () => draft,
-    getAccessToken: async () => testMode ? "" : (await client.auth.getSession()).data.session?.access_token,
+    getAccessToken,
     onChange: () => { ratesEditor.refresh(); ratesEditor.changed(); }
   });
   boot();

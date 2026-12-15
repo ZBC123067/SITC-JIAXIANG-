@@ -1,4 +1,5 @@
 node_modules/
+server/.cache/
 .local-data/
 .claude/
 sitc-jiaxiang-*-server.zip
@@ -10,4 +11,3 @@ sitc-jiaxiang-*-server.zip
 server/data/agreements-table.json*
 SITC_Agreements_current*.xlsx
 内部协议原表*.xlsx
-server/.cache/

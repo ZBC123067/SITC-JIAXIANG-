@@ -37,7 +37,7 @@ Open the [local homepage](http://127.0.0.1:4173/), choose a destination, and sel
 
 ### Check sailings and rates
 
-Search by destination and departure date for direct and connecting sailings. The map illustrates the route in port-call order. Public rates are available without signing in. Enter a valid agreement number to retrieve published contract rates. Select a sailing to estimate freight charges or export a quote. Bill of lading tracking uses records already available on the site.
+The home page opens on published Shanghai sailings. Choose **Live SITC search** to search by origin, destination and departure date. Select a vessel to compare planned and actual calls. The Node service can track up to 100 bills of lading and export the results to a TGL workbook. See the [guide to live searches, maps and multi-origin rates](docs/live-integration.md) for sources and publication rules.
 
 Use the [admin console](http://127.0.0.1:4173/admin.html) to manage schedules, rates, and agreements or review existing booking requests. The default test mode saves changes in the current browser. In cloud mode, administrators must review and publish drafts before customers can see them.
 
@@ -73,7 +73,8 @@ The repository includes the [application database script](database/ilog.sql). Yo
 | Command | Purpose |
 | --- | --- |
 | `npm test` | Check schedules, maps, pricing, booking rules, permissions, storage, and iLog workflows. |
-| `npm run test:browser` | Test booking, iLog, deployment checks, offline caching, SITC searches, and sign-in using isolated browser sessions and mock services. |
+| `npm run test:browser` | Test booking, iLog, offline caching, SITC searches, sign-in, maps, tracking and multi-origin rates using isolated browser sessions and mock services. |
+| `npm run test:reference` | With access to the source workbooks, check all 218 market rates and 84 agreement lanes across five groups, including XLSX round trips. |
 | `node scripts/sync-inline-styles.mjs` | Refresh the homepage’s inline styles after editing `assets/booking.css` or `assets/customer-account.css`. |
 
 Browser tests use Edge on Windows and Chrome on other platforms by default. Set `SITC_TEST_BROWSER` to choose a browser executable. Verify live SITC forms and organization permissions separately in an authorized environment.
