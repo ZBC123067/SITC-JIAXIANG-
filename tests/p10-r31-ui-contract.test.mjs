@@ -61,8 +61,8 @@ test("P10-R3.1 C1–C6, D, E, H6: Required Showcase UI structures, Contact Port 
   assert.ok(showcaseCss.includes("env(safe-area-inset-bottom)"));
   assert.ok(showcaseCss.includes(".sx-basemap-fallback"));
 
-  // Service worker upgraded to v32 & relative paths for GitHub Pages /SITC-JIAXIANG-/ sub-path
-  assert.ok(swJs.includes("sitc-jiaxiang-mobile-shell-v32"));
+  // Service worker upgraded to v33 & relative paths for GitHub Pages /SITC-JIAXIANG-/ sub-path
+  assert.ok(swJs.includes("sitc-jiaxiang-mobile-shell-v33"));
   assert.ok(swJs.includes("./assets/showcase-ui.js"));
   assert.ok(swJs.includes("./assets/config/port-contacts.json"));
 

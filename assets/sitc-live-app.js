@@ -1566,24 +1566,75 @@
     }
   }
 
-  // Optional Supabase cloud agreement/tariff integration (no hardcoded DEMO-SH-001 fallback)
-  async function loadCloudRatesIfConfigured() {
-    const client = createCloudClient();
-    if (!client) return false;
+  // Live Server Rate Table (maintained via /api/rates — zero legacy hardcoded prices)
+  const FRONTEND_POD_ALIASES = {
+    CNTSN: "CNTXG",
+    CNSHG: "CNSHA",
+    IDBTH: "IDBAT",
+    THBMT: "THBKK",
+    KHSIH: "KHSHV",
+    KHPNH: "KHPPH",
+    PHCGY: "PHCDO",
+    PHMNL: "PHMNS"
+  };
+  let SERVER_RATES_STORE = { items: [], origins: [], warnings: [], updated_at: "", source_label: "" };
+  let SERVER_RATES_INDEX = new Map();
+
+  function rebuildServerRatesIndex(payload) {
+    SERVER_RATES_STORE = {
+      items: Array.isArray(payload?.items) ? payload.items : [],
+      origins: Array.isArray(payload?.origins) ? payload.origins : [],
+      warnings: Array.isArray(payload?.warnings) ? payload.warnings : [],
+      updated_at: payload?.updated_at || "",
+      source_label: payload?.source_label || ""
+    };
+    const idx = new Map();
+    for (const item of SERVER_RATES_STORE.items) {
+      if (!item?.originCode || !item?.podCode) continue;
+      idx.set(`${String(item.originCode).toUpperCase()}|${String(item.podCode).toUpperCase()}`, item);
+    }
+    SERVER_RATES_INDEX = idx;
+    DEFAULT_BASE_RATES = {};
+    DEFAULT_BASE_RATE_PERIODS = [];
+    state.baseRates = {};
+    window.dispatchEvent(new CustomEvent("sitc:rates-updated", { detail: SERVER_RATES_STORE }));
+  }
+
+  async function loadServerRates() {
     try {
-      const { data, error } = await client.rpc("get_public_dataset");
-      if (error) throw error;
-      const dataset = data && data.data ? data.data : data;
-      if (dataset && dataset.base_rates) {
-        DEFAULT_BASE_RATES = dataset.base_rates;
-        DEFAULT_BASE_RATE_PERIODS = Array.isArray(dataset.base_rate_periods) ? dataset.base_rate_periods : [];
-        state.baseRates = structuredClone(DEFAULT_BASE_RATES);
+      const resp = await fetch(apiUrl("api/rates"), { cache: "no-store" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      if (data?.ok) {
+        rebuildServerRatesIndex(data);
         return true;
       }
     } catch (err) {
-      console.warn("[sitc-live] Cloud rates skipped:", err.message);
+      console.warn("[sitc-live] Server rates load skipped:", err.message);
     }
     return false;
+  }
+
+  function lookupMaintainedRate(originCode, destinationCode) {
+    const pol = String(originCode || state.selectedSchedule?.origin || $("originSelect")?.value || "").trim().toUpperCase();
+    const rawPod = String(destinationCode || state.selectedSchedule?.destination || $("destinationSelect")?.value || "").trim().toUpperCase();
+    if (!pol || !rawPod) return null;
+    const aliasPod = FRONTEND_POD_ALIASES[rawPod] || rawPod;
+    const rec = SERVER_RATES_INDEX.get(`${pol}|${rawPod}`) || SERVER_RATES_INDEX.get(`${pol}|${aliasPod}`) || null;
+    if (!rec || !Number.isFinite(Number(rec.rate20)) || !Number.isFinite(Number(rec.rate40))) return null;
+    return {
+      ...rec,
+      rate20: Number(rec.rate20),
+      rate40: Number(rec.rate40),
+      includes: rec.includes || "INCL LSS",
+      ft: rec.ft || "—",
+      hasRate: true
+    };
+  }
+
+  async function loadCloudRatesIfConfigured() {
+    // Legacy Supabase demo prices removed; load strictly from maintained /api/rates store
+    return loadServerRates();
   }
 
   async function resolveAgreementCode(force = false) {
@@ -1641,16 +1692,15 @@
     }).sort((a, b) => scheduleRateDate(b.valid_from || b.validFrom).localeCompare(scheduleRateDate(a.valid_from || a.validFrom)))[0];
     return matched ? { ...baseRate, ...matched } : { ...baseRate };
   }
-  function selectedRate(destination, etd = "") {
-    const code = $("agreementInput").value.trim().toUpperCase();
-    const publicBase = state.baseRates[destination] || DEFAULT_BASE_RATES[destination] || null;
-    const publicPeriods = DEFAULT_BASE_RATE_PERIODS.filter((period) => period.destination === destination);
-    const publicRate = publicBase ? effectiveRate(publicBase, publicPeriods, etd) : null;
+  function selectedRate(destination, etd = "", originOverride = "") {
+    const code = $("agreementInput")?.value?.trim().toUpperCase() || "";
+    const pol = String(originOverride || state.selectedSchedule?.origin || $("originSelect")?.value || "").trim().toUpperCase();
+    const publicRate = lookupMaintainedRate(pol, destination);
     state.activeAgreement = null;
     if (!code) {
       return publicRate
         ? { ...publicRate, hasRate: true, locked: false }
-        : { hasRate: false, rate20: null, rate40: null, includes: t("ratePendingNote"), ft: "—", locked: false };
+        : { hasRate: false, originCode: pol, podCode: destination, rate20: null, rate40: null, includes: "", ft: "—", locked: false };
     }
     if (state.agreementLookupStatus === "loading") {
       return { ...(publicRate || {}), hasRate: Boolean(publicRate), pending: true, locked: false };
@@ -1671,7 +1721,7 @@
       };
     }
     return {
-      ...(publicRate || { rate20: null, rate40: null, includes: t("ratePendingNote"), ft: "—" }),
+      ...(publicRate || { rate20: null, rate40: null, includes: "", ft: "—" }),
       hasRate: Boolean(publicRate),
       invalid: true,
       locked: false
@@ -1737,6 +1787,7 @@
     state.routePoints = [];
     state.routeSignature = "";
     map?.getContainer?.()?.classList.remove("sx-route-active");
+    if (typeof updatePortLabelDensity === "function") updatePortLabelDensity();
   }
   function drawMultiLegPaths(legSegments) {
     state.lineLayers.forEach((l) => map.removeLayer(l));
@@ -2287,6 +2338,93 @@
     return "bottom";
   }
 
+  // Zoom-adaptive port label tiers:
+  //   - Low zoom (zoom < 5.75): ONLY 1 country anchor per country (~9 labels) for clean regional orientation
+  //   - Mid zoom (5.75 <= zoom < 7.25): Add key regional ports inside viewport
+  //   - High zoom (zoom >= 7.25): Adaptively show all port labels inside viewport
+  //   - Route active: Hide ALL background port tooltips so the sea route & active route stops are 100% unobstructed
+  const COUNTRY_ANCHOR_PORTS = new Set([
+    "MYKCH", "CNSHA", "SGSIN", "JPTYO", "KRPUS", "VNSGN", "THLCH", "PHMNS", "IDJKT"
+  ]);
+  const REGIONAL_HUB_PORTS = new Set([
+    "MYBTU", "MYBKI", "MYPKG", "MYWSP", "CNSHK", "CNNSA", "CNXMN", "CNNGB", "CNTAO",
+    "CNTXG", "CNDLC", "HKHKG", "TWKHH", "VNHPH", "JPOSA", "JPNGO", "KRINC", "IDSUB",
+    "THBKK", "PHCEB", "KHSHV"
+  ]);
+
+  function getPortZoomTier(code) {
+    if (COUNTRY_ANCHOR_PORTS.has(code)) return "anchor";
+    if (REGIONAL_HUB_PORTS.has(code)) return "regional";
+    return "local";
+  }
+
+  function updatePortLabelDensity() {
+    if (!map || !mapVisible()) return;
+    const container = map.getContainer?.();
+    const zoom = typeof map.getZoom === "function" ? map.getZoom() : 4;
+    const routeActive = Boolean(container?.classList.contains("sx-route-active") || state.lineLayers.length > 0);
+    if (container) {
+      container.classList.toggle("sx-zoom-low", zoom < 5.75);
+      container.classList.toggle("sx-zoom-mid", zoom >= 5.75 && zoom < 7.25);
+      container.classList.toggle("sx-zoom-high", zoom >= 7.25);
+    }
+
+    const bounds = typeof map.getBounds === "function" && map.getBounds().isValid() ? map.getBounds().pad(0.08) : null;
+    const orig = $("originSelect")?.value || "";
+    const dest = $("destinationSelect")?.value || "";
+
+    for (const marker of state.permanentMarkers) {
+      const code = marker._portCode;
+      const tier = marker._zoomTier || "local";
+      const isSelected = code === orig || code === dest;
+
+      if (routeActive) {
+        // Unobstructed route view: close all background permanent tooltips and fade non-route dots
+        marker.setStyle({
+          radius: 4.2,
+          weight: 1.5,
+          fillOpacity: 0.34,
+          opacity: 0.42
+        });
+        if (marker.getTooltip()) {
+          const tt = marker.getTooltip();
+          if (tt.options.permanent) {
+            marker.closeTooltip();
+          }
+        }
+        continue;
+      }
+
+      // Network browse mode: restore clear dots & zoom-adaptive permanent labels
+      marker.setStyle({
+        radius: isSelected ? 8.5 : (tier === "anchor" ? 6.8 : 5.5),
+        weight: isSelected ? 3.5 : 2.5,
+        fillOpacity: 1,
+        opacity: 1
+      });
+
+      const inView = !bounds || bounds.contains(marker.getLatLng());
+      const shouldShowLabel = inView && (
+        isSelected ||
+        tier === "anchor" ||
+        (zoom >= 5.75 && tier === "regional") ||
+        (zoom >= 7.25)
+      );
+
+      if (marker.getTooltip()) {
+        if (shouldShowLabel) {
+          marker.openTooltip();
+        } else {
+          marker.closeTooltip();
+        }
+      }
+    }
+  }
+
+  map.on("zoomend moveend", () => {
+    updatePortLabelDensity();
+  });
+
   function renderAllPortMarkers() {
     clearPermanentPortMarkers();
     if (!mapVisible()) return;
@@ -2297,30 +2435,27 @@
       const p = PORTS[code];
       if (!p || !p.coordinate_verified) return;
       const isActive = code === orig || code === dest;
+      const tier = getPortZoomTier(code);
       const marker = L.circleMarker([p.latitude, p.longitude], {
-        radius: isActive ? 9 : 7,
+        radius: isActive ? 8.5 : (tier === "anchor" ? 6.8 : 5.5),
         color: "#ffffff",
-        weight: isActive ? 4 : 3,
+        weight: isActive ? 3.5 : 2.5,
         fillColor: portColor(code),
         fillOpacity: 1,
         opacity: 1,
-        className: "port-hit-area",
+        className: `port-hit-area tier-${tier}`,
         bubblingMouseEvents: false
       }).addTo(map);
-
-      // Show permanent tooltips for major regional hubs and selected origin/destination to keep map uncluttered
-      const showPermanent = isActive || [
-        "MYKCH", "MYPKG", "MYWSP", "SGSIN", "THLCH", "VNSGN", "VNHPH", "IDJKT", "IDBAT", "PHMNS",
-        "CNSHK", "CNNSA", "CNSHA", "CNNGB", "CNTAO", "CNXMN", "CNTXG", "JPTYO", "JPOSA", "KRPUS"
-      ].includes(code);
+      marker._portCode = code;
+      marker._zoomTier = tier;
 
       marker.bindTooltip(`${portName(code)} · ${code}`, {
-        permanent: showPermanent,
+        permanent: true,
         interactive: true,
         direction: tooltipDirection(code),
         offset: [0, 8],
-        className: `port-click-tooltip ${isActive ? "available" : ""}`,
-        opacity: isActive ? 1 : 0.88
+        className: `port-click-tooltip tier-${tier} ${isActive ? "available" : ""}`,
+        opacity: isActive ? 1 : 0.9
       });
 
       const onSelectPort = (event) => {
@@ -2335,12 +2470,32 @@
         el.setAttribute("tabindex", "0");
       };
       marker.on("click", onSelectPort);
+      marker.on("mouseover", () => {
+        if (!marker.isTooltipOpen()) marker.openTooltip();
+      });
+      marker.on("mouseout", () => {
+        // Re-apply density rule on mouseout so hover-opened tooltips close cleanly
+        const container = map.getContainer?.();
+        if (container?.classList.contains("sx-route-active") || state.lineLayers.length > 0) {
+          marker.closeTooltip();
+        } else {
+          updatePortLabelDensity();
+        }
+      });
       marker.on("tooltipopen", tagTooltip);
-      if (showPermanent) {
-        marker.openTooltip();
-        requestAnimationFrame(tagTooltip);
-      }
       state.permanentMarkers.push(marker);
+    });
+
+    updatePortLabelDensity();
+    requestAnimationFrame(() => {
+      state.permanentMarkers.forEach((m) => {
+        const el = m.getTooltip()?.getElement();
+        if (el) {
+          el.dataset.port = m._portCode;
+          el.setAttribute("role", "button");
+          el.setAttribute("tabindex", "0");
+        }
+      });
     });
   }
 
@@ -2459,6 +2614,7 @@
     }
     clearMapRoute();
     map?.getContainer?.()?.classList.add("sx-route-active");
+    updatePortLabelDensity();
 
     const transferHubs = new Set(schedule.transshipment_ports || (schedule.via ? [schedule.via] : []));
     const legs = Array.isArray(schedule.legs) ? schedule.legs : [];
@@ -2555,6 +2711,7 @@
     drawMultiLegPaths(legSegments);
     state.routeSignature = signature;
     if (fit) fitRoute(true, true);
+    updatePortLabelDensity();
     stopSimulation({ clearMarker: true });
     if (schedule.sea_land_audit?.status === "WARNING" && Array.isArray(schedule.sea_land_audit.warnings) && schedule.sea_land_audit.warnings.length) {
       const uiState = deriveQueryCompletenessUiState();
@@ -2815,7 +2972,7 @@
   }
 
   function renderFloatingSchedule(schedule) {
-    const rate = selectedRate(schedule.destination, schedule.etd);
+    const rate = selectedRate(schedule.destination, schedule.etd, schedule.origin);
     const legPorts = [schedule.origin, ...(schedule.legs || []).map((l) => l.to)];
     const intermediate = legPorts.slice(1, -1);
     const isQueryPairOnly = schedule.evidence_level === "QUERY_PAIR_EVIDENCE_ONLY" || schedule.map_full_route_allowed === false;
@@ -5571,7 +5728,7 @@
   function renderBookingSummary() {
     const s = state.selectedSchedule;
     if (!s) { $("bookingScheduleSummary").innerHTML = ""; return; }
-    const rate = selectedRate(s.destination, s.etd);
+    const rate = selectedRate(s.destination, s.etd, s.origin);
     const vessels = (s.legs || []).map((l) => `${l.vessel} ${l.voyage}`).join(" → ");
     $("bookingScheduleSummary").innerHTML = `
       <div class="booking-summary-route">
@@ -5582,14 +5739,14 @@
       <div class="booking-summary-grid">
         <div><small>ETD</small><strong>${escapeHtml(formatDateTimeShort(s.etd))}</strong></div>
         <div><small>ETA</small><strong>${escapeHtml(formatDateTimeShort(s.eta))}</strong></div>
-        <div><small>${state.lang === "zh" ? "运价状态" : "Rate"}</small><strong>${rate.hasRate ? `20GP USD ${rate.rate20} · 40HC USD ${rate.rate40}` : t("noRateYet")}</strong></div>
-        <div><small>${state.lang === "zh" ? "数据来源" : "Source"}</small><strong>SITC iLog V21</strong></div>
+        <div><small>${state.lang === "zh" ? "运价状态" : "Rate"}</small><strong>${rate.hasRate ? `20GP USD ${rate.rate20} · 40HQ USD ${rate.rate40}` : t("noRateYet")}</strong></div>
+        <div><small>${state.lang === "zh" ? "包含条款" : "Includes"}</small><strong>${escapeHtml(rate.hasRate ? (rate.includes || "INCL LSS") : "联系口岸确认")}</strong></div>
       </div>`;
   }
   const BOOKING_CONTAINER_OPTIONS = ["20GP", "40GP", "40HC", "45HC", "20RF", "40RH", "20OT", "40OT", "20FR", "40FR", "20TK"];
   function renderBookingContainers() {
     const s = state.selectedSchedule;
-    const rate = s ? selectedRate(s.destination, s.etd) : { hasRate: false };
+    const rate = s ? selectedRate(s.destination, s.etd, s.origin) : { hasRate: false };
     $("bookingContainerRows").innerHTML = bookingContainers.map((row, idx) => {
       const opts = BOOKING_CONTAINER_OPTIONS.includes(row.type) ? BOOKING_CONTAINER_OPTIONS : [row.type, ...BOOKING_CONTAINER_OPTIONS];
       return `
@@ -5630,10 +5787,14 @@
       if (preservedLines.length) $("bookingRemarks").value = preservedLines.join("\n");
     }
   }
-  async function openBookingDrawer() {
+  async function openBookingDrawer(prefillContainers = null) {
     if (!state.selectedSchedule) { showToast(t("noScheduleBooking")); return; }
     renderBookingSummary();
-    bookingContainers = [{ type: "20GP", quantity: 1 }];
+    if (Array.isArray(prefillContainers) && prefillContainers.length) {
+      bookingContainers = prefillContainers.map((c) => ({ type: String(c.type || "20GP"), quantity: Math.max(1, Number(c.quantity) || 1) }));
+    } else {
+      bookingContainers = [{ type: "20GP", quantity: 1 }];
+    }
     if (state.draftIntake?.draft) {
       prefillBookingFormFromDraft(state.draftIntake.draft);
     }
@@ -6505,7 +6666,9 @@
   });
   $("customerAccountButton")?.addEventListener("click", openCustomerAccount);
   $("closeCustomerAccountButton")?.addEventListener("click", closeCustomerAccount);
-  $("adminButton")?.addEventListener("click", () => { location.href = ((cloudConfig().adminPath || "./admin.html") + "").trim() || "./admin.html"; });
+  $("adminButton")?.addEventListener("click", () => {
+    window.dispatchEvent(new CustomEvent("sitc:open-rate-admin"));
+  });
 
   window.addEventListener("resize", () => {
     if (mapVisible()) {
@@ -6577,6 +6740,14 @@
     },
     fitRoute: () => fitRoute(true, true),
     getQuoteText: (sched) => quoteText(sched || state.selectedSchedule),
+    getRatesStore: () => SERVER_RATES_STORE,
+    lookupRouteRate: (pol, pod) => lookupMaintainedRate(pol, pod),
+    reloadServerRates: () => loadServerRates(),
+    applyServerRatesPayload: (payload) => {
+      rebuildServerRatesIndex(payload);
+      if (state.selectedSchedule) renderFloatingSchedule(state.selectedSchedule);
+    },
+    openBookingDrawer: (containers) => openBookingDrawer(containers),
     showToast,
     switchView,
     jumpToVesselMovement,

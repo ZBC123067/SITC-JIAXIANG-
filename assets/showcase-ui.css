@@ -72,7 +72,7 @@ time,
   font-variant-numeric: tabular-nums;
 }
 
-/* Hide legacy rate/admin/price/auth clutter in Showcase edition (Zero prices policy) */
+/* Hide legacy auth/theme clutter while keeping Rate Maintenance Admin (#adminModal) active */
 .agreement-state,
 .advanced-query-panel,
 #toggleAdvancedQueryBtn,
@@ -80,7 +80,6 @@ time,
 #adminButton,
 #themeButton,
 #floatP3Collapse,
-#adminModal,
 .workspace-head,
 .route-status,
 .mobile-version-pill,
@@ -2686,12 +2685,47 @@ time,
   line-height: 1.35;
 }
 
-/* Hide cluttering static port white tooltips while an active route is displayed on map */
-.sx-route-active .leaflet-tooltip.port-label {
-  display: none !important;
+/* Hide cluttering background port tooltips when an active route is displayed on map */
+.sx-route-active .leaflet-tooltip.port-label,
+.sx-route-active .leaflet-tooltip.port-click-tooltip {
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
-/* 7. Adaptive Full-Width Horizontal Timeline + Table View (Screenshot 4 Fix) */
+/* In route-active mode at low/mid zoom, hide intermediate transit port labels so origin/transfer/dest & sea line stay crystal clear */
+.sx-route-active.sx-zoom-low .port-marker.transit .port-marker-label,
+.sx-route-active.sx-zoom-mid .port-marker.transit .port-marker-label {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+.sx-route-active .port-marker.transit:hover .port-marker-label {
+  opacity: 1 !important;
+}
+/* Compact, crisp route stop labels */
+.sx-route-active .port-marker-label {
+  font-size: 11px !important;
+  padding: 2px 7px !important;
+  border-radius: 999px !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18) !important;
+}
+.sx-route-active .port-marker.origin .port-marker-label {
+  background: #0071e3 !important;
+  color: #ffffff !important;
+  border-color: #ffffff !important;
+}
+.sx-route-active .port-marker.destination .port-marker-label {
+  background: #ea580c !important;
+  color: #ffffff !important;
+  border-color: #ffffff !important;
+}
+.sx-route-active .port-marker.transfer-hub .port-marker-label {
+  background: #0f766e !important;
+  color: #ffffff !important;
+  border-color: #ffffff !important;
+}
+
+/* 7. Adaptive Full-Width Right Stage: Map + Sim Bar + Auto Quotation Dock + Rotation Table */
 @media (min-width: 1100px) {
   .sx-right-stage {
     display: flex !important;
@@ -2699,14 +2733,14 @@ time,
   }
 
   .sx-map-pane {
-    flex: 1 1 62% !important;
-    min-height: 0 !important;
+    flex: 1 1 56% !important;
+    min-height: 220px !important;
   }
 
   .sx-timeline-dock {
-    flex: 0 0 33% !important;
-    min-height: 196px !important;
-    max-height: 280px !important;
+    flex: 0 0 29% !important;
+    min-height: 170px !important;
+    max-height: 245px !important;
   }
 
   .sx-tl-head {
@@ -3156,4 +3190,478 @@ body[data-active-view="vessel"] #sxMapStatusBadge {
   color: #64748b;
   font-size: 11.5px;
   line-height: 1.4;
+}
+
+/* ==========================================================================
+   P10-R4: AUTO-OPENING QUOTATION DOCK + RATE MAINTENANCE ADMIN CONSOLE
+   ========================================================================== */
+.sx-rate-admin-pill {
+  border-color: rgba(0, 113, 227, 0.32) !important;
+  color: var(--sx-brand) !important;
+  background: rgba(0, 113, 227, 0.06) !important;
+}
+.sx-rate-admin-pill:hover {
+  background: rgba(0, 113, 227, 0.14) !important;
+}
+
+.sx-quote-dock {
+  flex: 0 0 auto;
+  background: linear-gradient(90deg, #f0f7ff 0%, #ffffff 55%, #f8fafc 100%);
+  border-top: 1px solid #bfdbfe;
+  border-bottom: 1px solid var(--sx-line);
+  padding: 8px 14px;
+  z-index: 960;
+}
+.sx-quote-dock.hidden {
+  display: none !important;
+}
+
+.sx-quote-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.sx-quote-bar.is-mobile {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.sx-quote-prices {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.sx-quote-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--sx-brand);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.sx-quote-unit {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+.sx-quote-unit small {
+  font-size: 11px;
+  color: var(--sx-muted);
+  font-weight: 500;
+}
+.sx-quote-unit strong {
+  font-size: 16px;
+  font-weight: 800;
+  color: #005bb5;
+}
+.sx-quote-divider {
+  width: 1px;
+  height: 26px;
+  background: #cbd5e1;
+}
+.sx-quote-tags {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.sx-quote-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.sx-quote-tag.incl {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+}
+.sx-quote-tag.formula {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+}
+.sx-quote-tag.warn {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #b45309;
+}
+
+.sx-quote-calc {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.sx-qty-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid var(--sx-line-strong);
+  font-size: 12px;
+}
+.sx-qty-box span {
+  color: var(--sx-muted);
+  font-size: 11px;
+  font-weight: 600;
+  margin-right: 2px;
+}
+.sx-qty-box b {
+  min-width: 18px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--sx-ink);
+}
+.sx-qty-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid var(--sx-line);
+  background: var(--sx-surface-subtle);
+  color: var(--sx-ink);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.sx-qty-btn:hover {
+  border-color: var(--sx-brand);
+  color: var(--sx-brand);
+  background: var(--sx-brand-soft);
+}
+.sx-quote-total {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+  padding-left: 4px;
+}
+.sx-quote-total small {
+  font-size: 11px;
+  color: var(--sx-muted);
+}
+.sx-quote-total strong {
+  font-size: 15px;
+  font-weight: 800;
+  color: #0f766e;
+}
+
+.sx-quote-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.sx-quote-btn {
+  min-height: 32px !important;
+  padding: 0 12px !important;
+  font-size: 12.5px !important;
+}
+
+.sx-quote-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.sx-quote-empty-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--sx-ink-2);
+}
+.sx-quote-pill-muted {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* Mobile quotation card inside Bottom Sheet */
+.float-quote-card {
+  margin: 10px 0 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #f0f7ff;
+  border: 1px solid #bfdbfe;
+}
+.float-quote-card.hidden {
+  display: none !important;
+}
+.float-quote-card .sx-qty-btn {
+  width: 32px;
+  height: 32px;
+}
+
+/* Rate Maintenance Admin Console (#adminModal) */
+#adminModal {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 3200 !important;
+  background: rgba(15, 23, 42, 0.52) !important;
+  backdrop-filter: blur(4px);
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 20px !important;
+}
+#adminModal.hidden {
+  display: none !important;
+}
+
+.sx-rate-admin-card {
+  width: min(1180px, 96vw) !important;
+  max-height: 88vh !important;
+  background: #ffffff !important;
+  border-radius: 16px !important;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.24) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+  padding: 0 !important;
+}
+
+.sx-rate-admin-head {
+  padding: 16px 20px !important;
+  border-bottom: 1px solid var(--sx-line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #f8fafc;
+}
+.sx-rate-admin-head h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--sx-ink);
+}
+.sx-rate-admin-head p {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--sx-muted);
+}
+
+.sx-ra-toolbar {
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--sx-line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: #ffffff;
+}
+.sx-ra-origins {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.sx-ra-origin-tab {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--sx-line-strong);
+  background: var(--sx-surface-subtle);
+  color: var(--sx-ink-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sx-ra-origin-tab.active {
+  background: var(--sx-brand);
+  border-color: var(--sx-brand);
+  color: #ffffff;
+}
+
+.sx-ra-tools-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sx-ra-search,
+.sx-ra-select {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--sx-line-strong);
+  background: #ffffff;
+  font-size: 12.5px;
+  color: var(--sx-ink);
+}
+.sx-ra-search {
+  width: 210px;
+}
+
+.sx-ra-warnings {
+  margin: 10px 20px 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 12px;
+}
+.sx-ra-warnings.hidden {
+  display: none !important;
+}
+.sx-ra-warn-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 4px;
+}
+
+.sx-ra-add-form {
+  margin: 10px 20px 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f0f7ff;
+  border: 1px solid #bfdbfe;
+}
+.sx-ra-add-form.hidden {
+  display: none !important;
+}
+.sx-ra-add-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(140px, 1fr));
+  gap: 8px 10px;
+}
+.sx-ra-add-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.sx-ra-add-grid span {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--sx-ink-2);
+}
+.sx-ra-add-grid input {
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--sx-line-strong);
+  background: #ffffff;
+  font-size: 12.5px;
+}
+.sx-ra-add-actions {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.sx-ra-add-actions small {
+  font-size: 11.5px;
+  color: var(--sx-muted);
+}
+
+.sx-ra-table-wrap {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 10px 20px 18px;
+}
+.sx-ra-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.sx-ra-table thead th {
+  position: sticky;
+  top: 0;
+  background: #f1f5f9;
+  color: var(--sx-ink-2);
+  font-weight: 700;
+  padding: 8px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--sx-line-strong);
+  z-index: 2;
+  white-space: nowrap;
+}
+.sx-ra-table tbody td {
+  padding: 6px 8px;
+  border-bottom: 1px solid #edf2f7;
+  vertical-align: middle;
+}
+.sx-ra-table tbody tr.is-warn-row {
+  background: #fffbeb;
+}
+.sx-ra-sub {
+  display: block;
+  font-size: 11px;
+  color: var(--sx-muted);
+}
+.sx-ra-area {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 11px;
+  font-weight: 600;
+}
+.sx-ra-input {
+  height: 30px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid var(--sx-line-strong);
+  background: #ffffff;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.sx-ra-input.num {
+  width: 78px;
+}
+.sx-ra-input.expr {
+  width: 168px;
+}
+.sx-ra-input.incl {
+  width: 156px;
+}
+.sx-ra-formula-hint {
+  display: block;
+  font-size: 10.5px;
+  color: #1d4ed8;
+  margin-top: 2px;
+}
+.sx-ra-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.sx-mini-copy-btn.primary {
+  background: var(--sx-brand);
+  color: #ffffff;
+  border-color: var(--sx-brand);
+}
+.sx-mini-copy-btn.danger {
+  color: var(--sx-err);
+  border-color: rgba(185, 28, 28, 0.3);
+}
+.sx-mini-copy-btn.danger:hover {
+  background: var(--sx-err-bg);
 }

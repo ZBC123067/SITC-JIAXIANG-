@@ -2192,7 +2192,7 @@
       .workspace-body{padding-inline:10px!important}
     }
   </style>
-  <link rel="stylesheet" href="./assets/showcase-ui.css?v=30" />
+  <link rel="stylesheet" href="./assets/showcase-ui.css?v=33" />
 </head>
 <body data-active-view="schedule">
   <main class="app">
@@ -2233,6 +2233,10 @@
           <button type="button" class="sx-icon-pill-btn" id="sxCopyShareLinkBtn" title="复制当前航线分享链接">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
             <span>分享</span>
+          </button>
+          <button type="button" class="sx-icon-pill-btn sx-rate-admin-pill" id="sxRateAdminBtn" title="运价维护后台：上传价格表或修改单港运价">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+            <span>运价维护</span>
           </button>
         </div>
         <button class="sx-contact-top-btn" id="contactPortTopBtn" type="button" aria-label="联系口岸">
@@ -2682,6 +2686,8 @@
         </div>
       </section>
 
+      <div class="float-quote-card hidden" id="floatQuoteCard" aria-label="航线实时报价"></div>
+
       <div class="float-timeline-card" id="floatTimelineCard">
         <span class="float-section-label">航线到港顺序</span>
         <div class="timeline" id="floatTimeline"></div>
@@ -2838,6 +2844,11 @@
         <span class="hidden" id="simLegDetailText">—</span>
       </section>
 
+      <!-- Auto-Opening Quotation Dock (appears automatically once POL + POD + schedule selected) -->
+      <section class="sx-quote-dock hidden" id="sxQuoteDock" aria-label="自动海运报价模块">
+        <div class="sx-quote-main" id="sxQuoteBody"></div>
+      </section>
+
       <section class="sx-timeline-dock" id="sxTimelineDock" aria-label="航线挂靠表">
         <header class="sx-tl-head">
           <div class="sx-tl-summary" id="sxTimelineSummary">
@@ -2888,63 +2899,81 @@
 
     <div class="toast" id="toast" role="status"></div>
 
-    <section class="modal hidden" id="adminModal" aria-modal="true" role="dialog">
-      <div class="modal-card">
-        <div class="modal-head">
+    <section class="modal hidden" id="adminModal" aria-modal="true" role="dialog" aria-label="运价维护后台">
+      <div class="modal-card sx-rate-admin-card">
+        <div class="modal-head sx-rate-admin-head">
           <div>
-            <h2 data-i18n="rateMaintenance">协议运价维护</h2>
-            <p data-i18n="rateMaintenanceSub">维护协议号、航线和客户专属 OF 运价。</p>
+            <h2>市场运价维护后台</h2>
+            <p id="rateAdminSubtitle">支持按表格模板上传 .xlsx / .csv 运价表，或直接修改、新增、删除单个起运港至目的港运价（即时生效）。</p>
           </div>
           <button class="close-btn" id="closeAdminButton" type="button" aria-label="关闭">
             <svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></svg>
           </button>
         </div>
 
-        <div class="admin-note" data-i18n="adminNote">
-          当前 GitHub Pages 是静态网站：这里保存的数据只存于本浏览器，不能让其他客户设备同步。V1.2 已完成前端流程；正式使用时需接入数据库/API，并为后台加登录权限。
+        <div class="sx-ra-toolbar">
+          <div class="sx-ra-origins" id="rateAdminOriginTabs"></div>
+          <div class="sx-ra-tools-right">
+            <input type="search" id="rateAdminSearchInput" class="sx-ra-search" placeholder="搜索目的港代码 / 港名 / 区域…" autocomplete="off" />
+            <input type="file" id="rateAdminFileInput" class="hidden" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" />
+            <select id="rateAdminImportMode" class="sx-ra-select" title="上传价格表更新方式">
+              <option value="replace_origins">按起运港覆盖更新</option>
+              <option value="merge">增量合并追加</option>
+              <option value="replace_all">全量替换价格表</option>
+            </select>
+            <button type="button" class="sx-act-btn primary" id="rateAdminUploadBtn">上传价格表</button>
+            <button type="button" class="sx-act-btn" id="rateAdminExportCurrentBtn">导出当前表 (.xlsx)</button>
+            <button type="button" class="sx-act-btn" id="rateAdminDownloadTplBtn">下载空白模板</button>
+            <button type="button" class="sx-act-btn" id="rateAdminToggleAddBtn">+ 新增单港运价</button>
+          </div>
         </div>
 
-        <div class="admin-section-title">
-          <strong data-i18n="publicRates">公开表价</strong>
-          <span data-i18n="publicRatesHint">客户不输入协议号时显示</span>
-        </div>
-        <div class="table-wrap">
-          <table class="agreement-table">
-            <thead><tr>
-              <th data-i18n="route">航线</th><th>20GP OF</th><th>40HC OF</th><th data-i18n="includedSurcharges">包含附加费</th><th>FT</th>
-            </tr></thead>
+        <div class="sx-ra-warnings hidden" id="rateAdminWarningsBox"></div>
+
+        <form class="sx-ra-add-form hidden" id="rateAdminAddForm">
+          <div class="sx-ra-add-grid">
+            <label><span>起运港 (POL)</span><input id="raAddOrigin" placeholder="如 MYKCH / MYBTU / MYBKI" required /></label>
+            <label><span>目的港代码或英文名</span><input id="raAddPod" placeholder="如 CNSHA 或 SHANGHAI" required /></label>
+            <label><span>中文港名 (选填)</span><input id="raAddPodCn" placeholder="如 上海" /></label>
+            <label><span>区域 (AREA)</span><input id="raAddArea" placeholder="CHINA / JAPAN / SEA" value="CHINA" /></label>
+            <label><span>20'GP (USD)</span><input id="raAddRate20" type="number" min="0" step="1" placeholder="450" /></label>
+            <label><span>40'HQ (USD)</span><input id="raAddRate40" type="number" min="0" step="1" placeholder="600" /></label>
+            <label><span>公式表达 (选填)</span><input id="raAddExpr" placeholder="如 QINGDAO+USD10/20" /></label>
+            <label><span>备注 / 包含 (INCL)</span><input id="raAddIncludes" placeholder="INCL LSS" value="INCL LSS" /></label>
+          </div>
+          <div class="sx-ra-add-actions">
+            <small>提示：若填写「公式表达」（如 QINGDAO+USD10/20），系统将自动按同起运港的基准港运价实时加价计算。</small>
+            <div style="display:flex;gap:8px">
+              <button type="button" class="sx-act-btn" id="raAddCancelBtn">取消</button>
+              <button type="submit" class="sx-act-btn primary">保存新增运价</button>
+            </div>
+          </div>
+        </form>
+
+        <div class="table-wrap sx-ra-table-wrap">
+          <table class="agreement-table sx-ra-table">
+            <thead>
+              <tr>
+                <th>起运港</th>
+                <th>目的港 (POD)</th>
+                <th>区域</th>
+                <th>20'GP (USD)</th>
+                <th>40'HQ (USD)</th>
+                <th>运价公式 / 表价</th>
+                <th>备注 (INCL)</th>
+                <th>操作</th>
+              </tr>
+            </thead>
             <tbody id="baseRateBody"></tbody>
           </table>
-        </div>
-
-        <div class="admin-section-title">
-          <strong data-i18n="agreementRates">客户协议价</strong>
-          <span data-i18n="agreementRatesHint">一个客户协议号覆盖该客户的全部目的港价格</span>
-        </div>
-        <div class="table-wrap">
-          <table class="agreement-table">
-            <thead id="agreementHead"></thead>
-            <tbody id="agreementBody"></tbody>
-          </table>
-        </div>
-
-        <div class="modal-actions">
-          <div class="modal-actions-left">
-            <button class="admin-btn" id="addAgreementButton" type="button" data-i18n="addAgreement">新增协议</button>
-            <button class="admin-btn" id="resetAgreementsButton" type="button" data-i18n="resetDefault">恢复默认</button>
-          </div>
-          <div class="modal-actions-right">
-            <button class="admin-btn" id="exportAgreementsButton" type="button" data-i18n="exportConfig">导出配置</button>
-            <button class="admin-btn primary-admin" id="saveAgreementsButton" type="button" data-i18n="save">保存</button>
-          </div>
         </div>
       </div>
     </section>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="./assets/sitc-live-app.js?v=30"></script>
-  <script type="module" src="./assets/showcase-ui.js?v=30"></script>
-  <script src="./assets/mobile-v2.js?v=30"></script>
+  <script src="./assets/sitc-live-app.js?v=33"></script>
+  <script type="module" src="./assets/showcase-ui.js?v=33"></script>
+  <script src="./assets/mobile-v2.js?v=33"></script>
 </body>
 </html>
