@@ -1069,22 +1069,20 @@ async function exportLiveScheduleSamsungXlsx() {
 function toggleEastMalaysiaLiveMode(originCode) {
   const isLive = LIVE_ORIGINS.some((o) => o.code === originCode);
   const panel = $("lvEastMyPanel");
-  const shanghaiList = $("scheduleList");
-  const shanghaiSec = document.querySelector("#scheduleView .section-title");
+  const scheduleView = $("scheduleView");
   if (!panel) return;
 
   if (!isLive) {
     state.live.origin = "";
     panel.hidden = true;
-    if (shanghaiList) shanghaiList.hidden = false;
-    if (shanghaiSec) shanghaiSec.hidden = false;
+    scheduleView?.classList.remove("lv-east-my-mode");
     return;
   }
 
   state.live.origin = originCode;
   panel.hidden = false;
-  if (shanghaiList) shanghaiList.hidden = true;
-  if (shanghaiSec) shanghaiSec.hidden = true;
+  scheduleView?.classList.add("lv-east-my-mode");
+  $("floatingCard")?.classList.remove("show");
   populateLiveDestOptions($("lvDestSearch")?.value || "");
   if (state.live.destination) fetchLiveSchedules();
 }
