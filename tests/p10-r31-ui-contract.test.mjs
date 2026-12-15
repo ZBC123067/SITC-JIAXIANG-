@@ -61,8 +61,17 @@ test("P10-R3.1 C1–C6, D, E, H6: Required Showcase UI structures, Contact Port 
   assert.ok(showcaseCss.includes("env(safe-area-inset-bottom)"));
   assert.ok(showcaseCss.includes(".sx-basemap-fallback"));
 
-  // Service worker upgraded to v30 & relative paths for GitHub Pages /SITC-JIAXIANG-/ sub-path
-  assert.ok(swJs.includes("sitc-jiaxiang-mobile-shell-v30"));
+  // Service worker upgraded to v31 & relative paths for GitHub Pages /SITC-JIAXIANG-/ sub-path
+  assert.ok(swJs.includes("sitc-jiaxiang-mobile-shell-v31"));
   assert.ok(swJs.includes("./assets/showcase-ui.js"));
   assert.ok(swJs.includes("./assets/config/port-contacts.json"));
+
+  // P10-R3.2 Owner polish contracts: weekly spans 1w-5w, docked sim bar, table toggle, vessel jump, no 全部航次
+  for (const wk of ['data-preset-key="1w"', 'data-preset-key="2w"', 'data-preset-key="3w"', 'data-preset-key="4w"', 'data-preset-key="5w"']) {
+    assert.ok(html.includes(wk), `index.html should have weekly span ${wk}`);
+  }
+  assert.ok(html.includes("sx-sim-docked"), "Simulation bar should be docked outside map canvas");
+  assert.ok(html.includes('id="sxTlModeTableBtn"'), "Timeline should provide Table mode switch");
+  assert.ok(appJs.includes("jumpToVesselMovement"), "Vessel names should jump directly into Vessel Movement");
+  assert.ok(!appJs.includes("全部航次 ("), "Vessel Movement should not render 全部航次 pill");
 });

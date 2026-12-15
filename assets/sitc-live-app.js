@@ -432,7 +432,8 @@
     },
     quickLaneTab: "recent",
     expandedDetailIds: new Set(),
-    activeDatePresetKey: "45d",
+    activeDatePresetKey: "2w",
+    activeWeekSpan: 2,
     customDateDirty: false,
     dateChangeTimer: null,
     recentQueries: [],
@@ -1125,30 +1126,86 @@
     scheduleDebouncedSearch();
   }
 
-  function searchLocalPortsFallback(query, limit = 15) {
+  const COUNTRY_META = {
+    MY: { order: 1, zh: "马来西亚", en: "Malaysia" },
+    CN: { order: 2, zh: "中国", en: "China" },
+    SG: { order: 3, zh: "新加坡", en: "Singapore" },
+    VN: { order: 4, zh: "越南", en: "Vietnam" },
+    TH: { order: 5, zh: "泰国", en: "Thailand" },
+    ID: { order: 6, zh: "印度尼西亚", en: "Indonesia" },
+    PH: { order: 7, zh: "菲律宾", en: "Philippines" },
+    JP: { order: 8, zh: "日本", en: "Japan" },
+    KR: { order: 9, zh: "韩国", en: "South Korea" },
+    TW: { order: 10, zh: "中国台湾", en: "Taiwan" },
+    HK: { order: 11, zh: "中国香港", en: "Hong Kong" },
+    KH: { order: 12, zh: "柬埔寨", en: "Cambodia" },
+    BN: { order: 13, zh: "文莱", en: "Brunei" },
+    MM: { order: 14, zh: "缅甸", en: "Myanmar" },
+    IN: { order: 15, zh: "印度", en: "India" },
+    BD: { order: 16, zh: "孟加拉国", en: "Bangladesh" },
+    AU: { order: 17, zh: "澳大利亚", en: "Australia" },
+    RU: { order: 18, zh: "俄罗斯", en: "Russia" }
+  };
+
+  function getCountryMeta(cc) {
+    const code = String(cc || "").trim().toUpperCase();
+    return COUNTRY_META[code] || { order: 99, zh: code || "其他", en: code || "Other" };
+  }
+
+  function getAllLocalPortRecords() {
+    const merged = new Map();
+    for (const p of Object.values(PORTS)) {
+      if (p?.port_code) merged.set(String(p.port_code).toUpperCase(), p);
+    }
+    const quickMap = window.__SITC_QUICK_PORT_NAMES__ || {};
+    for (const [k, p] of Object.entries(quickMap)) {
+      const code = String(p?.port_code || k).toUpperCase();
+      if (!merged.has(code)) merged.set(code, p);
+    }
+    return [...merged.values()];
+  }
+
+  function searchLocalPortsFallback(query, limit = 80) {
     const q = String(query || "").trim();
     const qLower = q.toLowerCase();
     const qUpper = q.toUpperCase();
     const items = [];
-    for (const p of Object.values(PORTS)) {
+    for (const p of getAllLocalPortRecords()) {
       const code = String(p.port_code || "").toUpperCase();
       const shortCode = code.length === 5 ? code.slice(2) : "";
       const en = String(p.port_name || "").toUpperCase();
+      const enLower = en.toLowerCase();
       const cn = String(p.port_name_cn || "").toLowerCase();
+      const cc = String(p.country_code || code.slice(0, 2)).toUpperCase();
+      const cm = getCountryMeta(cc);
+      const countryMatch = q && (
+        cc === qUpper ||
+        cm.zh.toLowerCase().includes(qLower) ||
+        cm.en.toLowerCase().includes(qLower)
+      );
       let score = 0;
       if (!q) score = p.coordinate_verified ? 200 : 100;
       else if (code === qUpper) score = 1000;
-      else if (cn === qLower || en === qUpper) score = 900;
-      else if (qUpper.length === 3 && shortCode === qUpper) score = 820;
-      else if (code.startsWith(qUpper)) score = 720;
-      else if (cn.startsWith(qLower) || en.startsWith(qUpper)) score = 620;
-      else if (cn.includes(qLower) || en.includes(qUpper)) score = 500;
-      else if (code.includes(qUpper)) score = 320;
+      else if (cn === qLower || enLower === qLower) score = 920;
+      else if (qUpper.length === 3 && shortCode === qUpper) score = 860;
+      else if (code.startsWith(qUpper)) score = 740;
+      else if (cn.startsWith(qLower) || enLower.startsWith(qLower)) score = 650;
+      else if (cn.includes(qLower) || enLower.includes(qLower)) score = 520;
+      else if (code.includes(qUpper)) score = 380;
+      else if (countryMatch) score = 300;
       else continue;
-      if (p.coordinate_verified) score += 40;
-      items.push({ ...p, has_schedule: true, source: "local_fallback", _score: score });
+      if (p.coordinate_verified) score += 30;
+      items.push({ ...p, country_code: cc, has_schedule: Boolean(PORTS[code]), source: "local_instant", _score: score });
     }
-    items.sort((a, b) => b._score - a._score || a.port_code.localeCompare(b.port_code));
+    items.sort((a, b) => {
+      if (q) {
+        if (b._score !== a._score) return b._score - a._score;
+      }
+      const ca = getCountryMeta(a.country_code).order;
+      const cb = getCountryMeta(b.country_code).order;
+      if (ca !== cb) return ca - cb;
+      return String(a.port_code || "").localeCompare(String(b.port_code || ""));
+    });
     return items.slice(0, limit).map(({ _score, ...rest }) => rest);
   }
 
@@ -1189,44 +1246,54 @@
     const reachInfo = role === "destination" && selectedOrigin ? state.reachableByOrigin[selectedOrigin] : null;
     let mergedItems = Array.isArray(items) ? [...items] : [];
 
-    // B3: Smart destination sorting based on in-memory snapshot reachability (ZERO upstream calls)
-    if (role === "destination" && reachInfo && Object.keys(reachInfo.map || {}).length) {
-      const seenCodes = new Set(mergedItems.map((p) => String(p.port_code || "").toUpperCase()));
-      if (isBrowseEmpty) {
-        // Ensure all reachable snapshot ports are included at top
-        for (const rItem of reachInfo.items) {
-          const rCode = String(rItem.port_code || "").toUpperCase();
-          if (!seenCodes.has(rCode)) {
-            seenCodes.add(rCode);
-            mergedItems.push(PORTS[rCode] || {
-              port_code: rCode,
-              port_name: rItem.port_name,
-              port_name_cn: rItem.port_name_cn,
-              country_code: rItem.country_code,
-              has_schedule: true
-            });
-          }
-        }
+    // Deduplicate & enrich country code
+    const dedupMap = new Map();
+    for (const p of mergedItems) {
+      const code = String(p?.port_code || "").trim().toUpperCase();
+      if (!code || (role === "destination" && code === selectedOrigin)) continue;
+      if (!dedupMap.has(code)) {
+        dedupMap.set(code, { ...p, port_code: code, country_code: String(p.country_code || code.slice(0, 2)).toUpperCase() });
       }
-      mergedItems = mergedItems.filter((p) => String(p.port_code || "").toUpperCase() !== selectedOrigin);
-      mergedItems.sort((a, b) => {
-        const ra = reachInfo.map[String(a.port_code || "").toUpperCase()];
-        const rb = reachInfo.map[String(b.port_code || "").toUpperCase()];
+    }
+    if (role === "destination" && reachInfo && isBrowseEmpty) {
+      for (const rItem of reachInfo.items || []) {
+        const rCode = String(rItem.port_code || "").toUpperCase();
+        if (!rCode || rCode === selectedOrigin || dedupMap.has(rCode)) continue;
+        dedupMap.set(rCode, PORTS[rCode] || {
+          port_code: rCode,
+          port_name: rItem.port_name,
+          port_name_cn: rItem.port_name_cn,
+          country_code: String(rItem.country_code || rCode.slice(0, 2)).toUpperCase(),
+          has_schedule: true
+        });
+      }
+    }
+    mergedItems = [...dedupMap.values()];
+
+    // Sort by Country first (when browsing or multi-country), and inside each country prioritize reachable schedules
+    mergedItems.sort((a, b) => {
+      if (!isBrowseEmpty) {
+        const qU = String(meta.query || "").trim().toUpperCase();
+        const aExact = a.port_code === qU || (qU.length === 3 && a.port_code.slice(2) === qU) || String(a.port_name_cn || "").toUpperCase() === qU ? 1 : 0;
+        const bExact = b.port_code === qU || (qU.length === 3 && b.port_code.slice(2) === qU) || String(b.port_name_cn || "").toUpperCase() === qU ? 1 : 0;
+        if (aExact !== bExact) return bExact - aExact;
+      }
+      const ca = getCountryMeta(a.country_code).order;
+      const cb = getCountryMeta(b.country_code).order;
+      if (ca !== cb) return ca - cb;
+      if (a.country_code !== b.country_code) return a.country_code.localeCompare(b.country_code);
+      if (role === "destination" && reachInfo) {
+        const ra = reachInfo.map[a.port_code];
+        const rb = reachInfo.map[b.port_code];
         const aHas = ra && ra.total_count > 0 ? 1 : 0;
         const bHas = rb && rb.total_count > 0 ? 1 : 0;
         if (aHas !== bHas) return bHas - aHas;
         if (aHas && bHas) {
           return (rb.direct_count - ra.direct_count) || (rb.transshipment_count - ra.transshipment_count);
         }
-        return 0;
-      });
-    } else if (isBrowseEmpty) {
-      const quickPorts = collectRecentPortsForRole(role);
-      if (quickPorts.length) {
-        const quickSet = new Set(quickPorts.map((p) => p.port_code));
-        mergedItems = [...quickPorts, ...mergedItems.filter((p) => !quickSet.has(p.port_code))];
       }
-    }
+      return a.port_code.localeCompare(b.port_code);
+    });
 
     const ctrl = state.portSuggestCtrl[role] || { items: [], activeIndex: -1 };
     ctrl.items = mergedItems;
@@ -1237,10 +1304,18 @@
       listEl.innerHTML = `<div class="port-suggest-empty">${escapeHtml(state.lang === "zh" ? "未找到匹配的 SITC 港口" : "No matching SITC port found")}</div>`;
     } else {
       const basisBarHtml = (role === "destination" && reachInfo)
-        ? `<div class="sx-suggest-basis-bar"><span>已按可达班次排序（基于当前船期快照）</span><span>${escapeHtml(selectedOrigin)} 出发</span></div>`
-        : "";
+        ? `<div class="sx-suggest-basis-bar"><span>按国家分组 · 标示班次（基于当前船期快照）</span><span>${escapeHtml(selectedOrigin)} 出发</span></div>`
+        : `<div class="sx-suggest-basis-bar"><span>按国家分组 · 支持中英文/小写港口代码</span><span>${mergedItems.length} 港</span></div>`;
+      let lastCc = "";
       const rowsHtml = mergedItems.map((p, idx) => {
         const code = String(p.port_code || "").toUpperCase();
+        const cc = String(p.country_code || code.slice(0, 2)).toUpperCase();
+        const cm = getCountryMeta(cc);
+        let groupHeader = "";
+        if (cc !== lastCc) {
+          lastCc = cc;
+          groupHeader = `<div class="sx-port-country-head"><span>${escapeHtml(cm.zh)} · ${escapeHtml(cm.en)}</span><small>${escapeHtml(cc)}</small></div>`;
+        }
         const cn = p.port_name_cn && p.port_name_cn !== p.port_name ? p.port_name_cn : p.port_name;
         const en = p.port_name || code;
         let reachHtml = "";
@@ -1255,10 +1330,10 @@
           const liveLabel = p._quickTag || (state.lang === "zh" ? "有航次" : "Active");
           reachHtml = `<span class="port-suggest-live">${escapeHtml(liveLabel)}</span>`;
         }
-        return `
+        return `${groupHeader}
           <button type="button" class="port-suggest-item ${idx === 0 ? "active" : ""} ${code === currentCode ? "selected" : ""}" role="option" data-role="${role}" data-port-idx="${idx}">
             <span class="port-suggest-names">
-              <strong>${escapeHtml(cn)} · ${escapeHtml(p.country_code || "")}</strong>
+              <strong>${escapeHtml(cn)}</strong>
               <small>${escapeHtml(en)}</small>
             </span>
             <span class="port-suggest-meta">
@@ -1267,9 +1342,7 @@
             </span>
           </button>`;
       }).join("");
-      const sourceText = meta.api_status === "error_fallback"
-        ? (state.lang === "zh" ? "本地真实港口索引" : "Local port index")
-        : (state.lang === "zh" ? "SITC 港口库 · 支持代码/中文/英文 · ↑↓ Enter" : "SITC Port Index · ↑↓ Enter");
+      const sourceText = state.lang === "zh" ? "SITC 港口库 · 支持大小写代码/中英文/国家 · ↑↓ Enter" : "SITC Port Index · ↑↓ Enter";
       listEl.innerHTML = `${basisBarHtml}${rowsHtml}<div class="port-suggest-foot"><span>${escapeHtml(sourceText)}</span><span>${mergedItems.length}</span></div>`;
     }
 
@@ -1288,10 +1361,20 @@
       return;
     }
 
-    const cacheKey = `${q.toUpperCase()}|${showAllIfEmpty ? 30 : 15}`;
+    // Instant 0ms local render first (never lag showing stale default ports while typing!)
+    const localItems = searchLocalPortsFallback(q, q ? 40 : 140);
+    if (localItems.length || !q) {
+      renderPortSuggestList(role, localItems, { query: q, api_status: "local_instant" });
+    }
+
+    // Only hit backend port search if user typed a keyword and local matches are sparse (< 8)
+    if (!q || localItems.length >= 8) return;
+
+    const cacheKey = `${q.toUpperCase()}|25`;
     const cached = state.portSearchCache.get(cacheKey);
     if (cached && (Date.now() - cached.at) < 60_000) {
-      renderPortSuggestList(role, cached.items, cached.meta);
+      const merged = [...localItems, ...cached.items];
+      renderPortSuggestList(role, merged, { ...cached.meta, query: q });
       return;
     }
 
@@ -1300,8 +1383,7 @@
     ctrl.abort = abort;
 
     try {
-      const limit = q ? 15 : 28;
-      const resp = await fetch(apiUrl(`api/sitc/ports/search?q=${encodeURIComponent(q)}&limit=${limit}`), {
+      const resp = await fetch(apiUrl(`api/sitc/ports/search?q=${encodeURIComponent(q)}&limit=25`), {
         cache: "no-store",
         signal: abort.signal
       });
@@ -1310,11 +1392,12 @@
       const data = await resp.json();
       const items = Array.isArray(data.items) ? data.items : [];
       state.portSearchCache.set(cacheKey, { at: Date.now(), items, meta: data });
-      renderPortSuggestList(role, items, data);
+      renderPortSuggestList(role, [...localItems, ...items], { ...data, query: q });
     } catch (err) {
       if (err?.name === "AbortError" || seq !== ctrl.seq) return;
-      const fallbackItems = searchLocalPortsFallback(q, q ? 15 : 28);
-      renderPortSuggestList(role, fallbackItems, { api_status: "error_fallback" });
+      if (!localItems.length) {
+        renderPortSuggestList(role, [], { query: q, api_status: "error_fallback" });
+      }
     }
   }
 
@@ -1346,9 +1429,7 @@
       closePortSuggest(otherRole);
       clearTimeout(ctrl.timer);
       const q = input.value.trim();
-      ctrl.timer = setTimeout(() => {
-        queryPortSuggestions(role, q, { showAllIfEmpty: true });
-      }, 240);
+      queryPortSuggestions(role, q, { showAllIfEmpty: true });
     });
 
     btn?.addEventListener("click", (e) => {
@@ -1655,6 +1736,7 @@
     state.lineLayers = [];
     state.routePoints = [];
     state.routeSignature = "";
+    map?.getContainer?.()?.classList.remove("sx-route-active");
   }
   function drawMultiLegPaths(legSegments) {
     state.lineLayers.forEach((l) => map.removeLayer(l));
@@ -2265,44 +2347,39 @@
   async function openPortInspectorPopup(portCode, marker) {
     const p = portRecord(portCode);
     state.selectedPortPopupCode = portCode;
+    closeCustomDatePanel({ applyIfDirty: false });
     const loadingHtml = `
-      <div class="port-popup-box">
-        <div class="port-popup-head"><strong>${escapeHtml(portBilingual(portCode))}</strong><span class="port-popup-code">${escapeHtml(portCode)}</span></div>
-        <div class="port-popup-meta">${escapeHtml(p.country_code)} · ${escapeHtml(p.subregion || p.region)} · ${state.lang === "zh" ? "正在读取真实靠泊航次…" : "Loading live calls…"}</div>
+      <div class="port-popup-box sx-compact-popup">
+        <div class="port-popup-head"><strong>${escapeHtml(portName(portCode))}</strong><span class="port-popup-code">${escapeHtml(portCode)}</span></div>
+        <div class="port-popup-meta">${escapeHtml(p.country_code)} · ${state.lang === "zh" ? "读取挂靠航次…" : "Loading calls…"}</div>
       </div>
     `;
-    marker.bindPopup(loadingHtml, { maxWidth: 340 }).openPopup();
+    marker.bindPopup(loadingHtml, { maxWidth: 256, minWidth: 224, autoPan: true, className: "sx-maritime-popup" }).openPopup();
 
     try {
       const resp = await fetch(apiUrl(`api/sitc/ports/${encodeURIComponent(portCode)}`), { cache: "no-store" });
       const data = await resp.json();
       const calls = Array.isArray(data.calls) ? data.calls : [];
-      const callsHtml = calls.slice(0, 10).map((c) => `
+      const callsHtml = calls.slice(0, 6).map((c) => `
         <div class="port-popup-call" data-popup-voyage="${escapeHtml(c.voyage_id)}">
-          <b>${escapeHtml(c.vessel_name)} · ${escapeHtml(c.voyage_number)} (#${escapeHtml(c.item_no)})</b>
-          <span>ETA: ${escapeHtml(formatDateTimeShort(c.eta))} · ETD: ${escapeHtml(formatDateTimeShort(c.etd))}</span>
-          <span>${state.lang === "zh" ? "下一港" : "Next"}: ${escapeHtml(c.next_port ? `${portName(c.next_port.portCode)} (${c.next_port.portCode})` : "— (终点)")}</span>
-          <span>${escapeHtml(state.lang === "zh" ? "点击查看计划航次挂靠顺序" : "Click to inspect planned rotation")}</span>
+          <b>${escapeHtml(c.vessel_name)} ${escapeHtml(c.voyage_number)}</b>
+          <span>ETD ${escapeHtml(formatDateTimeShort(c.etd).slice(5))} → ${escapeHtml(c.next_port ? portName(c.next_port.portCode) : "终点")}</span>
         </div>
-      `).join("") || `<div class="port-popup-meta">${state.lang === "zh" ? "当前同步窗口暂无航次" : "No voyages in current window"}</div>`;
+      `).join("") || `<div class="port-popup-meta">${state.lang === "zh" ? "当前窗口暂无航次" : "No voyages"}</div>`;
 
       marker.setPopupContent(`
-        <div class="port-popup-box">
-          <div class="port-popup-head"><strong>${escapeHtml(portBilingual(portCode))}</strong><span class="port-popup-code">${escapeHtml(portCode)}</span></div>
-          <div class="port-popup-meta">
-            ${escapeHtml(p.country_code)} · ${escapeHtml(p.subregion || p.region)}<br>
-            ${state.lang === "zh" ? "坐标来源" : "Coord"}: ${escapeHtml(p.coordinate_source || "Verified")} (${p.latitude?.toFixed(3)}, ${p.longitude?.toFixed(3)})<br>
-            ${state.lang === "zh" ? `计划靠泊航次：${calls.length} 条` : `Planned calls: ${calls.length}`}
-          </div>
+        <div class="port-popup-box sx-compact-popup">
+          <div class="port-popup-head"><strong>${escapeHtml(portName(portCode))}</strong><span class="port-popup-code">${escapeHtml(portCode)}</span></div>
+          <div class="port-popup-meta">${escapeHtml(p.port_name || portCode)} · ${escapeHtml(p.country_code)} · ${state.lang === "zh" ? `靠泊 ${calls.length} 航次` : `${calls.length} calls`}</div>
           <div class="port-popup-actions">
-            <button type="button" class="port-popup-btn" data-set-origin="${escapeHtml(portCode)}">${state.lang === "zh" ? "设为起运港" : "Set Origin"}</button>
-            <button type="button" class="port-popup-btn primary" data-set-dest="${escapeHtml(portCode)}">${state.lang === "zh" ? "设为目的港" : "Set Destination"}</button>
+            <button type="button" class="port-popup-btn" data-set-origin="${escapeHtml(portCode)}">${state.lang === "zh" ? "设为起运港" : "Set POL"}</button>
+            <button type="button" class="port-popup-btn primary" data-set-dest="${escapeHtml(portCode)}">${state.lang === "zh" ? "设为目的港" : "Set POD"}</button>
           </div>
-          <div class="port-popup-calls">${callsHtml}</div>
+          ${calls.length ? `<details class="sx-popup-details"><summary>${state.lang === "zh" ? `查看近期 ${Math.min(6, calls.length)} 条靠泊航次 ▾` : `View ${Math.min(6, calls.length)} calls ▾`}</summary><div class="port-popup-calls">${callsHtml}</div></details>` : ""}
         </div>
       `);
     } catch (err) {
-      marker.setPopupContent(`<div class="port-popup-box"><strong>${escapeHtml(portCode)}</strong><div class="port-popup-meta">${escapeHtml(err.message)}</div></div>`);
+      marker.setPopupContent(`<div class="port-popup-box sx-compact-popup"><strong>${escapeHtml(portCode)}</strong><div class="port-popup-meta">${escapeHtml(err.message)}</div></div>`);
     }
   }
 
@@ -2381,6 +2458,7 @@
       return;
     }
     clearMapRoute();
+    map?.getContainer?.()?.classList.add("sx-route-active");
 
     const transferHubs = new Set(schedule.transshipment_ports || (schedule.via ? [schedule.via] : []));
     const legs = Array.isArray(schedule.legs) ? schedule.legs : [];
@@ -2876,10 +2954,19 @@
     return Math.round((b - a) / 86_400_000);
   }
 
-  function computePresetDates(presetKey, todayIso = localTodayIso()) {
+  function computePresetDates(presetKey, baseStartIso = "") {
+    const startIso = baseStartIso && /^\d{4}-\d{2}-\d{2}$/.test(baseStartIso)
+      ? baseStartIso
+      : ($("departureDate")?.value && /^\d{4}-\d{2}-\d{2}$/.test($("departureDate").value) ? $("departureDate").value : localTodayIso());
+    const todayIso = localTodayIso();
+    const weekMatch = String(presetKey || "").match(/^([1-5])w$/i);
+    if (weekMatch) {
+      const weeks = Number(weekMatch[1]);
+      return { from: startIso, to: addIsoDaysLocal(startIso, weeks * 7), weeks };
+    }
     const dt = new Date(`${todayIso}T00:00:00Z`);
     if (presetKey === "this_week") {
-      const day = dt.getUTCDay(); // 0=Sun .. 6=Sat
+      const day = dt.getUTCDay();
       const daysUntilSun = day === 0 ? 0 : 7 - day;
       return { from: todayIso, to: addIsoDaysLocal(todayIso, daysUntilSun) };
     }
@@ -2897,9 +2984,9 @@
     }
     const numDays = Number(String(presetKey || "").replace(/d$/i, ""));
     if (Number.isFinite(numDays) && numDays > 0) {
-      return { from: todayIso, to: addIsoDaysLocal(todayIso, numDays) };
+      return { from: startIso, to: addIsoDaysLocal(startIso, numDays) };
     }
-    return { from: todayIso, to: addIsoDaysLocal(todayIso, 45) };
+    return { from: startIso, to: addIsoDaysLocal(startIso, 14), weeks: 2 };
   }
 
   function closeCustomDatePanel({ applyIfDirty = false } = {}) {
@@ -2912,8 +2999,12 @@
     btn?.classList.remove("active");
     btn?.setAttribute("aria-expanded", "false");
     if (applyIfDirty && wasDirty) {
-      state.activeDatePresetKey = null;
-      updateDateRangePresetsUi($("departureDate")?.value || "", $("departureDateTo")?.value || "");
+      const startIso = $("departureDate")?.value || localTodayIso();
+      const weeks = Number(state.activeWeekSpan || 2);
+      const toIso = addIsoDaysLocal(startIso, weeks * 7);
+      if ($("departureDateTo")) $("departureDateTo").value = toIso;
+      state.activeDatePresetKey = `${weeks}w`;
+      updateDateRangePresetsUi(startIso, toIso);
       state.selectedSchedule = null;
       searchSchedules();
     }
@@ -2921,23 +3012,23 @@
 
   function updateDateRangePresetsUi(fromStr, toStr) {
     const days = diffIsoDaysLocal(fromStr, toStr);
-    const todayIso = localTodayIso();
     let matchedKey = state.activeDatePresetKey;
-    if (!matchedKey) {
-      for (const k of ["this_week", "next_week", "this_month", "45d", "90d", "180d"]) {
-        const p = computePresetDates(k, todayIso);
-        if (p.from === fromStr && p.to === toStr) { matchedKey = k; break; }
-      }
-      if (!matchedKey && [45, 90, 180].includes(days)) matchedKey = `${days}d`;
+    const wkMap = { 7: "1w", 14: "2w", 21: "3w", 28: "4w", 35: "5w" };
+    if (wkMap[days]) {
+      matchedKey = wkMap[days];
+      state.activeWeekSpan = days / 7;
     }
     document.querySelectorAll("#dateRangePresets [data-preset-key]").forEach((btn) => {
       const k = btn.dataset.presetKey;
       btn.classList.toggle("active", Boolean(matchedKey && k === matchedKey));
     });
     const toggleBtn = $("toggleCustomDateBtn");
-    if (toggleBtn && fromStr && toStr) {
+    if (toggleBtn && fromStr) {
       const zh = state.lang === "zh";
-      toggleBtn.textContent = `${fromStr.slice(5)}~${toStr.slice(5)} · ${zh ? "改日期" : "Dates"}`;
+      const isToday = fromStr === localTodayIso();
+      toggleBtn.textContent = zh
+        ? `${isToday ? "今天" : fromStr.slice(5)}起 · 改起始日`
+        : `From ${fromStr.slice(5)} · Start`;
     }
   }
 
@@ -3284,10 +3375,19 @@
         ? `中转 · 在 ${hubNames || "中转港"} 换船${waitDays ? ` · 等待 ${waitDays} 天` : ""}`
         : `${portName(s.origin)} → ${portName(s.destination)}`;
 
+      const vesselLinksHtml = (s.legs || []).length
+        ? (s.legs || []).map((l) => {
+            const vName = String(l.vessel || "").trim();
+            const label = `${vName} ${l.voyage || ""}`.trim();
+            if (!vName) return escapeHtml(label);
+            return `<button type="button" class="sx-vessel-link" data-jump-vessel="${escapeHtml(vName)}" title="点击查看 ${escapeHtml(vName)} 船舶动态">${escapeHtml(label)}</button>`;
+          }).join(`<span class="sx-vessel-sep"> / </span>`)
+        : `<span class="sx-card-vessel">${escapeHtml(vesselTitle || "SITC 航次")}</span>`;
+
       return `
         <article class="sx-sched-card schedule-card ${isTransfer ? "is-transfer" : ""} ${isActive ? "active" : ""}" data-id="${escapeHtml(s.id)}" tabindex="0" role="button">
           <div class="sx-card-r1">
-            <span class="sx-card-vessel" title="${escapeHtml(vesselTitle)}">${escapeHtml(vesselTitle || "SITC 航次")}</span>
+            <span class="sx-card-vessel" title="${escapeHtml(vesselTitle)}">${vesselLinksHtml}</span>
             <span class="sx-card-badges">${reqBadge}${underwayBadge}${tierBadge}</span>
           </div>
           <div class="sx-card-r2">
@@ -4303,8 +4403,116 @@
       }
     }, 8_000);
 
+    const applyScheduleData = (data, { isFastPreview = false, preserveSelection = false } = {}) => {
+      state.syncMeta = data.meta || state.syncMeta;
+      state.routingRules = data.routing_rules || null;
+      state.queryWindow = data.query_window || null;
+      state.incompleteVoyagesCount = Number(
+        data.incomplete_breakdown?.relevant_incomplete_voyages ??
+        data.incomplete_voyages_count ??
+        data.query_window?.incomplete_voyages_count ??
+        0
+      );
+      state.impreciseDateTransfersSkipped = Number(data.imprecise_date_transfers_skipped || data.query_window?.imprecise_date_transfers_skipped || 0);
+      state.carrierFilter = data.carrier_filter || null;
+      state.totalFound = data.total_found || null;
+      state.directSchedules = Array.isArray(data.direct) ? data.direct : [];
+      state.trans1Schedules = Array.isArray(data.transshipment1) ? data.transshipment1 : [];
+      state.trans2Schedules = Array.isArray(data.transshipment2) ? data.transshipment2 : [];
+      state.autoTier = data.auto_tier || (state.directSchedules.length ? "direct" : (state.trans1Schedules.length ? "transshipment1" : (state.trans2Schedules.length ? "transshipment2" : "none")));
+
+      const prevSelectedId = preserveSelection ? state.selectedSchedule?.id : null;
+      const transferTotal = state.trans1Schedules.length + state.trans2Schedules.length;
+      if (!preserveSelection) {
+        if (state.directSchedules.length > 0) {
+          state.activeTierTab = "direct";
+          state.lastAutoSwitchedToTransfer = false;
+        } else if (transferTotal > 0) {
+          state.activeTierTab = "transshipment";
+          state.lastAutoSwitchedToTransfer = true;
+        } else {
+          state.activeTierTab = "direct";
+          state.lastAutoSwitchedToTransfer = false;
+        }
+      } else if (state.directSchedules.length === 0 && transferTotal > 0) {
+        state.activeTierTab = "transshipment";
+        state.lastAutoSwitchedToTransfer = true;
+      }
+
+      state.showAltTiers = true;
+      state.scheduleFilter = "all";
+      state.expandedDetailIds.clear();
+      updateSyncStatusUi();
+      updateQueryWindowBadge();
+
+      state.schedulesList = [...state.directSchedules, ...state.trans1Schedules, ...state.trans2Schedules];
+      renderAllPortMarkers();
+      renderSchedules();
+
+      if (isFastPreview && $("scheduleStatusBanner")) {
+        const liveTag = document.createElement("div");
+        liveTag.className = "sx-live-sync-pill";
+        liveTag.id = "sxLiveSyncPill";
+        liveTag.innerHTML = `<span class="sx-mini-dot"></span><span>已秒开快照船期 · 后台核验最新官方班期中…</span>`;
+        $("scheduleStatusBanner").prepend(liveTag);
+      } else {
+        $("sxLiveSyncPill")?.remove();
+      }
+
+      state.intent.lastExecutedSignature = reqSig;
+      if (state.intent.rawQuery || state.intent.parsed) {
+        const uiComp = deriveQueryCompletenessUiState();
+        state.intent.phase = uiComp.isGlobalPartial ? "PARTIAL" : "COMPLETE";
+        updateIntentStateBadge();
+        renderIntentTokens();
+      } else {
+        state.intent.phase = "EMPTY";
+        updateIntentStateBadge();
+      }
+
+      const activeList = state.activeTierTab === "transshipment"
+        ? [...state.trans1Schedules, ...state.trans2Schedules]
+        : state.directSchedules;
+      const sortedActive = sortSchedulesList(activeList, state.scheduleSort);
+      if (sortedActive.length) {
+        const keep = prevSelectedId && sortedActive.find((x) => x.id === prevSelectedId);
+        selectSchedule(keep ? keep.id : sortedActive[0].id, false, { fit: !keep });
+      } else {
+        state.selectedSchedule = null;
+        setBookingButtonState();
+        if (state.view === "schedule") {
+          clearMapRoute();
+          setFloatingCardVisible(false);
+        }
+        window.dispatchEvent(new CustomEvent("sitc:schedule-selected", { detail: { schedule: null, portsMap: PORTS } }));
+      }
+    };
+
     const runPromise = (async () => {
+      let renderedFastPreview = false;
       try {
+        // Stage 1: Instant sub-second snapshot preview (0 upstream calls, < 30ms!)
+        const fastQs = new URLSearchParams({ origin, destination, date: dateFrom, dateFrom, dateTo, maxTransfers: "2", limit: "8", fast: "1" });
+        try {
+          const fastResp = await fetch(apiUrl(`api/sitc/schedules?${fastQs.toString()}`), {
+            cache: "no-store",
+            signal: abortCtrl.signal
+          });
+          if (seq !== state.scheduleSearchSequence) return;
+          if (fastResp.ok) {
+            const fastData = await fastResp.json().catch(() => null);
+            const fastCount = (fastData?.direct?.length || 0) + (fastData?.transshipment1?.length || 0) + (fastData?.transshipment2?.length || 0);
+            if (fastData?.ok && fastCount > 0) {
+              renderedFastPreview = true;
+              clearTimeout(state.loadingPhaseTimer);
+              applyScheduleData(fastData, { isFastPreview: true, preserveSelection: false });
+            }
+          }
+        } catch (fastErr) {
+          if (fastErr?.name === "AbortError" || seq !== state.scheduleSearchSequence) return;
+        }
+
+        // Stage 2: Authoritative live supplemental query (runs silently if fast preview already shown)
         const qs = new URLSearchParams({ origin, destination, date: dateFrom, dateFrom, dateTo, maxTransfers: "2", limit: "8" });
         const resp = await fetch(apiUrl(`api/sitc/schedules?${qs.toString()}`), {
           cache: "no-store",
@@ -4313,6 +4521,10 @@
         if (seq !== state.scheduleSearchSequence) return;
         const data = await resp.json().catch(() => null);
         if (!resp.ok || !data || data.ok === false) {
+          if (renderedFastPreview) {
+            $("sxLiveSyncPill")?.remove();
+            return;
+          }
           const errCode = data?.code || `HTTP_${resp.status}`;
           const errMsg = data?.message || "官方船期接口暂时异常";
           state.syncMeta = data?.meta || state.syncMeta;
@@ -4340,74 +4552,13 @@
           return;
         }
 
-        state.syncMeta = data.meta || state.syncMeta;
-        state.routingRules = data.routing_rules || null;
-        state.queryWindow = data.query_window || null;
-        state.incompleteVoyagesCount = Number(
-          data.incomplete_breakdown?.relevant_incomplete_voyages ??
-          data.incomplete_voyages_count ??
-          data.query_window?.incomplete_voyages_count ??
-          0
-        );
-        state.impreciseDateTransfersSkipped = Number(data.imprecise_date_transfers_skipped || data.query_window?.imprecise_date_transfers_skipped || 0);
-        state.carrierFilter = data.carrier_filter || null;
-        state.totalFound = data.total_found || null;
-        state.directSchedules = Array.isArray(data.direct) ? data.direct : [];
-        state.trans1Schedules = Array.isArray(data.transshipment1) ? data.transshipment1 : [];
-        state.trans2Schedules = Array.isArray(data.transshipment2) ? data.transshipment2 : [];
-        state.autoTier = data.auto_tier || (state.directSchedules.length ? "direct" : (state.trans1Schedules.length ? "transshipment1" : (state.trans2Schedules.length ? "transshipment2" : "none")));
-
-        // B5: Default to Direct; when Direct === 0 and Transshipment > 0, auto-switch to Transshipment
-        const transferTotal = state.trans1Schedules.length + state.trans2Schedules.length;
-        if (state.directSchedules.length > 0) {
-          state.activeTierTab = "direct";
-          state.lastAutoSwitchedToTransfer = false;
-        } else if (transferTotal > 0) {
-          state.activeTierTab = "transshipment";
-          state.lastAutoSwitchedToTransfer = true;
-        } else {
-          state.activeTierTab = "direct";
-          state.lastAutoSwitchedToTransfer = false;
-        }
-
-        state.showAltTiers = true;
-        state.scheduleFilter = "all";
-        state.expandedDetailIds.clear();
-        updateSyncStatusUi();
-        updateQueryWindowBadge();
-
-        state.schedulesList = [...state.directSchedules, ...state.trans1Schedules, ...state.trans2Schedules];
-        renderAllPortMarkers();
-        renderSchedules();
-
-        state.intent.lastExecutedSignature = reqSig;
-        if (state.intent.rawQuery || state.intent.parsed) {
-          const uiComp = deriveQueryCompletenessUiState();
-          state.intent.phase = uiComp.isGlobalPartial ? "PARTIAL" : "COMPLETE";
-          updateIntentStateBadge();
-          renderIntentTokens();
-        } else {
-          state.intent.phase = "EMPTY";
-          updateIntentStateBadge();
-        }
-
-        const activeList = state.activeTierTab === "transshipment"
-          ? [...state.trans1Schedules, ...state.trans2Schedules]
-          : state.directSchedules;
-        const sortedActive = sortSchedulesList(activeList, state.scheduleSort);
-        if (sortedActive.length) {
-          selectSchedule(sortedActive[0].id, false, { fit: true });
-        } else {
-          state.selectedSchedule = null;
-          setBookingButtonState();
-          if (state.view === "schedule") {
-            clearMapRoute();
-            setFloatingCardVisible(false);
-          }
-          window.dispatchEvent(new CustomEvent("sitc:schedule-selected", { detail: { schedule: null, portsMap: PORTS } }));
-        }
+        applyScheduleData(data, { isFastPreview: false, preserveSelection: renderedFastPreview });
       } catch (err) {
         if (seq !== state.scheduleSearchSequence || err?.name === "AbortError") return;
+        if (renderedFastPreview) {
+          $("sxLiveSyncPill")?.remove();
+          return;
+        }
         console.error("[sitc-live] Schedule query failed:", err);
         state.scheduleError = { code: "NETWORK_OR_TIMEOUT", message: "官方船期响应超时或连接异常", status: 0 };
         state.schedulesList = [];
@@ -4502,7 +4653,7 @@
     const dateFrom = $("departureDate")?.value || localTodayIso();
     const dateTo = $("departureDateTo")?.value || addIsoDaysLocal(dateFrom, 45);
     try {
-      const resp = await fetch(apiUrl("api/export/schedules"), {
+      const resp = await fetch(apiUrl("api/export/schedules-xlsx"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -4520,8 +4671,8 @@
       });
       if (!resp.ok) throw new Error(`Export HTTP ${resp.status}`);
       const blob = await resp.blob();
-      const today = localTodayIso();
-      triggerBlobDownload(blob, `SITC_JIAXIANG_Schedule_${origin || "POL"}_${destination || "POD"}_${today}.xls`);
+      const today = localTodayIso().replace(/-/g, "");
+      triggerBlobDownload(blob, `SITC_Schedule_${origin || "POL"}_${destination || "POD"}_${today}.xlsx`);
       showToast(t("scheduleExcelDownloaded"));
     } catch (err) {
       console.error("[sitc-live] Schedule Excel export error:", err);
@@ -4787,9 +4938,18 @@
       <div class="vm-disclaimer">⚠️ ${escapeHtml(ded?.disclaimer || (zh ? "根据官网船舶动态推算 · 非 GPS/AIS 实时定位" : "Deduced from Official Movement · Not Real-Time GPS/AIS"))}</div>`;
 
     const voyages = data.voyages || [];
-    pillsEl.innerHTML = `
-      <button type="button" class="schedule-filter-pill ${state.vesselSelectedVoyage === "all" ? "active" : ""}" data-vm-voyage="all">${escapeHtml(zh ? `全部航次 (${data.calls?.length || 0})` : `All Voyages (${data.calls?.length || 0})`)}</button>
-      ${voyages.map((voy) => `<button type="button" class="schedule-filter-pill ${state.vesselSelectedVoyage === voy ? "active" : ""}" data-vm-voyage="${escapeHtml(voy)}">${escapeHtml(voy)}</button>`).join("")}`;
+    // Owner requirement: remove "全部航次" pill; default to current active voyage so user sees live calls first
+    if (voyages.length && (state.vesselSelectedVoyage === "all" || !voyages.includes(state.vesselSelectedVoyage))) {
+      const curCall = (data.calls || []).find((c) => c.index === data.current_call_index);
+      const preferredVoy = curCall?.voyageNo && voyages.includes(curCall.voyageNo)
+        ? curCall.voyageNo
+        : voyages[voyages.length - 1];
+      state.vesselSelectedVoyage = preferredVoy;
+    }
+    pillsEl.innerHTML = voyages.length > 1
+      ? voyages.map((voy) => `<button type="button" class="schedule-filter-pill ${state.vesselSelectedVoyage === voy ? "active" : ""}" data-vm-voyage="${escapeHtml(voy)}">${escapeHtml(voy)}</button>`).join("")
+      : "";
+    pillsEl.classList.toggle("hidden", voyages.length <= 1);
 
     const calls = visibleVesselCalls(data);
     timelineEl.innerHTML = calls.length ? calls.map((c, idx) => {
@@ -5669,6 +5829,7 @@
     if (!panel) return;
     const opening = !panel.classList.contains("show");
     if (opening) {
+      try { map?.closePopup?.(); } catch {}
       panel.classList.add("show");
       panel.setAttribute("aria-hidden", "false");
       $("toggleCustomDateBtn")?.classList.add("active");
@@ -5677,19 +5838,32 @@
       closeCustomDatePanel({ applyIfDirty: true });
     }
   });
+  $("resetStartDateTodayBtn")?.addEventListener("click", () => {
+    const todayIso = localTodayIso();
+    const weeks = Number(state.activeWeekSpan || 2);
+    const toIso = addIsoDaysLocal(todayIso, weeks * 7);
+    if ($("departureDate")) $("departureDate").value = todayIso;
+    if ($("departureDateTo")) $("departureDateTo").value = toIso;
+    state.activeDatePresetKey = `${weeks}w`;
+    state.customDateDirty = false;
+    closeCustomDatePanel({ applyIfDirty: false });
+    updateDateRangePresetsUi(todayIso, toIso);
+    state.selectedSchedule = null;
+    searchSchedules();
+  });
   $("applyCustomDatesBtn")?.addEventListener("click", () => {
+    const startIso = $("departureDate")?.value || localTodayIso();
+    const weeks = Number(state.activeWeekSpan || 2);
+    const toIso = addIsoDaysLocal(startIso, weeks * 7);
+    if ($("departureDateTo")) $("departureDateTo").value = toIso;
     state.customDateDirty = true;
     if (state.intent?.rawQuery) {
       if (!state.intent.confirmedOverrides) state.intent.confirmedOverrides = {};
-      const df = $("departureDate")?.value || "";
-      const dt = $("departureDateTo")?.value || "";
-      if (df && dt) {
-        state.intent.confirmedOverrides.dateFrom = df;
-        state.intent.confirmedOverrides.dateTo = dt;
-        state.intent.confirmedOverrides.dateLabel = `${df.slice(5)}~${dt.slice(5)}`;
-        state.intent.lastExecutedRawQuery = "";
-        renderIntentTokens();
-      }
+      state.intent.confirmedOverrides.dateFrom = startIso;
+      state.intent.confirmedOverrides.dateTo = toIso;
+      state.intent.confirmedOverrides.dateLabel = `${startIso.slice(5)}~${toIso.slice(5)}`;
+      state.intent.lastExecutedRawQuery = "";
+      renderIntentTokens();
     }
     closeCustomDatePanel({ applyIfDirty: true });
   });
@@ -5705,14 +5879,16 @@
   });
   const handleDateInputEdit = () => {
     const panelOpen = $("customDatePanel")?.classList.contains("show");
-    state.activeDatePresetKey = null;
+    const startIso = $("departureDate")?.value || localTodayIso();
+    const weeks = Number(state.activeWeekSpan || 2);
+    if ($("departureDateTo")) $("departureDateTo").value = addIsoDaysLocal(startIso, weeks * 7);
     if (panelOpen) {
-      // Staged atomic editing: wait until user finishes both dates & applies (zero double-requests)
       state.customDateDirty = true;
       return;
     }
     clearTimeout(state.dateChangeTimer);
     state.dateChangeTimer = setTimeout(() => {
+      updateDateRangePresetsUi(startIso, $("departureDateTo")?.value || "");
       state.selectedSchedule = null;
       searchSchedules();
     }, 260);
@@ -5722,9 +5898,11 @@
   $("dateRangePresets")?.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-preset-key], [data-range-days]");
     if (!btn) return;
-    const key = btn.dataset.presetKey || (btn.dataset.rangeDays ? `${btn.dataset.rangeDays}d` : "45d");
-    const { from, to } = computePresetDates(key);
+    const key = btn.dataset.presetKey || (btn.dataset.rangeDays ? `${Math.max(1, Math.round(Number(btn.dataset.rangeDays) / 7))}w` : "2w");
+    const baseStart = $("departureDate")?.value || localTodayIso();
+    const { from, to, weeks } = computePresetDates(key, baseStart);
     state.activeDatePresetKey = key;
+    if (weeks) state.activeWeekSpan = weeks;
     state.customDateDirty = false;
     if ($("departureDate")) $("departureDate").value = from;
     if ($("departureDateTo")) $("departureDateTo").value = to;
@@ -5741,6 +5919,24 @@
     updateDateRangePresetsUi(from, to);
     state.selectedSchedule = null;
     searchSchedules();
+  });
+
+  async function jumpToVesselMovement(vesselName) {
+    const cleanName = String(vesselName || "").trim();
+    if (!cleanName) return;
+    switchView("vessel");
+    if ($("vesselSearchInput")) $("vesselSearchInput").value = cleanName;
+    closeVesselSuggest();
+    await searchVesselMovement({ vesselName: cleanName });
+  }
+
+  document.addEventListener("click", (e) => {
+    const vBtn = e.target.closest("[data-jump-vessel]");
+    if (!vBtn) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const name = vBtn.dataset.jumpVessel || "";
+    if (name) jumpToVesselMovement(name);
   });
   $("scheduleForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -6307,7 +6503,7 @@
     }
   });
 
-  // Boot: restore last query window if still current/future, else default [today, today + 45d]
+  // Boot: restore last query window if still current/future, else default [today, today + 2w (14d)]
   const bootTodayIso = localTodayIso();
   const lastBootPref = loadLastQueryPref();
   const useSavedRange = Boolean(
@@ -6317,8 +6513,10 @@
     lastBootPref.dateTo >= lastBootPref.dateFrom
   );
   const bootFromIso = useSavedRange ? lastBootPref.dateFrom : bootTodayIso;
-  const bootToIso = useSavedRange ? lastBootPref.dateTo : addIsoDaysLocal(bootTodayIso, 45);
-  state.activeDatePresetKey = useSavedRange ? (lastBootPref.presetKey || null) : "45d";
+  const bootToIso = useSavedRange ? lastBootPref.dateTo : addIsoDaysLocal(bootTodayIso, 14);
+  const bootSpanDays = diffIsoDaysLocal(bootFromIso, bootToIso);
+  state.activeWeekSpan = [7, 14, 21, 28, 35].includes(bootSpanDays) ? (bootSpanDays / 7) : 2;
+  state.activeDatePresetKey = [7, 14, 21, 28, 35].includes(bootSpanDays) ? `${bootSpanDays / 7}w` : "2w";
   if ($("departureDate")) $("departureDate").value = bootFromIso;
   if ($("departureDateTo")) $("departureDateTo").value = bootToIso;
   updateDateRangePresetsUi(bootFromIso, bootToIso);
@@ -6367,6 +6565,7 @@
     getQuoteText: (sched) => quoteText(sched || state.selectedSchedule),
     showToast,
     switchView,
+    jumpToVesselMovement,
     clearDraft: () => {
       state.draftIntake.phase = "IDLE";
       state.draftIntake.draft = null;

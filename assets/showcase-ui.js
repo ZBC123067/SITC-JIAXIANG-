@@ -145,6 +145,8 @@ const uiState = {
   showAllEastMyChips: false,
   currentSchedule: null,
   currentTrack: null,
+  tlViewMode: "timeline", // "timeline" | "table"
+  lastEstPos: null,
   simMode: "now", // "now" | "play"
   simPlaying: false,
   simCursorMs: null,
@@ -419,26 +421,88 @@ function renderDesktopHorizontalTimeline(schedule, portsMap = {}, estPos = null)
     return;
   }
 
+  uiState.lastEstPos = estPos || null;
   const b = getBridge();
   const originCn = b?.portName(schedule.origin) || schedule.origin;
   const destCn = b?.portName(schedule.destination) || schedule.destination;
   const isTransfer = (schedule.transfers || 0) > 0;
-  const vessels = (schedule.legs || []).map((l) => `${l.vessel || ""} ${l.voyage || ""}`.trim()).join(" → ");
+  const vesselsHtml = (schedule.legs || []).map((l) => {
+    const vName = String(l.vessel || "").trim();
+    const full = `${vName} ${l.voyage || ""}`.trim();
+    if (!vName) return escapeHtml(full);
+    return `<button type="button" class="sx-vessel-link" data-jump-vessel="${escapeHtml(vName)}" title="点击查看 ${escapeHtml(vName)} 船舶动态">${escapeHtml(full)}</button>`;
+  }).join(` <span class="sx-vessel-sep">→</span> `);
   const daysText = schedule.days !== null && schedule.days !== undefined ? `总航程 ${schedule.days} 天` : "";
 
   summaryEl.innerHTML = `
-    <span>${escapeHtml(schedule.origin)} ${escapeHtml(originCn)} → ${escapeHtml(schedule.destination)} ${escapeHtml(destCn)}</span>
+    <span class="sx-tl-route-title">${escapeHtml(schedule.origin)} ${escapeHtml(originCn)} → ${escapeHtml(schedule.destination)} ${escapeHtml(destCn)}</span>
     <span class="sx-tl-badge ${isTransfer ? "transfer" : "direct"}">${isTransfer ? `中转 ${schedule.transfers} 次` : "直达"}</span>
     ${daysText ? `<span style="color:var(--sx-muted);font-weight:500">${escapeHtml(daysText)}</span>` : ""}
-    <span style="color:var(--sx-ink-2);font-weight:500">· ${escapeHtml(vessels)}</span>`;
+    <span class="sx-tl-vessels-wrap">· ${vesselsHtml}</span>`;
 
   const nodes = extractRotationNodes(schedule, portsMap);
+  const prevBtn = $("sxTlPrevBtn");
+  const nextBtn = $("sxTlNextBtn");
+  const scrollWrap = $("sxTlScrollWrap");
   if (!nodes.length) {
+    trackEl.classList.remove("is-compact", "is-table-mode");
     trackEl.innerHTML = `<div class="sx-tl-empty">暂无挂靠港序明细</div>`;
+    prevBtn?.classList.add("hidden");
+    nextBtn?.classList.add("hidden");
     return;
   }
 
+  // Table Mode (SITC ebusiness style compact call table)
+  if (uiState.tlViewMode === "table") {
+    trackEl.classList.remove("is-compact");
+    trackEl.classList.add("is-table-mode");
+    prevBtn?.classList.add("hidden");
+    nextBtn?.classList.add("hidden");
+    const roleLabel = (role) => (role === "origin" ? "起运港" : role === "destination" ? "目的港" : role === "transfer" ? "中转换船" : "途经港");
+    const rowsHtml = nodes.map((n, idx) => {
+      const vRaw = String(n.vesselLabel || "").trim();
+      const vOnly = vRaw.split(/\s+/).slice(0, -1).join(" ") || vRaw;
+      const vesselBtn = vRaw
+        ? `<button type="button" class="sx-vessel-link" data-jump-vessel="${escapeHtml(vOnly)}" title="点击查看 ${escapeHtml(vOnly)} 船舶动态">${escapeHtml(vRaw)}</button>`
+        : "—";
+      const nextV = n.role === "transfer" && n.nextVesselLabel
+        ? ` → <button type="button" class="sx-vessel-link" data-jump-vessel="${escapeHtml(n.nextVesselLabel.split(/\s+/).slice(0, -1).join(" ") || n.nextVesselLabel)}">${escapeHtml(n.nextVesselLabel)}</button>`
+        : "";
+      const etaTxt = n.role === "origin" ? "—" : (n.eta ? String(n.eta).replace("T", " ").slice(5, 16) : "—");
+      const etdIso = n.role === "transfer" ? n.nextEtd : n.etd;
+      const etdTxt = n.role === "destination" ? "—" : (etdIso ? String(etdIso).replace("T", " ").slice(5, 16) : "—");
+      return `
+        <tr class="sx-tl-tbl-row is-${escapeHtml(n.role)}" data-tl-port="${escapeHtml(n.portCode)}">
+          <td>${idx + 1}</td>
+          <td><strong>${escapeHtml(n.portNameCn)}</strong> <small>${escapeHtml(n.portCode)}</small></td>
+          <td><span class="sx-tl-role-tag is-${escapeHtml(n.role)}">${roleLabel(n.role)}</span></td>
+          <td class="sx-time">${escapeHtml(etaTxt)}</td>
+          <td class="sx-time">${escapeHtml(etdTxt)}</td>
+          <td>${escapeHtml(n.dwellText || "—")}</td>
+          <td>${vesselBtn}${nextV}</td>
+        </tr>`;
+    }).join("");
+    trackEl.innerHTML = `
+      <table class="sx-tl-table">
+        <thead><tr><th>#</th><th>港口</th><th>节点</th><th>ETA</th><th>ETD</th><th>停靠/等待</th><th>船名航次（点船名查动态）</th></tr></thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>`;
+    trackEl.querySelectorAll("tr[data-tl-port]").forEach((el) => {
+      el.addEventListener("click", (e) => {
+        if (e.target.closest("[data-jump-vessel]")) return;
+        b?.flyToPort(el.dataset.tlPort);
+      });
+    });
+    return;
+  }
+
+  // Adaptive Horizontal Timeline Mode (fits all <=9 stops cleanly inside right pane without clipping destination!)
+  trackEl.classList.remove("is-table-mode");
+  trackEl.classList.toggle("is-compact", nodes.length >= 6);
+  trackEl.dataset.nodeCount = String(nodes.length);
+
   const parts = [];
+  const compact = nodes.length >= 6;
   for (let i = 0; i < nodes.length; i += 1) {
     const n = nodes[i];
     const isMajor = n.role === "origin" || n.role === "destination";
@@ -448,30 +512,30 @@ function renderDesktopHorizontalTimeline(schedule, portsMap = {}, estPos = null)
     let timeHtml = "";
     if (n.role === "origin") {
       const f = formatTlDateDay(n.etd || schedule.etd);
-      timeHtml = `<strong>${escapeHtml(f.dateDay)}</strong><small>ETD ${escapeHtml(f.hm)}</small>`;
+      timeHtml = `<strong>${escapeHtml(compact ? f.dateDay.slice(0, 5) : f.dateDay)}</strong><small>${escapeHtml(f.hm)}</small>`;
     } else if (n.role === "destination") {
       const f = formatTlDateDay(n.eta || schedule.eta);
-      timeHtml = `<strong>${escapeHtml(f.dateDay)}</strong><small>ETA ${escapeHtml(f.hm)}</small>`;
+      timeHtml = `<strong>${escapeHtml(compact ? f.dateDay.slice(0, 5) : f.dateDay)}</strong><small>${escapeHtml(f.hm)}</small>`;
     } else if (isTransferNode) {
       const fa = formatTlDateDay(n.eta);
       const fd = formatTlDateDay(n.nextEtd);
-      timeHtml = `<small>到 ${escapeHtml(fa.dateDay)}</small><small>开 ${escapeHtml(fd.dateDay)}</small>`;
+      timeHtml = `<small>到 ${escapeHtml(fa.dateDay.slice(0, 5))}</small><small>开 ${escapeHtml(fd.dateDay.slice(0, 5))}</small>`;
     } else {
       const fa = formatTlDateDay(n.eta);
       const fd = formatTlDateDay(n.etd);
-      timeHtml = `<small>${escapeHtml(fa.dateDay)} ${escapeHtml(fa.hm)}</small>${n.etd ? `<small>开 ${escapeHtml(fd.dateDay.slice(0, 5))}</small>` : ""}`;
+      timeHtml = `<small>${escapeHtml(fa.dateDay.slice(0, 5))}${compact ? "" : ` ${escapeHtml(fa.hm)}`}</small>${n.etd ? `<small>开 ${escapeHtml(fd.dateDay.slice(0, 5))}</small>` : ""}`;
     }
 
     const shipAtNode = estPos && estPos.state === "in_port" && estPos.currentPortCode === n.portCode;
     const extraPill = isTransferNode
-      ? `<span class="sx-tl-transfer-pill" title="${escapeHtml(`${n.vesselLabel} → ${n.nextVesselLabel || ""}`)}">换船${n.dwellText ? ` · 等 ${escapeHtml(n.dwellText)}` : ""}</span>`
-      : (n.dwellText ? `<span class="sx-tl-dwell-pill">停 ${escapeHtml(n.dwellText)}</span>` : "");
+      ? `<span class="sx-tl-transfer-pill" title="${escapeHtml(`${n.vesselLabel} → ${n.nextVesselLabel || ""}`)}">换船${n.dwellText ? `·${escapeHtml(n.dwellText)}` : ""}</span>`
+      : (n.dwellText && !compact ? `<span class="sx-tl-dwell-pill">停 ${escapeHtml(n.dwellText)}</span>` : "");
 
     parts.push(`
       <div class="sx-tl-node ${nodeCls}" data-tl-port="${escapeHtml(n.portCode)}" title="${escapeHtml(`${n.portNameCn} (${n.portNameEn} · ${n.portCode})`)}">
         <div class="sx-tl-time-box">${timeHtml}</div>
         <div class="sx-tl-dot-row">
-          ${shipAtNode ? `<span class="sx-tl-ship-est" style="top:-22px">🚢 预估在港</span>` : ""}
+          ${shipAtNode ? `<span class="sx-tl-ship-est" style="top:-20px">🚢</span>` : ""}
           <span class="sx-tl-dot"></span>
         </div>
         <div class="sx-tl-port-box">
@@ -492,7 +556,7 @@ function renderDesktopHorizontalTimeline(schedule, portsMap = {}, estPos = null)
       parts.push(`
         <div class="sx-tl-seg" data-leg="${segLegIdx}">
           ${segDays ? `<span class="sx-tl-seg-days">${escapeHtml(segDays)}</span>` : ""}
-          ${shipOnSeg ? `<span class="sx-tl-ship-est">🚢 预估</span>` : ""}
+          ${shipOnSeg ? `<span class="sx-tl-ship-est">🚢</span>` : ""}
         </div>`);
     }
   }
@@ -503,6 +567,14 @@ function renderDesktopHorizontalTimeline(schedule, portsMap = {}, estPos = null)
     el.addEventListener("click", () => {
       b?.flyToPort(el.dataset.tlPort);
     });
+  });
+
+  // Update scroll arrows ONLY if genuinely wider than container
+  requestAnimationFrame(() => {
+    if (!scrollWrap || !prevBtn || !nextBtn) return;
+    const hasOverflow = scrollWrap.scrollWidth > scrollWrap.clientWidth + 8;
+    prevBtn.classList.toggle("hidden", !hasOverflow);
+    nextBtn.classList.toggle("hidden", !hasOverflow);
   });
 }
 
@@ -1475,7 +1547,23 @@ function wireEvents() {
     getBridge()?.clearDraft?.();
   });
 
-  // Timeline dock actions
+  // Timeline dock actions & Timeline/Table mode switch
+  const switchTlMode = (mode) => {
+    uiState.tlViewMode = mode;
+    $("sxTlModeTimelineBtn")?.classList.toggle("active", mode === "timeline");
+    $("sxTlModeTableBtn")?.classList.toggle("active", mode === "table");
+    if (uiState.currentSchedule) {
+      renderDesktopHorizontalTimeline(uiState.currentSchedule, getBridge()?.getState?.()?.portsMap || {}, uiState.lastEstPos);
+    }
+  };
+  $("sxTlModeTimelineBtn")?.addEventListener("click", () => switchTlMode("timeline"));
+  $("sxTlModeTableBtn")?.addEventListener("click", () => switchTlMode("table"));
+  $("sxTlPrevBtn")?.addEventListener("click", () => {
+    $("sxTlScrollWrap")?.scrollBy({ left: -240, behavior: "smooth" });
+  });
+  $("sxTlNextBtn")?.addEventListener("click", () => {
+    $("sxTlScrollWrap")?.scrollBy({ left: 240, behavior: "smooth" });
+  });
   $("sxTlCopyBtn")?.addEventListener("click", () => {
     const txt = getBridge()?.getQuoteText?.();
     if (txt) safeCopyText(txt, "已复制船期信息");
