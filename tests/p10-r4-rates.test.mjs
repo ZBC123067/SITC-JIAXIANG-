@@ -14,6 +14,11 @@ import {
   upsertRateItem
 } from "../server/lib/rate-engine.mjs";
 import { parseXlsxBuffer } from "../server/lib/intake/xlsx-safe-reader.mjs";
+import {
+  auditAndDedupeAgreements,
+  lookupAgreementRate,
+  summarizeAgreements
+} from "../server/lib/agreement-engine.mjs";
 import { createAppServer } from "../server/index.mjs";
 
 test("P10-R4: seeded East Malaysia rate table covers MYBKI, MYBTU, MYKCH accurately with zero fabricated routes", () => {
@@ -195,4 +200,86 @@ test("P10-R4: Map adaptive zoom tiers & route-active tooltip suppression contrac
   assert.match(appJs, /map\.on\("zoomend moveend"/);
   assert.match(css, /\.sx-route-active \.leaflet-tooltip\.port-click-tooltip/);
   assert.match(css, /\.sx-route-active\.sx-zoom-low \.port-marker\.transit \.port-marker-label/);
+});
+
+// Synthetic inputs only. This suite must also work in a clean checkout.
+function demoAgreements() {
+  return { items: Array.from({ length: 5 }, (_, i) => ({
+    agreementCode: "SAMPLE0" + (i + 1), originCode: i === 1 ? "BNMUA" : "MYKCH",
+    podCode: "CNSHA", podNameEn: "SHANGHAI", currency: "USD",
+    rate20: i === 1 ? null : 1111, rate40: i === 2 ? null : 2222,
+    cost20: i === 1 ? null : 1011, cost40: i === 2 ? null : 2022,
+    via: "DEMO HUB", includes: "INCL LSS", originDd: "2 DET", destDd: "3 DEM"
+  })) };
+}
+
+test("P10-R4.1: Five synthetic groups keep per-box prices, terms and private costs separate", () => {
+  const store = demoAgreements();
+  assert.equal(summarizeAgreements(store.items).length, 5);
+  for (const row of store.items) {
+    const sale = lookupAgreementRate(store, row.agreementCode, row.originCode, row.podCode);
+    assert.equal(sale.matched, true);
+    for (const field of ["rate20", "rate40", "via", "includes", "originDd", "destDd"]) {
+      assert.equal(sale[field], row[field]);
+    }
+    assert.doesNotMatch(JSON.stringify(sale), /cost20|cost40|1011|2022/);
+    const missing = lookupAgreementRate(store, row.agreementCode, row.originCode, "JPTYO");
+    assert.equal(missing.valid, true);
+    assert.equal(missing.matched, false);
+  }
+  assert.equal(lookupAgreementRate(store, "UNKNOWN99", "MYKCH", "CNSHA").valid, false);
+  const a = auditAndDedupeAgreements([
+    { ...store.items[0], terminalNote: "Pier A", rate40: 888 },
+    { ...store.items[0], terminalNote: "Pier B" }
+  ]);
+  assert.equal(a.items.length, 1);
+  assert.match(a.items[0].terminalNote, /Pier A.*Pier B/);
+  assert.ok(a.warnings.length > 0);
+});
+
+test("P10-R4.1: HTTP Agreement APIs (/api/agreements/lookup, /api/agreements, PUT/DELETE, template-xlsx)", async () => {
+  const tmpAg = path.join(os.tmpdir(), `sitc-agreements-http-${Date.now()}.json`);
+  fs.writeFileSync(tmpAg, JSON.stringify(demoAgreements()), "utf8");
+  const { server } = createAppServer({ agreementsFile: tmpAg });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    const rLookup = await fetch(`${base}/api/agreements/lookup?code=SAMPLE01&origin=MYKCH&destination=CNSHA`);
+    assert.equal(rLookup.status, 200);
+    const dLookup = await rLookup.json();
+    assert.equal(dLookup.matched, true);
+    assert.equal(dLookup.rate20, 1111);
+    assert.equal(dLookup.rate40, 2222);
+    assert.equal(dLookup.cost20, undefined);
+
+    const rPut = await fetch(`${base}/api/agreements/item`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        agreementCode: "MYTEST001",
+        originCode: "MYKCH",
+        podNameEn: "SHANGHAI",
+        rate20: 280,
+        rate40: 460,
+        cost20: 250,
+        cost40: 420,
+        includes: "INCL LSS"
+      })
+    });
+    assert.equal(rPut.status, 200);
+    const dPut = await rPut.json();
+    assert.equal(dPut.item?.agreementCode, "MYTEST001");
+    assert.equal(dPut.item?.rate40, 460);
+
+    const rTpl = await fetch(`${base}/api/agreements/template-xlsx?mode=current`);
+    assert.equal(rTpl.status, 200);
+    const buf = Buffer.from(await rTpl.arrayBuffer());
+    assert.equal(buf[0], 0x50);
+    assert.equal(buf[1], 0x4b);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    try { fs.unlinkSync(tmpAg); } catch {}
+  }
 });

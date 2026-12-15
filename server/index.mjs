@@ -25,6 +25,16 @@ import {
   summarizeOrigins,
   upsertRateItem
 } from "./lib/rate-engine.mjs";
+import {
+  DEFAULT_AGREEMENTS_FILE,
+  buildAgreementTemplateXlsxBuffer,
+  deleteAgreementItem,
+  importAgreementsIntoStore,
+  loadAgreementsStore,
+  lookupAgreementRate,
+  summarizeAgreements,
+  upsertAgreementItem
+} from "./lib/agreement-engine.mjs";
 import { parseBatchBlInput } from "../assets/tracking-status.js";
 import {
   applySecurityAndCorsHeaders,
@@ -249,6 +259,7 @@ export function createAppServer({
   intakeService = null,
   trackingService = null,
   ratesFile = DEFAULT_RATES_FILE,
+  agreementsFile = DEFAULT_AGREEMENTS_FILE,
   allowedOrigins = null,
   rateLimits = null,
   ocrConcurrency = null,
@@ -1238,6 +1249,142 @@ export function createAppServer({
           res.end(xlsxBuf);
         } catch (err) {
           sendJson(res, 500, { ok: false, code: "RATE_EXPORT_ERROR", message: err?.message || "生成模板失败" });
+        }
+        return;
+      }
+
+      if (pathname === "/api/agreements/lookup" && req.method === "GET") {
+        const code = url.searchParams.get("code") || "";
+        const origin = url.searchParams.get("origin") || "";
+        const destination = url.searchParams.get("destination") || "";
+        const store = loadAgreementsStore(agreementsFile);
+        const result = lookupAgreementRate(store, code, origin, destination);
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
+      if (pathname === "/api/agreements" && req.method === "GET") {
+        const store = loadAgreementsStore(agreementsFile);
+        sendJson(res, 200, {
+          ok: true,
+          version: store.version,
+          updated_at: store.updated_at,
+          source_label: store.source_label,
+          agreements: summarizeAgreements(store.items),
+          total_count: store.items.length,
+          warnings: store.warnings || [],
+          items: store.items
+        });
+        return;
+      }
+
+      if (pathname === "/api/agreements/item" && req.method === "PUT") {
+        try {
+          const body = await readJsonBody(req, 512 * 1024);
+          const { item, store } = upsertAgreementItem(body || {}, agreementsFile);
+          sendJson(res, 200, {
+            ok: true,
+            item,
+            updated_at: store.updated_at,
+            agreements: summarizeAgreements(store.items),
+            total_count: store.items.length,
+            warnings: store.warnings || [],
+            items: store.items
+          });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, code: "AGREEMENT_UPSERT_ERROR", message: err?.message || "保存协议价失败" });
+        }
+        return;
+      }
+
+      if (pathname === "/api/agreements/item" && req.method === "DELETE") {
+        try {
+          const body = await readJsonBody(req, 64 * 1024);
+          const agreementCode = body?.agreementCode || url.searchParams.get("code") || "";
+          const originCode = body?.originCode || url.searchParams.get("origin") || "";
+          const podCode = body?.podCode || url.searchParams.get("destination") || "";
+          const { deleted, store } = deleteAgreementItem(agreementCode, originCode, podCode, agreementsFile);
+          sendJson(res, 200, {
+            ok: true,
+            deleted,
+            updated_at: store.updated_at,
+            agreements: summarizeAgreements(store.items),
+            total_count: store.items.length,
+            warnings: store.warnings || [],
+            items: store.items
+          });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, code: "AGREEMENT_DELETE_ERROR", message: err?.message || "删除协议价失败" });
+        }
+        return;
+      }
+
+      if (pathname === "/api/agreements/import" && req.method === "POST") {
+        const reqStartedAt = Date.now();
+        try {
+          const body = await readJsonBody(req, 8 * 1024 * 1024);
+          const filename = String(body?.filename || "agreements.xlsx");
+          const mode = ["replace_codes", "replace_all", "merge"].includes(body?.mode) ? body.mode : "replace_codes";
+          let buffer = null;
+          const csvText = typeof body?.csvText === "string" ? body.csvText : "";
+          if (body?.base64) {
+            const rawB64 = String(body.base64).replace(/^data:[^;]+;base64,/, "");
+            buffer = Buffer.from(rawB64, "base64");
+            const verified = verifyUploadedFileBuffer(buffer, filename, body?.mimeType || "");
+            if (!["xlsx", "csv", "text"].includes(verified.kind)) {
+              sendJson(res, 415, { ok: false, code: "UNSUPPORTED_AGREEMENT_FILE", message: "仅支持上传 .xlsx 或 .csv 格式协议价表" });
+              return;
+            }
+          } else if (!csvText.trim()) {
+            sendJson(res, 400, { ok: false, code: "EMPTY_AGREEMENT_FILE", message: "上传文件内容为空" });
+            return;
+          }
+          const result = importAgreementsIntoStore({ buffer, csvText, filename, mode }, agreementsFile);
+          logApiMetadata("agreements_import", {
+            status: 200,
+            elapsed_ms: Date.now() - reqStartedAt,
+            item_count: result.importedCount
+          }, { sink: logSink });
+          sendJson(res, 200, {
+            ok: true,
+            imported_count: result.importedCount,
+            codes_affected: result.codesAffected,
+            updated_at: result.store.updated_at,
+            agreements: summarizeAgreements(result.store.items),
+            total_count: result.store.items.length,
+            warnings: result.warnings || [],
+            items: result.store.items
+          });
+        } catch (err) {
+          const status = err instanceof IntakeSecurityError ? (err.statusCode || 400) : 400;
+          sendJson(res, status, {
+            ok: false,
+            code: err?.code || "AGREEMENT_IMPORT_ERROR",
+            message: err?.message || "导入协议价表失败"
+          });
+        }
+        return;
+      }
+
+      if (pathname === "/api/agreements/template-xlsx" && req.method === "GET") {
+        try {
+          const mode = url.searchParams.get("mode") === "template" ? "template" : "current";
+          const store = loadAgreementsStore(agreementsFile);
+          const xlsxBuf = buildAgreementTemplateXlsxBuffer(store, { mode });
+          const fname = mode === "template"
+            ? "SITC_客户协议价模板.xlsx"
+            : `SITC_客户协议价表_${new Date().toISOString().slice(0, 10)}.xlsx`;
+          res.writeHead(200, {
+            "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "Content-Disposition": `attachment; filename="sitc-agreements.xlsx"; filename*=UTF-8''${encodeURIComponent(fname)}`,
+            "Content-Length": String(xlsxBuf.length),
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "strict-origin-when-cross-origin"
+          });
+          res.end(xlsxBuf);
+        } catch (err) {
+          sendJson(res, 500, { ok: false, code: "AGREEMENT_EXPORT_ERROR", message: err?.message || "导出协议表失败" });
         }
         return;
       }

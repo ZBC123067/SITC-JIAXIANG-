@@ -155,10 +155,20 @@ const uiState = {
   simMarker: null,
   quoteQty20: 1,
   quoteQty40: 0,
+  agreementCode: (() => {
+    try { return sessionStorage.getItem("sitc_agreement_code") || ""; } catch { return ""; }
+  })(),
+  agreementLookup: null,
   rateAdmin: {
+    mode: "public", // "public" | "agreement"
     originFilter: "ALL",
     search: "",
     savingKey: ""
+  },
+  agreementAdmin: {
+    codeFilter: "ALL",
+    search: "",
+    store: { items: [], agreements: [], warnings: [], updated_at: "" }
   },
   tracking: {
     running: false,
@@ -762,7 +772,7 @@ function startEstSimulation() {
   uiState.simRafId = requestAnimationFrame(step);
 }
 
-function onScheduleSelected({ schedule, portsMap = {} }) {
+async function onScheduleSelected({ schedule, portsMap = {} }) {
   stopEstSimulation();
   uiState.currentSchedule = schedule || null;
   if (!schedule) {
@@ -783,6 +793,50 @@ function onScheduleSelected({ schedule, portsMap = {} }) {
   renderQuoteModule(schedule, portsMap);
   renderDesktopHorizontalTimeline(schedule, portsMap, estPos);
   renderMobileVerticalTimeline(schedule, portsMap);
+
+  // If customer already entered an agreement code, re-evaluate for this POL -> POD automatically
+  if (uiState.agreementCode) {
+    await applyAgreementCodeForSchedule(uiState.agreementCode, schedule, portsMap, { silent: true });
+  }
+}
+
+async function applyAgreementCodeForSchedule(codeRaw, schedule, portsMap = {}, { silent = false } = {}) {
+  const code = String(codeRaw || "").trim().toUpperCase();
+  uiState.agreementCode = code;
+  try {
+    if (code) sessionStorage.setItem("sitc_agreement_code", code);
+    else sessionStorage.removeItem("sitc_agreement_code");
+  } catch {}
+  const b = getBridge();
+  if (!code) {
+    uiState.agreementLookup = null;
+    b?.clearActiveAgreement?.();
+    if (schedule) renderQuoteModule(schedule, portsMap);
+    return null;
+  }
+  const pol = schedule?.origin || b?.getState?.()?.origin || "";
+  const pod = schedule?.destination || b?.getState?.()?.destination || "";
+  const res = await b?.lookupAgreementCode?.(code, pol, pod);
+  uiState.agreementLookup = res || null;
+  if (res?.valid && res?.matched) {
+    // Auto-select available container size if contract is single-size (e.g. 40HC-only or 20GP-only)
+    if (res.rate20 === null && res.rate40 !== null) {
+      uiState.quoteQty20 = 0;
+      if (uiState.quoteQty40 === 0) uiState.quoteQty40 = 1;
+    } else if (res.rate40 === null && res.rate20 !== null) {
+      uiState.quoteQty40 = 0;
+      if (uiState.quoteQty20 === 0) uiState.quoteQty20 = 1;
+    }
+    if (!silent) showToast(`已匹配协议价 ${res.agreementCode}`);
+  } else if (!silent) {
+    if (res?.valid && !res?.matched) {
+      showToast(`协议 ${code} 未包含当前航线，已显示公开市场价参考`);
+    } else {
+      showToast(`未找到协议号 ${code}，请核对后重试`);
+    }
+  }
+  if (schedule) renderQuoteModule(schedule, portsMap);
+  return res;
 }
 
 // ============================================================================
@@ -827,34 +881,68 @@ function buildFormalQuoteCopyText(schedule, rate, portsMap = {}) {
     `开船 / 预计到达: ETD ${etd || "—"} → ETA ${eta || "—"} (${schedule.days ?? "—"} 天 · ${schedule.transfers > 0 ? `中转 ${schedule.transfers} 次` : "直达"})`
   ];
   if (rate?.hasRate) {
-    lines.push(`海运费 Ocean Freight: 20'GP USD ${rate.rate20} | 40'GP/HQ USD ${rate.rate40} (${rate.includes || "INCL LSS"})`);
+    const r20Txt = rate.rate20 !== null && rate.rate20 !== undefined ? `USD ${rate.rate20}` : "未约定";
+    const r40Txt = rate.rate40 !== null && rate.rate40 !== undefined ? `USD ${rate.rate40}` : "未约定";
+    if (rate.isAgreement) {
+      lines.push(`协议号 Agreement: ${rate.agreementCode} (${rate.label || "协议价"})`);
+    }
+    lines.push(`海运费 Ocean Freight: 20'GP ${r20Txt} | 40'GP/HC ${r40Txt}${rate.includes ? ` (${rate.includes})` : ""}`);
+    if (rate.via) lines.push(`协议中转港 VIA: ${rate.via}`);
+    if (rate.originDd || rate.destDd) {
+      lines.push(`免用箱/免堆期 D&D: ${[rate.originDd ? `起运港 ${rate.originDd}` : "", rate.destDd ? `目的港 ${rate.destDd}` : ""].filter(Boolean).join(" · ")}`);
+    }
     if (rate.formulaBreakdown) lines.push(`运价构成 Formula: ${rate.formulaBreakdown}`);
     const qtyParts = [];
     let total = 0;
-    if (q20 > 0) {
+    if (q20 > 0 && rate.rate20 !== null && rate.rate20 !== undefined) {
       qtyParts.push(`${q20}×20'GP`);
-      total += q20 * rate.rate20;
+      total += q20 * Number(rate.rate20);
     }
-    if (q40 > 0) {
-      qtyParts.push(`${q40}×40'HQ`);
-      total += q40 * rate.rate40;
+    if (q40 > 0 && rate.rate40 !== null && rate.rate40 !== undefined) {
+      qtyParts.push(`${q40}×40'HC`);
+      total += q40 * Number(rate.rate40);
     }
     if (qtyParts.length) {
       lines.push(`箱量与海运费小计: ${qtyParts.join(" + ")} = USD ${total.toLocaleString()}`);
     }
-    lines.push(`备注: 以上为公开市场海运费参考（不含起运港/目的港 Local 费用），最终以订舱确认及船司实际生效运价为准。`);
+    lines.push(`备注: 以上为${rate.isAgreement ? `协议 ${rate.agreementCode} 专属` : "公开市场"}海运费参考（不含起运港/目的港 Local 费用），最终以订舱确认及船司实际生效运价为准。`);
   } else {
     lines.push(`海运费: 该航线暂未维护公开标价，请联系口岸负责人确认报价。`);
   }
   return lines.join("\n");
 }
 
-function buildQuoteContainerListForBooking() {
+function buildQuoteContainerListForBooking(rate) {
   const list = [];
-  if (uiState.quoteQty20 > 0) list.push({ type: "20GP", quantity: uiState.quoteQty20 });
-  if (uiState.quoteQty40 > 0) list.push({ type: "40HC", quantity: uiState.quoteQty40 });
-  if (!list.length) list.push({ type: "20GP", quantity: 1 });
+  if (uiState.quoteQty20 > 0 && (!rate?.hasRate || rate.rate20 !== null)) list.push({ type: "20GP", quantity: uiState.quoteQty20 });
+  if (uiState.quoteQty40 > 0 && (!rate?.hasRate || rate.rate40 !== null)) list.push({ type: "40HC", quantity: uiState.quoteQty40 });
+  if (!list.length) {
+    if (rate?.hasRate && rate.rate20 === null && rate.rate40 !== null) list.push({ type: "40HC", quantity: 1 });
+    else list.push({ type: "20GP", quantity: 1 });
+  }
   return list;
+}
+
+function renderAgreementInputWidgetHtml() {
+  const code = uiState.agreementCode || "";
+  const ag = uiState.agreementLookup;
+  let statusHint = "";
+  if (code && ag) {
+    if (ag.valid && ag.matched) {
+      statusHint = `<span class="sx-ag-status ok">✓ 协议生效</span>`;
+    } else if (ag.valid && !ag.matched) {
+      statusHint = `<span class="sx-ag-status warn" title="协议 ${escapeHtml(code)} 有效，但当前航线未在该协议范围内，以下参考公开市场价">未含本航线</span>`;
+    } else {
+      statusHint = `<span class="sx-ag-status err">无效协议号</span>`;
+    }
+  }
+  return `
+    <form class="sx-quote-ag-form" data-quote-ag-form="1">
+      <input type="text" class="sx-quote-ag-input" data-quote-ag-input="1" value="${escapeHtml(code)}" placeholder="输入协议号 (如 DEMO-SH-001)" maxlength="32" autocomplete="off" spellcheck="false" />
+      <button type="submit" class="sx-tl-action-btn">查协议价</button>
+      ${code ? `<button type="button" class="sx-tl-action-btn" data-quote-ag-clear="1" title="清除协议号">清除</button>` : ""}
+      ${statusHint}
+    </form>`;
 }
 
 function renderQuoteCardInnerHtml(schedule, rate, portsMap = {}, { mobile = false } = {}) {
@@ -863,6 +951,7 @@ function renderQuoteCardInnerHtml(schedule, rate, portsMap = {}, { mobile = fals
   const pod = schedule.destination;
   const polCn = b?.portName?.(pol) || portsMap[pol]?.port_name_cn || pol;
   const podCn = b?.portName?.(pod) || portsMap[pod]?.port_name_cn || pod;
+  const agWidget = renderAgreementInputWidgetHtml();
 
   if (!rate?.hasRate) {
     return `
@@ -870,8 +959,9 @@ function renderQuoteCardInnerHtml(schedule, rate, portsMap = {}, { mobile = fals
         <div class="sx-quote-empty-info">
           <span class="sx-quote-pill-muted">海运报价</span>
           <strong>${escapeHtml(polCn)} → ${escapeHtml(podCn)}</strong>
-          <span>该航线暂未维护公开市场运价，请联系口岸报价或前往后台录入。</span>
+          <span>该航线暂未维护公开市场运价，可输入客户协议号查询或联系口岸报价。</span>
         </div>
+        ${agWidget}
         <div class="sx-quote-actions">
           <button type="button" class="sx-tl-action-btn" data-quote-open-admin="1" data-prefill-pol="${escapeHtml(pol)}" data-prefill-pod="${escapeHtml(pod)}">维护此港运价</button>
           <button type="button" class="sx-act-btn primary sx-quote-btn" data-quote-contact="1">联系口岸报价</button>
@@ -879,49 +969,64 @@ function renderQuoteCardInnerHtml(schedule, rate, portsMap = {}, { mobile = fals
       </div>`;
   }
 
-  const q20 = Math.max(0, Number(uiState.quoteQty20) || 0);
-  const q40 = Math.max(0, Number(uiState.quoteQty40) || 0);
-  const totalUsd = q20 * rate.rate20 + q40 * rate.rate40;
+  const has20 = rate.rate20 !== null && rate.rate20 !== undefined && Number.isFinite(Number(rate.rate20));
+  const has40 = rate.rate40 !== null && rate.rate40 !== undefined && Number.isFinite(Number(rate.rate40));
+  const q20 = has20 ? Math.max(0, Number(uiState.quoteQty20) || 0) : 0;
+  const q40 = has40 ? Math.max(0, Number(uiState.quoteQty40) || 0) : 0;
+  const totalUsd = (has20 ? q20 * Number(rate.rate20) : 0) + (has40 ? q40 * Number(rate.rate40) : 0);
   const hasWarn = Array.isArray(rate.warnings) && rate.warnings.length > 0;
   const formulaTag = rate.formulaBreakdown
     ? `<span class="sx-quote-tag formula" title="${escapeHtml(rate.formulaBreakdown)}">${escapeHtml(rate.rateExpr)}</span>`
+    : "";
+  const viaTag = rate.via
+    ? `<span class="sx-quote-tag via" title="协议约定中转港">VIA ${escapeHtml(rate.via)}</span>`
+    : "";
+  const ddParts = [rate.originDd ? `起 ${rate.originDd}` : "", rate.destDd ? `目 ${rate.destDd}` : ""].filter(Boolean);
+  const ddTag = ddParts.length
+    ? `<span class="sx-quote-tag dd" title="免用箱/免堆期 D&D">D&D: ${escapeHtml(ddParts.join(" · "))}</span>`
     : "";
   const warnTag = hasWarn
     ? `<span class="sx-quote-tag warn" title="${escapeHtml(rate.warnings.join("；"))}">⚠️ 请复核价表</span>`
     : "";
 
   return `
-    <div class="sx-quote-bar ${mobile ? "is-mobile" : ""}">
+    <div class="sx-quote-bar ${rate.isAgreement ? "is-agreement" : ""} ${mobile ? "is-mobile" : ""}">
       <div class="sx-quote-prices">
-        <span class="sx-quote-badge">自动报价</span>
-        <div class="sx-quote-unit">
+        ${rate.isAgreement
+          ? `<span class="sx-quote-badge agreement">协议价 · ${escapeHtml(rate.agreementCode)}</span>`
+          : `<span class="sx-quote-badge">公开表价</span>`}
+        <div class="sx-quote-unit ${has20 ? "" : "is-na"}">
           <small>20'GP</small>
-          <strong class="tabular">USD ${escapeHtml(String(rate.rate20))}</strong>
+          <strong class="tabular">${has20 ? `USD ${escapeHtml(String(rate.rate20))}` : "未约定"}</strong>
         </div>
         <div class="sx-quote-divider" aria-hidden="true"></div>
-        <div class="sx-quote-unit">
-          <small>40'GP / 40'HQ</small>
-          <strong class="tabular">USD ${escapeHtml(String(rate.rate40))}</strong>
+        <div class="sx-quote-unit ${has40 ? "" : "is-na"}">
+          <small>40'GP / 40'HC</small>
+          <strong class="tabular">${has40 ? `USD ${escapeHtml(String(rate.rate40))}` : "未约定"}</strong>
         </div>
         <div class="sx-quote-tags">
-          <span class="sx-quote-tag incl">${escapeHtml(rate.includes || "INCL LSS")}</span>
+          ${rate.includes ? `<span class="sx-quote-tag incl">${escapeHtml(rate.includes)}</span>` : ""}
+          ${viaTag}
+          ${ddTag}
           ${formulaTag}
           ${warnTag}
         </div>
       </div>
 
+      ${agWidget}
+
       <div class="sx-quote-calc">
-        <div class="sx-qty-box">
+        <div class="sx-qty-box ${has20 ? "" : "is-disabled"}">
           <span>20'GP</span>
-          <button type="button" class="sx-qty-btn" data-q-delta="20:-1" aria-label="减少20尺">−</button>
+          <button type="button" class="sx-qty-btn" data-q-delta="20:-1" ${has20 ? "" : "disabled"} aria-label="减少20尺">−</button>
           <b class="tabular">${q20}</b>
-          <button type="button" class="sx-qty-btn" data-q-delta="20:1" aria-label="增加20尺">+</button>
+          <button type="button" class="sx-qty-btn" data-q-delta="20:1" ${has20 ? "" : "disabled"} aria-label="增加20尺">+</button>
         </div>
-        <div class="sx-qty-box">
-          <span>40'HQ</span>
-          <button type="button" class="sx-qty-btn" data-q-delta="40:-1" aria-label="减少40尺">−</button>
+        <div class="sx-qty-box ${has40 ? "" : "is-disabled"}">
+          <span>40'HC</span>
+          <button type="button" class="sx-qty-btn" data-q-delta="40:-1" ${has40 ? "" : "disabled"} aria-label="减少40尺">−</button>
           <b class="tabular">${q40}</b>
-          <button type="button" class="sx-qty-btn" data-q-delta="40:1" aria-label="增加40尺">+</button>
+          <button type="button" class="sx-qty-btn" data-q-delta="40:1" ${has40 ? "" : "disabled"} aria-label="增加40尺">+</button>
         </div>
         <div class="sx-quote-total">
           <small>海运费合计</small>
@@ -932,13 +1037,22 @@ function renderQuoteCardInnerHtml(schedule, rate, portsMap = {}, { mobile = fals
       <div class="sx-quote-actions">
         <button type="button" class="sx-tl-action-btn" data-quote-copy="1">复制报价</button>
         <button type="button" class="sx-act-btn primary sx-quote-btn" data-quote-book="1">一键订舱</button>
-        <button type="button" class="sx-tl-action-btn" data-quote-open-admin="1" data-prefill-pol="${escapeHtml(pol)}" data-prefill-pod="${escapeHtml(pod)}" title="去后台修改该港运价">调价</button>
+        <button type="button" class="sx-tl-action-btn" data-quote-open-admin="1" data-prefill-pol="${escapeHtml(pol)}" data-prefill-pod="${escapeHtml(pod)}" data-is-ag="${rate.isAgreement ? "1" : "0"}" title="去后台修改该港运价或协议价">调价</button>
       </div>
     </div>`;
 }
 
 function bindQuoteCardEvents(rootEl, schedule, rate, portsMap) {
   if (!rootEl) return;
+  rootEl.querySelector("[data-quote-ag-form]")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const val = rootEl.querySelector("[data-quote-ag-input]")?.value || "";
+    await applyAgreementCodeForSchedule(val, schedule, portsMap, { silent: false });
+  });
+  rootEl.querySelector("[data-quote-ag-clear]")?.addEventListener("click", async () => {
+    await applyAgreementCodeForSchedule("", schedule, portsMap, { silent: true });
+    showToast("已恢复公开市场运价");
+  });
   rootEl.querySelectorAll("[data-q-delta]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const [sz, deltaStr] = String(btn.dataset.qDelta || "").split(":");
@@ -952,15 +1066,18 @@ function bindQuoteCardEvents(rootEl, schedule, rate, portsMap) {
     safeCopyText(buildFormalQuoteCopyText(schedule, rate, portsMap), "已复制正式海运报价");
   });
   rootEl.querySelector("[data-quote-book]")?.addEventListener("click", () => {
-    getBridge()?.openBookingDrawer?.(buildQuoteContainerListForBooking());
+    getBridge()?.openBookingDrawer?.(buildQuoteContainerListForBooking(rate));
   });
   rootEl.querySelector("[data-quote-contact]")?.addEventListener("click", () => {
     openContactPortDrawer(schedule.origin);
   });
   rootEl.querySelector("[data-quote-open-admin]")?.addEventListener("click", (e) => {
     const el = e.currentTarget;
+    const isAg = el.dataset.isAg === "1";
     openRateAdminModal({
+      mode: isAg ? "agreement" : "public",
       originFilter: el.dataset.prefillPol || "ALL",
+      codeFilter: isAg ? (uiState.agreementCode || "ALL") : "ALL",
       search: el.dataset.prefillPod || "",
       openAddIfMissing: !rate?.hasRate,
       prefillPol: el.dataset.prefillPol || "",
@@ -979,7 +1096,17 @@ function renderQuoteModule(schedule, portsMap = {}) {
     return;
   }
   const b = getBridge();
-  const rate = b?.lookupRouteRate?.(schedule.origin, schedule.destination) || { hasRate: false };
+  const ag = uiState.agreementLookup;
+  const agMatched = Boolean(
+    uiState.agreementCode &&
+    ag?.valid &&
+    ag?.matched &&
+    ag.originCode === schedule.origin &&
+    (ag.podCode === schedule.destination || ag.queryPod === schedule.destination)
+  );
+  const rate = agMatched
+    ? { ...ag, hasRate: ag.rate20 !== null || ag.rate40 !== null, isAgreement: true }
+    : (b?.lookupRouteRate?.(schedule.origin, schedule.destination) || { hasRate: false });
 
   if (dock && body) {
     dock.classList.remove("hidden");
@@ -994,19 +1121,47 @@ function renderQuoteModule(schedule, portsMap = {}) {
   setTimeout(() => b?.getMap?.()?.invalidateSize?.(), 60);
 }
 
-// Rate Maintenance Admin Console
-async function openRateAdminModal({ originFilter = "ALL", search = "", openAddIfMissing = false, prefillPol = "", prefillPod = "" } = {}) {
+// Rate & Agreement Maintenance Admin Console
+function switchRateAdminMode(mode = "public") {
+  uiState.rateAdmin.mode = mode === "agreement" ? "agreement" : "public";
+  $("raModePublicBtn")?.classList.toggle("active", uiState.rateAdmin.mode === "public");
+  $("raModeAgreementBtn")?.classList.toggle("active", uiState.rateAdmin.mode === "agreement");
+  $("publicRatesAdminSection")?.classList.toggle("hidden", uiState.rateAdmin.mode !== "public");
+  $("agreementAdminSection")?.classList.toggle("hidden", uiState.rateAdmin.mode !== "agreement");
+  if (uiState.rateAdmin.mode === "agreement") renderAgreementAdminModal();
+  else renderRateAdminModal();
+}
+
+async function reloadAdminAgreements() {
+  try {
+    const resp = await fetch(apiUrl("api/agreements"), { cache: "no-store" });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    if (data?.ok) {
+      uiState.agreementAdmin.store = data;
+      return data;
+    }
+  } catch (err) {
+    console.warn("[showcase-ui] Failed to load agreements:", err.message);
+  }
+  return uiState.agreementAdmin.store;
+}
+
+async function openRateAdminModal({ mode = "public", originFilter = "ALL", codeFilter = "ALL", search = "", openAddIfMissing = false, prefillPol = "", prefillPod = "" } = {}) {
   const modal = $("adminModal");
   if (!modal) return;
   uiState.rateAdmin.originFilter = originFilter || "ALL";
   uiState.rateAdmin.search = search || "";
+  uiState.agreementAdmin.codeFilter = codeFilter || "ALL";
+  uiState.agreementAdmin.search = mode === "agreement" ? (search || "") : "";
   if ($("rateAdminSearchInput")) $("rateAdminSearchInput").value = uiState.rateAdmin.search;
+  if ($("agAdminSearchInput")) $("agAdminSearchInput").value = uiState.agreementAdmin.search;
   modal.classList.remove("hidden");
   document.body.classList.add("sx-modal-open");
 
   const addForm = $("rateAdminAddForm");
   if (addForm) {
-    if (openAddIfMissing) {
+    if (openAddIfMissing && mode !== "agreement") {
       addForm.classList.remove("hidden");
       if ($("raAddOrigin") && prefillPol) $("raAddOrigin").value = prefillPol;
       if ($("raAddPod") && prefillPod) $("raAddPod").value = prefillPod;
@@ -1014,10 +1169,215 @@ async function openRateAdminModal({ originFilter = "ALL", search = "", openAddIf
       addForm.classList.add("hidden");
     }
   }
+  $("agAdminAddForm")?.classList.add("hidden");
 
-  renderRateAdminModal();
-  await getBridge()?.reloadServerRates?.();
-  renderRateAdminModal();
+  switchRateAdminMode(mode);
+  await Promise.allSettled([getBridge()?.reloadServerRates?.(), reloadAdminAgreements()]);
+  if (uiState.rateAdmin.mode === "agreement") renderAgreementAdminModal();
+  else renderRateAdminModal();
+}
+
+function renderAgreementAdminModal() {
+  const store = uiState.agreementAdmin.store || { items: [], agreements: [], warnings: [] };
+  const items = Array.isArray(store.items) ? store.items : [];
+  const agreements = Array.isArray(store.agreements) ? store.agreements : [];
+  const warnings = Array.isArray(store.warnings) ? store.warnings : [];
+
+  const sub = $("rateAdminSubtitle");
+  if (sub && uiState.rateAdmin.mode === "agreement") {
+    const ts = store.updated_at ? String(store.updated_at).slice(0, 16).replace("T", " ") : "—";
+    sub.textContent = `当前已维护 ${agreements.length} 个客户协议、共 ${items.length} 条协议航线 · 最近更新：${ts} · 底价仅后台可见，客户前台只显示卖价。`;
+  }
+
+  const tabsEl = $("agAdminCodeTabs");
+  if (tabsEl) {
+    const tabs = [
+      { code: "ALL", label: `全部协议 (${items.length})` },
+      ...agreements.map((a) => ({ code: a.code, label: `${a.code} (${a.count})` }))
+    ];
+    tabsEl.innerHTML = tabs.map((tab) => `
+      <button type="button" class="sx-ra-origin-tab ${uiState.agreementAdmin.codeFilter === tab.code ? "active" : ""}" data-ag-code="${escapeHtml(tab.code)}">
+        ${escapeHtml(tab.label)}
+      </button>`).join("");
+    tabsEl.querySelectorAll("[data-ag-code]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        uiState.agreementAdmin.codeFilter = btn.dataset.agCode || "ALL";
+        renderAgreementAdminModal();
+      });
+    });
+  }
+
+  const warnBox = $("agAdminWarningsBox");
+  if (warnBox) {
+    if (warnings.length) {
+      warnBox.classList.remove("hidden");
+      warnBox.innerHTML = `
+        <strong>⚠️ 检测到 ${warnings.length} 项协议价复核提示（已按原表保留，可直接修改）：</strong>
+        <div class="sx-ra-warn-list">${warnings.slice(0, 6).map((w) => `<span>• ${escapeHtml(w)}</span>`).join("")}</div>`;
+    } else {
+      warnBox.classList.add("hidden");
+    }
+  }
+
+  const q = String(uiState.agreementAdmin.search || "").trim().toLowerCase();
+  const filtered = items.filter((it) => {
+    if (uiState.agreementAdmin.codeFilter !== "ALL" && it.agreementCode !== uiState.agreementAdmin.codeFilter) return false;
+    if (!q) return true;
+    const hay = `${it.agreementCode} ${it.originCode} ${it.podCode} ${it.podNameEn || ""} ${it.podNameCn || ""} ${it.via || ""} ${it.includes || ""} ${it.originDd || ""} ${it.destDd || ""}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  const tbody = $("agreementAdminBody");
+  if (!tbody) return;
+  if (!filtered.length) {
+    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:24px;color:var(--sx-muted)">当前筛选条件下暂无协议价记录，可点击右上角「上传协议表」或「+ 新增协议价」。</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filtered.map((it) => {
+    const key = `${it.agreementCode}|${it.originCode}|${it.podCode}`;
+    const hasWarn = Array.isArray(it.warnings) && it.warnings.length > 0;
+    const ddText = [it.originDd ? `起:${it.originDd}` : "", it.destDd ? `目:${it.destDd}` : ""].filter(Boolean).join(" / ");
+    return `
+      <tr class="${hasWarn ? "is-warn-row" : ""}" data-ag-key="${escapeHtml(key)}" data-code="${escapeHtml(it.agreementCode)}" data-origin="${escapeHtml(it.originCode)}" data-pod="${escapeHtml(it.podCode)}">
+        <td><strong style="color:#0f766e">${escapeHtml(it.agreementCode)}</strong></td>
+        <td><strong>${escapeHtml(it.originCode)}</strong></td>
+        <td>
+          <strong>${escapeHtml(it.podNameCn || it.podNameEn || it.podCode)}</strong>
+          <small class="sx-ra-sub">${escapeHtml(it.podNameEn || "")} · ${escapeHtml(it.podCode)}${it.terminalNote ? ` (${escapeHtml(it.terminalNote)})` : ""}</small>
+        </td>
+        <td><input class="sx-ra-input via" type="text" data-af="via" value="${escapeHtml(it.via || "")}" placeholder="—" /></td>
+        <td><input class="sx-ra-input num" type="number" min="0" step="1" data-af="rate20" value="${it.rate20 ?? ""}" placeholder="—" /></td>
+        <td><input class="sx-ra-input num" type="number" min="0" step="1" data-af="rate40" value="${it.rate40 ?? ""}" placeholder="—" /></td>
+        <td>
+          <div style="display:flex;gap:4px;align-items:center">
+            <input class="sx-ra-input cost" type="number" min="0" step="1" data-af="cost20" value="${it.cost20 ?? ""}" placeholder="20底" title="20尺内部底价（不向客户展示）" />
+            <input class="sx-ra-input cost" type="number" min="0" step="1" data-af="cost40" value="${it.cost40 ?? ""}" placeholder="40底" title="40尺内部底价（不向客户展示）" />
+          </div>
+        </td>
+        <td>
+          <input class="sx-ra-input incl" type="text" data-af="includes" value="${escapeHtml(it.includes || "")}" placeholder="附加费如 INCL LSS" />
+          ${ddText ? `<small class="sx-ra-formula-hint" style="color:#0f766e">${escapeHtml(ddText)}</small>` : ""}
+        </td>
+        <td class="sx-ra-row-actions">
+          <button type="button" class="sx-mini-copy-btn primary" data-ag-save="1">保存</button>
+          <button type="button" class="sx-mini-copy-btn danger" data-ag-del="1">删除</button>
+        </td>
+      </tr>`;
+  }).join("");
+
+  tbody.querySelectorAll("tr[data-ag-key]").forEach((tr) => {
+    const agreementCode = tr.dataset.code;
+    const originCode = tr.dataset.origin;
+    const podCode = tr.dataset.pod;
+    const origRec = items.find((x) => x.agreementCode === agreementCode && x.originCode === originCode && x.podCode === podCode) || {};
+
+    tr.querySelector("[data-ag-save]")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      const getVal = (f) => tr.querySelector(`[data-af="${f}"]`)?.value?.trim() ?? "";
+      btn.disabled = true;
+      btn.textContent = "保存中";
+      try {
+        const resp = await fetch(apiUrl("api/agreements/item"), {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            agreementCode,
+            label: origRec.label || "演示协议",
+            originCode,
+            podCode,
+            podNameEn: origRec.podNameEn,
+            podNameCn: origRec.podNameCn,
+            terminalNote: origRec.terminalNote,
+            country: origRec.country,
+            via: getVal("via"),
+            rate20: getVal("rate20"),
+            rate40: getVal("rate40"),
+            cost20: getVal("cost20"),
+            cost40: getVal("cost40"),
+            includes: getVal("includes"),
+            originDd: origRec.originDd || "",
+            destDd: origRec.destDd || "",
+            remarks: origRec.remarks || ""
+          })
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data?.ok) throw new Error(data?.message || `HTTP ${resp.status}`);
+        uiState.agreementAdmin.store = data;
+        renderAgreementAdminModal();
+        if (uiState.agreementCode === agreementCode && uiState.currentSchedule) {
+          await applyAgreementCodeForSchedule(agreementCode, uiState.currentSchedule, getBridge()?.getState?.()?.portsMap || {}, { silent: true });
+        }
+        showToast(`已保存协议 ${agreementCode} (${originCode} → ${podCode})`);
+      } catch (err) {
+        showToast(err?.message || "保存协议价失败");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "保存";
+      }
+    });
+
+    tr.querySelector("[data-ag-del]")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        const resp = await fetch(apiUrl("api/agreements/item"), {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ agreementCode, originCode, podCode })
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data?.ok) throw new Error(data?.message || `HTTP ${resp.status}`);
+        uiState.agreementAdmin.store = data;
+        renderAgreementAdminModal();
+        if (uiState.agreementCode === agreementCode && uiState.currentSchedule) {
+          await applyAgreementCodeForSchedule(agreementCode, uiState.currentSchedule, getBridge()?.getState?.()?.portsMap || {}, { silent: true });
+        }
+        showToast(`已删除协议 ${agreementCode} (${originCode} → ${podCode})`);
+      } catch (err) {
+        showToast(err?.message || "删除协议价失败");
+        btn.disabled = false;
+      }
+    });
+  });
+}
+
+async function handleAgreementAdminFileUpload(file) {
+  if (!file) return;
+  const btn = $("agAdminUploadBtn");
+  const mode = $("agAdminImportMode")?.value || "replace_codes";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "正在导入…";
+  }
+  try {
+    const base64 = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("读取文件失败"));
+      reader.readAsDataURL(file);
+    });
+    const resp = await fetch(apiUrl("api/agreements/import"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filename: file.name, mimeType: file.type || "", base64, mode })
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data?.ok) throw new Error(data?.message || `HTTP ${resp.status}`);
+    uiState.agreementAdmin.store = data;
+    renderAgreementAdminModal();
+    if (uiState.agreementCode && uiState.currentSchedule) {
+      await applyAgreementCodeForSchedule(uiState.agreementCode, uiState.currentSchedule, getBridge()?.getState?.()?.portsMap || {}, { silent: true });
+    }
+    showToast(`成功导入 ${data.imported_count} 条协议价（涉及 ${(data.codes_affected || []).join(", ")}）`);
+  } catch (err) {
+    showToast(err?.message || "导入协议表失败");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "上传协议表";
+    }
+  }
 }
 
 function closeRateAdminModal() {
@@ -2049,7 +2409,68 @@ function wireEvents() {
   });
   $("trackingExportXlsxBtn")?.addEventListener("click", exportTrackingXlsx);
 
-  // Rate Maintenance Admin Console controls
+  // Rate & Agreement Maintenance Admin Console controls
+  $("raModePublicBtn")?.addEventListener("click", () => switchRateAdminMode("public"));
+  $("raModeAgreementBtn")?.addEventListener("click", () => switchRateAdminMode("agreement"));
+  $("agAdminSearchInput")?.addEventListener("input", (e) => {
+    uiState.agreementAdmin.search = e.target.value || "";
+    renderAgreementAdminModal();
+  });
+  $("agAdminUploadBtn")?.addEventListener("click", () => $("agAdminFileInput")?.click());
+  $("agAdminFileInput")?.addEventListener("change", (e) => {
+    const f = e.target.files?.[0];
+    if (f) handleAgreementAdminFileUpload(f);
+    e.target.value = "";
+  });
+  $("agAdminExportCurrentBtn")?.addEventListener("click", () => {
+    window.location.href = apiUrl("api/agreements/template-xlsx?mode=current");
+  });
+  $("agAdminDownloadTplBtn")?.addEventListener("click", () => {
+    window.location.href = apiUrl("api/agreements/template-xlsx?mode=template");
+  });
+  $("agAdminToggleAddBtn")?.addEventListener("click", () => {
+    const f = $("agAdminAddForm");
+    if (!f) return;
+    const opening = f.classList.toggle("hidden") === false;
+    if (opening && uiState.agreementAdmin.codeFilter !== "ALL" && $("agAddCode") && !$("agAddCode").value) {
+      $("agAddCode").value = uiState.agreementAdmin.codeFilter;
+    }
+  });
+  $("agAddCancelBtn")?.addEventListener("click", () => $("agAdminAddForm")?.classList.add("hidden"));
+  $("agAdminAddForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const resp = await fetch(apiUrl("api/agreements/item"), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          agreementCode: $("agAddCode")?.value?.trim(),
+          originCode: $("agAddOrigin")?.value?.trim(),
+          podNameEn: $("agAddPod")?.value?.trim(),
+          via: $("agAddVia")?.value?.trim(),
+          rate20: $("agAddRate20")?.value?.trim(),
+          rate40: $("agAddRate40")?.value?.trim(),
+          cost20: $("agAddCost20")?.value?.trim(),
+          cost40: $("agAddCost40")?.value?.trim(),
+          includes: $("agAddIncludes")?.value?.trim(),
+          originDd: $("agAddOriginDd")?.value?.trim(),
+          destDd: $("agAddDestDd")?.value?.trim(),
+          label: $("agAddLabel")?.value?.trim() || "演示协议"
+        })
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data?.ok) throw new Error(data?.message || `HTTP ${resp.status}`);
+      uiState.agreementAdmin.store = data;
+      $("agAdminAddForm")?.reset();
+      if ($("agAddLabel")) $("agAddLabel").value = "演示协议";
+      $("agAdminAddForm")?.classList.add("hidden");
+      renderAgreementAdminModal();
+      showToast(`已新增协议 ${data.item?.agreementCode} (${data.item?.originCode} → ${data.item?.podCode})`);
+    } catch (err) {
+      showToast(err?.message || "新增协议价失败");
+    }
+  });
+
   $("sxRateAdminBtn")?.addEventListener("click", () => {
     const st = getBridge()?.getState?.() || {};
     openRateAdminModal({ originFilter: st.origin && ["MYBKI", "MYBTU", "MYKCH"].includes(st.origin) ? st.origin : "ALL" });
