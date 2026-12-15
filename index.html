@@ -4,17 +4,17 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
   <meta name="theme-color" content="#f5f5f7" />
-  <meta name="application-name" content="SITC JIAXIANG 订舱" />
+  <meta name="application-name" content="SITC JIAXIANG" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="SITC JIAXIANG 订舱" />
+  <meta name="apple-mobile-web-app-title" content="SITC JIAXIANG" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="format-detection" content="telephone=no" />
-  <meta name="sitc-build" content="V21" />
+  <meta name="sitc-build" content="V30" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="./assets/icons/icon-192.png" />
-  <title>SITC JIAXIANG 订舱 · Mobile First</title>
+  <title>SITC JIAXIANG · 东南亚航线船期与提单跟踪</title>
 
   <link rel="preconnect" href="https://cdn.jsdelivr.net" />
   <link rel="preconnect" href="https://tile.openstreetmap.org" />
@@ -2192,10 +2192,10 @@
       .workspace-body{padding-inline:10px!important}
     }
   </style>
+  <link rel="stylesheet" href="./assets/showcase-ui.css?v=30" />
 </head>
-<body>
+<body data-active-view="schedule">
   <main class="app">
-    <div id="map" aria-label="互动航运地图"></div>
 
     <header class="topbar">
       <div class="brand">
@@ -2208,12 +2208,12 @@
         </div>
         <div>
           <strong>SITC JIAXIANG</strong>
-          <small>订舱 Booking made simple.</small>
+          <small>东南亚航线船期与提单跟踪</small>
         </div>
       </div>
 
       <nav class="nav-tabs" aria-label="功能切换">
-        <button class="nav-tab active" type="button" data-view="schedule" data-i18n="scheduleTab">船期与运价</button>
+        <button class="nav-tab active" type="button" data-view="schedule" data-i18n="scheduleTab">船期</button>
         <button class="nav-tab" type="button" data-view="vessel" data-i18n="vesselTab">船舶动态</button>
         <button class="nav-tab" type="button" data-view="tracking" data-i18n="trackingTab">提单跟踪</button>
       </nav>
@@ -2221,16 +2221,20 @@
       <div class="top-spacer"></div>
 
       <div class="top-actions">
+        <button class="sx-contact-top-btn" id="contactPortTopBtn" type="button" aria-label="联系口岸">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+          <span id="contactPortTopLabel">联系口岸</span>
+        </button>
         <button class="icon-btn" id="languageButton" type="button" aria-label="切换语言"><b>EN</b></button>
         <button class="customer-account-button" id="customerAccountButton" type="button" aria-label="客户登录">
           <span class="customer-account-status-dot" aria-hidden="true"></span>
           <span id="customerAccountLabel" data-i18n="customerLogin">客户登录</span>
         </button>
-        <button class="icon-btn" id="adminButton" type="button" aria-label="订舱管理后台" title="订舱管理后台">
-          <svg viewBox="0 0 24 24"><path d="M12 15.5A3.5 3.5 0 1 0 12 8a3.5 3.5 0 0 0 0 7.5Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.12 2.12-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.55V20h-3v-.08a1.7 1.7 0 0 0-1.03-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06-2.12-2.12.06-.06A1.7 1.7 0 0 0 7 14.72a1.7 1.7 0 0 0-1.55-1.03H5.4v-3h.08A1.7 1.7 0 0 0 7 9.66a1.7 1.7 0 0 0-.34-1.87l-.06-.06 2.12-2.12.06.06A1.7 1.7 0 0 0 10.65 6a1.7 1.7 0 0 0 1.03-1.55V4.4h3v.08A1.7 1.7 0 0 0 15.7 6a1.7 1.7 0 0 0 1.87-.34l.06-.06 2.12 2.12-.06.06a1.7 1.7 0 0 0-.34 1.87 1.7 1.7 0 0 0 1.55 1.03h.08v3h-.08A1.7 1.7 0 0 0 19.4 15Z"/></svg>
+        <button class="icon-btn" id="adminButton" type="button" aria-label="管理设置" title="管理设置">
+          <svg viewBox="0 0 24 24"><path d="M12 15.5A3.5 3.5 0 1 0 12 8a3.5 3.5 0 0 0 0 7.5Z"/></svg>
         </button>
-        <button class="icon-btn" id="themeButton" type="button" aria-label="切换深色模式">
-          <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></svg>
+        <button class="icon-btn" id="themeButton" type="button" aria-label="切换模式">
+          <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/></svg>
           <svg class="moon" viewBox="0 0 24 24"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5 8.5 8.5 0 1 0 20.5 14.2Z"/></svg>
         </button>
       </div>
@@ -2422,7 +2426,22 @@
                   <button type="button" class="date-preset-btn" data-range-days="180" data-preset-key="180d">180天</button>
                 </div>
                 <button type="button" class="date-action-pill" id="toggleCustomDateBtn" aria-expanded="false">改日期</button>
-                <button type="button" class="date-action-pill" id="toggleAdvancedQueryBtn" aria-expanded="false">⚙ 高级</button>
+                <button type="button" class="date-action-pill" id="toggleAdvancedQueryBtn" aria-expanded="false">高级</button>
+              </div>
+
+              <div class="sx-ribbon-tools" id="sxRibbonTools">
+                <button type="button" class="sx-icon-pill-btn" id="sxRibbonUploadBtn" title="上传订舱资料 (PDF / Excel / Word / 图片)">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  <span>上传资料</span>
+                </button>
+                <button type="button" class="sx-icon-pill-btn" id="sxRibbonPasteBtn" title="粘贴货物信息或一句话查船期">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>
+                  <span>粘贴/智能查</span>
+                </button>
+                <button type="button" class="sx-icon-pill-btn" id="sxCopyShareLinkBtn" title="复制当前航线分享链接">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                  <span>分享</span>
+                </button>
               </div>
 
               <div class="custom-date-panel" id="customDatePanel" aria-hidden="true">
@@ -2445,7 +2464,7 @@
                 <div class="compact-field">
                   <label for="agreementInput">
                     <svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"/></svg>
-                    <span data-i18n="agreementNo">协议号（选填 · P3 接入中）</span>
+                    <span data-i18n="agreementNo">协议号（选填）</span>
                   </label>
                   <div class="agreement-entry-row">
                     <div class="compact-shell">
@@ -2456,16 +2475,9 @@
                     </button>
                   </div>
                 </div>
-                <div class="agreement-help agreement-inline-help agreement-input-help">
-                  <strong data-i18n="viewAgreementExamples">协议价与报价说明</strong>
-                  <p data-i18n="agreementHelp">当前重点展示 SITC 真实多月船期（直达优先）、官网船舶动态及提单跟踪；价格与报价引擎后续接入。</p>
-                </div>
                 <div class="advanced-export-row">
-                  <button class="data-export-button" id="exportAgreementExcelButton" type="button" title="运价导出 Excel" style="flex:1">
-                    <span class="data-export-icon">
-                      <svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM15 3v5h5M8 12h8M8 16h8"/><path d="M12 9v10"/></svg>
-                    </span>
-                    <span class="data-export-copy"><strong data-i18n="exportAgreementExcelShort">运价导出 Excel</strong><small data-i18n="rateExportHint">云端或 P3 报价接入后支持导出</small></span>
+                  <button class="data-export-button" id="exportAgreementExcelButton" type="button" title="导出" style="flex:1">
+                    <span class="data-export-copy"><strong data-i18n="exportAgreementExcelShort">导出</strong></span>
                   </button>
                 </div>
               </div>
@@ -2475,26 +2487,34 @@
 
             <div class="agreement-state" id="agreementState">
               <div class="agreement-state-main">
-                <div class="agreement-badge">
-                  <svg viewBox="0 0 24 24"><path d="M5 12.5 9.2 17 19 7"/><path d="M12 3 4.5 6v5.5c0 4.8 3.2 8.3 7.5 9.5 4.3-1.2 7.5-4.7 7.5-9.5V6L12 3Z"/></svg>
-                </div>
                 <div class="agreement-copy">
-                  <b id="agreementStateTitle">协议价已锁定</b>
+                  <b id="agreementStateTitle"></b>
                   <span id="agreementStateText"></span>
                 </div>
               </div>
               <div class="agreement-rate">
-                <small>20GP / 40HQ</small>
                 <strong id="agreementPriceText"></strong>
               </div>
             </div>
 
           </div>
 
+          <div class="sx-draft-strip hidden" id="sxDraftStrip" role="region" aria-label="已识别资料摘要">
+            <div class="sx-draft-strip-text" id="sxDraftStripText"></div>
+            <div class="sx-draft-strip-actions" style="display:flex;gap:6px;flex-shrink:0">
+              <button type="button" class="sx-tl-action-btn" id="sxDraftToggleDetailBtn">查看/修改资料</button>
+              <button type="button" class="sx-tl-action-btn" id="sxDraftContactBtn">联系口岸询价</button>
+              <button type="button" class="sx-tl-action-btn" id="sxDraftClearBtn">清除</button>
+            </div>
+          </div>
+
           <div class="section-title" id="scheduleToolbar">
             <div class="section-title-left">
-              <strong data-i18n="availableSchedules">可用船期</strong>
-              <span id="scheduleCount">0 个方案</span>
+              <div class="sx-segmented" id="scheduleSegmented" role="tablist" aria-label="直达与中转切换">
+                <button type="button" class="sx-seg-btn active" id="segDirectBtn" data-tier="direct" role="tab" aria-selected="true">直达 0</button>
+                <button type="button" class="sx-seg-btn" id="segTransferBtn" data-tier="transshipment" role="tab" aria-selected="false">中转 0</button>
+              </div>
+              <span id="scheduleCount" class="hidden">0 个方案</span>
             </div>
             <div class="section-title-tools">
               <select class="schedule-sort-select" id="sortSchedulesSelect" aria-label="排序方式">
@@ -2510,7 +2530,9 @@
             </div>
           </div>
           <div class="schedule-filter-bar" id="scheduleFilterBar"></div>
+          <div id="scheduleStatusBanner"></div>
           <div class="schedule-list" id="scheduleList"></div>
+          <div class="sx-snapshot-foot hidden" id="snapshotUpdatedFoot"></div>
         </section>
 
         <section class="view" id="vesselView">
@@ -2545,94 +2567,70 @@
         </section>
 
         <section class="view" id="trackingView">
-          <div class="query-card">
-            <form id="trackingForm">
-              <div class="field">
-                <div class="track-mode-row">
-                  <button type="button" class="schedule-filter-pill active" id="trackModeBlBtn" data-track-mode="bl">提单号 B/L No.</button>
-                  <button type="button" class="schedule-filter-pill" id="trackModeCntrBtn" data-track-mode="container">箱号 Container No.</button>
+          <div class="sx-trk-shell" id="trackingV2Shell">
+            <div class="sx-trk-left">
+              <div class="sx-trk-input-box">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                  <strong style="font-size:15px;color:var(--sx-ink)">提单跟踪（SITC 官方实时）</strong>
+                  <span style="font-size:12px;color:var(--sx-muted)" id="trackingParseStats">单次最多 100 票</span>
                 </div>
-                <div class="track-search">
-                  <div class="field-shell">
-                    <svg class="field-icon" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"/></svg>
-                    <input id="blInput" value="" placeholder="输入提单号 (如 SITBBNGG261003)" autocomplete="off" />
-                  </div>
-                  <button class="primary" type="submit" data-i18n="track">查询</button>
+                <textarea class="sx-trk-textarea" id="blBatchUnifiedInput" spellcheck="false" autocomplete="off" placeholder="输入提单号查询箱子动态，支持一次粘贴多个提单号（换行、逗号、空格或从 Excel 复制一列均可）"></textarea>
+                <input type="file" id="trackingFileInput" class="hidden" accept=".txt,.csv,.xlsx,text/plain,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+                <div class="sx-trk-btn-row">
+                  <button type="button" class="sx-act-btn primary" id="trackingQueryBtn" style="flex:1;min-height:40px">查询提单</button>
+                  <button type="button" class="sx-act-btn" id="trackingUploadFileBtn" style="min-height:40px">导入文件</button>
+                  <button type="button" class="sx-act-btn hidden" id="trackingCancelBtn" style="min-height:40px;color:var(--sx-err);border-color:var(--sx-err)">取消</button>
+                  <button type="button" class="sx-act-btn hidden" id="trackingRetryFailedBtn" style="min-height:40px">仅重试失败项</button>
+                  <button type="button" class="sx-act-btn hidden" id="trackingExportXlsxBtn" style="min-height:40px">导出 Excel</button>
                 </div>
               </div>
-              <p class="helper" data-i18n="blExamples">直连 SITC 官网 Cargo Tracking 接口，返回真实船期节点、实际 ATD/ATA、箱动态与地图事件路线。</p>
-            </form>
 
-            <div class="tracking-batch-card">
-              <div class="tracking-batch-head">
-                <div class="tracking-batch-title">
-                  <span class="tracking-batch-icon">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5zM15 3v5h5M8 12h8M8 16h8"/><path d="M12 9v10"/></svg>
-                  </span>
-                  <span class="tracking-batch-copy">
-                    <strong data-i18n="batchBlTitle">批量提单查询与导出</strong>
-                    <small data-i18n="batchBlHint">每行一个提单号，支持空格/逗号/分号分隔；自动去重并限流并发查询（最多 50 票）。</small>
-                  </span>
+              <div class="sx-trk-progress hidden" id="trackingProgressWrap">
+                <div class="sx-trk-progress-top">
+                  <span id="trackingProgressText">正在查询…</span>
+                  <span id="trackingProgressCounts"></span>
                 </div>
-                <span class="tracking-batch-count" id="batchBlCount">0 / 50</span>
+                <div class="sx-trk-progress-bar">
+                  <div class="sx-trk-progress-fill" id="trackingProgressFill" style="width:0%"></div>
+                </div>
               </div>
-              <textarea class="tracking-batch-input" id="batchBlInput" rows="4" spellcheck="false" autocomplete="off" data-i18n-placeholder="batchBlPlaceholder" placeholder="例如：&#10;SITBBNGG261003"></textarea>
-              <div class="tracking-batch-actions tracking-batch-btn-row">
-                <button class="data-export-button" id="batchTrackQueryButton" type="button">
-                  <span class="data-export-icon">
-                    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
-                  </span>
-                  <span class="data-export-copy"><strong data-i18n="batchBlQueryBtn">批量查询结果</strong><small>保留顺序与失败重试</small></span>
-                </button>
-                <button class="data-export-button tracking-batch-export" id="exportBatchTrackingExcelButton" type="button">
-                  <span class="data-export-icon">
-                    <svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM15 3v5h5M8 12h8M8 16h8"/><path d="M12 9v10"/></svg>
-                  </span>
-                  <span class="data-export-copy"><strong data-i18n="batchBlExport">导出批量 Excel</strong><small data-i18n="batchBlExportHint">沿用 19 列合并表与集装箱明细</small></span>
-                </button>
+
+              <div class="sx-trk-filter-row hidden" id="trackingStepFilterBar"></div>
+              <div class="sx-trk-list" id="trackingResultList">
+                <div style="padding:28px 16px;text-align:center;color:var(--sx-muted);font-size:13px;line-height:1.6">
+                  <strong style="display:block;font-size:15px;color:var(--sx-ink);margin-bottom:6px">输入提单号查询箱子动态</strong>
+                  支持一次粘贴单个或多个提单号，或导入 .txt / .csv / .xlsx 文件，全部数据实时来自 SITC 官方接口，并支持一键导出 Excel 跟踪表。
+                </div>
               </div>
-              <div id="batchTrackingResults" class="hidden"></div>
+            </div>
+
+            <div class="sx-trk-right" id="trackingDetailPane">
+              <div class="sx-trk-detail-card" style="align-items:center;justify-content:center;min-height:320px;text-align:center;color:var(--sx-muted)">
+                <strong style="font-size:16px;color:var(--sx-ink)">单票与批量提单跟踪</strong>
+                <p style="margin:0;max-width:440px;font-size:13px;line-height:1.6">
+                  在左侧输入或粘贴提单号后点击「查询提单」，此处将展示官方 8 步货物进度时间线、航段 ATD/ATA 实绩表与集装箱明细。
+                </p>
+              </div>
             </div>
           </div>
 
-          <div id="trackingResult" class="hidden">
-            <div class="progress-card">
-              <div class="progress-title">
-                <strong data-i18n="cargoProgress">货物进度</strong>
-                <span id="trackUpdated">—</span>
-              </div>
-              <div class="progress-rail" id="progressRail"></div>
-            </div>
-
-            <div class="track-summary" id="trackSummary"></div>
-
-            <div class="track-section">
-              <strong data-i18n="routeNodes">运输节点 (按真实时间排序)</strong>
-              <div class="track-route-list" id="trackRouteList"></div>
-            </div>
-
-            <div class="track-section">
-              <strong data-i18n="sailingInfo">船期信息 (ETA/ETD 与 ATA/ATD)</strong>
-              <div class="table-wrap">
-                <table class="sailing-table">
-                  <thead><tr>
-                    <th>Vessel</th><th>Voyage</th><th>POL</th><th>ETD</th><th>ATD (实际)</th><th>POD</th><th>ETA</th><th>ATA / ATB (实际)</th>
-                  </tr></thead>
-                  <tbody id="sailingBody"></tbody>
-                </table>
-              </div>
-            </div>
-
-            <div class="track-section">
-              <strong data-i18n="containerInfo">集装箱信息 (点击行查看箱事件)</strong>
-              <div class="table-wrap">
-                <table class="container-table">
-                  <thead><tr>
-                    <th>#</th><th>Container No</th><th>Seal No</th><th>Voyage</th><th>Type</th><th>Qty</th><th>CBM</th><th>Weight</th><th>Current Status</th>
-                  </tr></thead>
-                  <tbody id="containerBody"></tbody>
-                </table>
-              </div>
+          <!-- Hidden legacy IDs retained strictly for backward DOM lookups without visible demo text -->
+          <div class="hidden" aria-hidden="true">
+            <form id="trackingForm"><input id="blInput" value="" autocomplete="off" /></form>
+            <textarea id="batchBlInput"></textarea>
+            <span id="batchBlCount"></span>
+            <button id="trackModeBlBtn" type="button"></button>
+            <button id="trackModeCntrBtn" type="button"></button>
+            <button id="batchTrackQueryButton" type="button"></button>
+            <button id="exportBatchTrackingExcelButton" type="button"></button>
+            <div id="batchTrackingResults"></div>
+            <div id="trackingResult">
+              <span id="trackUpdated"></span>
+              <div id="progressRail"></div>
+              <div id="trackSummary"></div>
+              <div id="trackRouteList"></div>
+              <table><tbody id="sailingBody"></tbody></table>
+              <table><tbody id="containerBody"></tbody></table>
             </div>
           </div>
         </section>
@@ -2641,6 +2639,7 @@
 
     <div class="floating-sheet-backdrop" id="floatingSheetBackdrop" aria-hidden="true"></div>
     <aside class="floating-card" id="floatingCard" role="dialog" aria-label="船期航次详情">
+      <div class="sx-sheet-handle" aria-hidden="true"></div>
       <div class="float-head">
         <div>
           <div class="float-kicker" id="floatKicker">—</div>
@@ -2673,7 +2672,7 @@
         <p id="floatRouteText">—</p>
       </div>
 
-      <section class="cvm-route-card" id="cvmRouteCard">
+      <section class="cvm-route-card hidden" id="cvmRouteCard">
         <div class="cvm-route-head">
           <div>
             <strong data-i18n="cvmRouteTitle">真实航次挂靠顺序</strong>
@@ -2684,37 +2683,33 @@
       </section>
 
       <div class="float-timeline-card" id="floatTimelineCard">
-        <span class="float-section-label">逐港挂靠时间轴</span>
+        <span class="float-section-label">航线到港顺序</span>
         <div class="timeline" id="floatTimeline"></div>
       </div>
 
-      <div class="vessel-dynamics-card" id="floatVesselDynamics">
+      <div class="vessel-dynamics-card hidden" id="floatVesselDynamics">
         <span class="float-section-label" data-i18n="vesselDynamicsTitle">船舶动态与数据源</span>
         <div class="vessel-dynamics-grid" id="floatVesselDynamicsGrid"></div>
       </div>
 
       <div class="float-credibility-box" id="floatCredibilityBox">
-        <span class="float-section-label">数据来源与可信度说明</span>
-        <strong class="price-note" id="floatPriceNote">—</strong>
+        <span class="float-section-label">数据来源说明</span>
+        <strong class="price-note" id="floatPriceNote">数据来自 SITC 官方计划船期</strong>
       </div>
 
-      <div class="float-actions">
-        <button class="copy-btn" id="copyQuoteButton" type="button" data-i18n="copyQuote">复制船期摘要</button>
-        <button class="fit-btn" id="fitRouteButton" type="button" data-i18n="fitRoute">查看完整航线</button>
+      <div class="float-actions" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px">
+        <button class="sx-act-btn primary" id="floatContactPortBtn" type="button">联系口岸询价</button>
+        <button class="copy-btn" id="copyQuoteButton" type="button" data-i18n="copyQuote">复制船期信息</button>
+        <button class="fit-btn hidden" id="fitRouteButton" type="button" data-i18n="fitRoute">查看完整航线</button>
       </div>
 
-      <details class="float-p3-collapse" id="floatP3Collapse">
-        <summary>
-          <span>运价与订舱功能（P3 接入中 · 非当前主体）</span>
-          <span>展开 ▾</span>
-        </summary>
+      <details class="float-p3-collapse" id="floatP3Collapse" aria-hidden="true">
+        <summary><span>更多</span></summary>
         <div class="price-grid">
-          <div class="price-box"><span>20GP OF</span><strong id="floatRate20">—</strong></div>
-          <div class="price-box"><span>40HC OF</span><strong id="floatRate40">—</strong></div>
+          <div class="price-box"><strong id="floatRate20"></strong></div>
+          <div class="price-box"><strong id="floatRate40"></strong></div>
         </div>
-        <button class="booking-launch-button" id="bookingButton" type="button" disabled>
-          <span data-i18n="bookNow">一键订舱</span>
-        </button>
+        <button class="booking-launch-button" id="bookingButton" type="button" disabled><span>订舱</span></button>
       </details>
     </aside>
 
@@ -2803,38 +2798,97 @@
         </form>
       </section>
     </div>
-    <div class="route-status" id="routeStatus"><span class="dot"></span><span data-i18n="mapReady">地图已就绪，可拖动和缩放</span></div>
+    <!-- Desktop Right Stage: Dynamic Sea Map (~64%) + Horizontal Port Rotation Timeline (~36%) -->
+    <section class="sx-right-stage" id="sxRightStage" aria-label="动态海图与航线到港顺序">
+      <div class="sx-map-pane" id="sxMapPane">
+        <div id="map" aria-label="互动航运地图"></div>
 
-    <div class="map-tools">
-      <button class="map-tool" id="fitButton" type="button" aria-label="显示完整航线">
-        <svg viewBox="0 0 24 24"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg>
-      </button>
-    </div>
-
-    <section class="sim-dock" id="simDock" aria-label="计划航线模拟控制">
-      <div class="sim-dock-top">
-        <div class="sim-dock-title">
-          <span class="sim-badge" id="simPhaseBadge">航行中</span>
-          <span class="sim-dock-status" id="simStatusText">—</span>
+        <div class="sx-map-status-badge hidden" id="sxMapStatusBadge" data-state="not_departed">
+          <span class="sx-map-status-dot"></span>
+          <span id="sxMapStatusText">未开航</span>
         </div>
-        <span class="sim-dock-clock" id="simClockText">—</span>
+
+        <div class="sx-map-disclaimer" id="sxMapDisclaimer">根据官方船期推算的预估位置，非实时定位</div>
+
+        <div class="map-tools">
+          <button class="map-tool" id="fitButton" type="button" aria-label="显示完整航线" title="显示完整航线">
+            <svg viewBox="0 0 24 24"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg>
+          </button>
+        </div>
+
+        <section class="sim-dock" id="simDock" aria-label="船位推算与模拟控制">
+          <div class="sim-dock-top">
+            <div class="sim-dock-title">
+              <span class="sim-badge" id="simPhaseBadge">预估</span>
+              <span class="sim-dock-status" id="simStatusText">—</span>
+            </div>
+            <span class="sim-dock-clock" id="simClockText">—</span>
+          </div>
+          <div class="sim-dock-controls">
+            <button class="sim-btn" id="simNowModeBtn" type="button" title="回到当前预估位置">当前预估</button>
+            <button class="sim-btn primary" id="simPlayPauseBtn" type="button">模拟播放</button>
+            <button class="sim-btn hidden" id="simReplayBtn" type="button">重播</button>
+            <input class="sim-scrubber" id="simScrubber" type="range" min="0" max="1000" value="0" aria-label="航程进度" />
+            <select class="sim-speed" id="simSpeedSelect" aria-label="播放倍速">
+              <option value="1">1×</option>
+              <option value="10" selected>10×</option>
+              <option value="50">50×</option>
+            </select>
+          </div>
+          <div class="sim-dock-foot">
+            <span>根据官方船期推算的预估位置，非实时定位</span>
+            <span id="simLegDetailText">—</span>
+          </div>
+        </section>
       </div>
-      <div class="sim-dock-controls">
-        <button class="sim-btn primary" id="simPlayPauseBtn" type="button">播放</button>
-        <button class="sim-btn" id="simReplayBtn" type="button">重播</button>
-        <input class="sim-scrubber" id="simScrubber" type="range" min="0" max="1000" value="0" aria-label="模拟时间进度" />
-        <select class="sim-speed" id="simSpeedSelect" aria-label="播放倍速">
-          <option value="6">6h/秒</option>
-          <option value="24" selected>1天/秒</option>
-          <option value="72">3天/秒</option>
-          <option value="168">7天/秒</option>
-        </select>
-      </div>
-      <div class="sim-dock-foot">
-        <span data-i18n="simBanner">计划航线模拟 · 数据来自 SITC V21 计划船期 · 非实时船位</span>
-        <span id="simLegDetailText">—</span>
-      </div>
+
+      <section class="sx-timeline-dock" id="sxTimelineDock" aria-label="航线到港顺序">
+        <header class="sx-tl-head">
+          <div class="sx-tl-summary" id="sxTimelineSummary">
+            <span>选择左侧船期，即可查看逐港到港顺序与预估航位</span>
+          </div>
+          <div class="sx-tl-head-actions">
+            <button type="button" class="sx-tl-action-btn" id="sxTlCopyBtn">复制船期</button>
+            <button type="button" class="sx-tl-action-btn" id="sxTlContactBtn">联系口岸</button>
+            <button type="button" class="sx-tl-action-btn" id="sxTlCollapseBtn" aria-expanded="true">收起 ▾</button>
+          </div>
+        </header>
+        <div class="sx-tl-scroll-wrap">
+          <div class="sx-tl-track" id="sxTimelineTrack">
+            <div class="sx-tl-empty">请在顶部选择起运港与目的港查看官方船期到港顺序</div>
+          </div>
+        </div>
+      </section>
     </section>
+
+    <div class="route-status" id="routeStatus"><span class="dot"></span><span></span></div>
+
+    <!-- Contact Port Slide-over Drawer (Desktop) / Bottom Sheet (Mobile) -->
+    <div class="sx-contact-backdrop" id="contactPortBackdrop" aria-hidden="true"></div>
+    <aside class="sx-contact-panel" id="contactPortPanel" role="dialog" aria-modal="true" aria-label="联系口岸负责人">
+      <div class="sx-sheet-handle" aria-hidden="true" style="margin-top:8px"></div>
+      <header class="sx-contact-head">
+        <div>
+          <h2 id="contactPortTitle">联系口岸</h2>
+          <p id="contactPortSubtitle">需要报价或确认中转？直接联系对应口岸负责人</p>
+        </div>
+        <button class="close-btn" id="closeContactPortBtn" type="button" aria-label="关闭联系口岸面板">
+          <svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></svg>
+        </button>
+      </header>
+      <div class="sx-contact-body" id="contactPortBody"></div>
+    </aside>
+
+    <!-- WeChat-safe Copy Fallback Modal -->
+    <div class="sx-copy-modal hidden" id="sxCopyFallbackModal" role="dialog" aria-modal="true" aria-label="手动复制内容">
+      <div class="sx-copy-modal-card">
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <strong style="font-size:15px">长按下方内容全选复制</strong>
+          <button type="button" class="sx-mini-copy-btn" id="sxCopyFallbackCloseBtn">关闭</button>
+        </div>
+        <textarea id="sxCopyFallbackTextarea" readonly></textarea>
+      </div>
+    </div>
 
     <div class="toast" id="toast" role="status"></div>
 
@@ -2893,7 +2947,8 @@
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="./assets/sitc-live-app.js?v=25"></script>
-  <script src="./assets/mobile-v2.js?v=25"></script>
+  <script src="./assets/sitc-live-app.js?v=30"></script>
+  <script type="module" src="./assets/showcase-ui.js?v=30"></script>
+  <script src="./assets/mobile-v2.js?v=30"></script>
 </body>
 </html>

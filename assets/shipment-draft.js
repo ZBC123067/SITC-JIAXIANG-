@@ -1317,13 +1317,13 @@ export function recomputeDraftValidation(draft, {
       gross_weight: "毛重及单位 (Gross Weight)",
       cargo_description: "货物品名 (Cargo Description)"
     };
-    quoteMessage = `报价必填资料待补充/确认：${coreMissing.map((k) => labels[k]).join("、")}`;
+    quoteMessage = `关键资料待补充/确认：${coreMissing.map((k) => labels[k]).join("、")}`;
   } else if (!hasLiveTariff) {
     quoteStatus = QUOTE_ELIGIBILITY_STATUS.ELIGIBLE_NO_LIVE_TARIFF;
-    quoteMessage = "五项报价核心资料已齐全 · 当前航线尚未接入生效运价库（不生成虚构报价，待 P10-R4 运价引擎接入后自动计价）";
+    quoteMessage = "货物资料已齐全，可联系口岸获取报价";
   } else {
     quoteStatus = QUOTE_ELIGIBILITY_STATUS.ELIGIBLE_READY;
-    quoteMessage = "五项报价核心资料已齐全 · 具备报价计算条件";
+    quoteMessage = "货物资料已齐全，可联系口岸获取报价";
   }
 
   // Tier 3: Preserved Non-Mandatory / SI Fields

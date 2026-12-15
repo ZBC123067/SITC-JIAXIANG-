@@ -17,8 +17,8 @@ import {
 export const TRACKING_CONFIG = Object.freeze({
   MAX_BATCH_SIZE: 100,
   CONCURRENCY: 2,
-  MIN_SPACING_MS: 950,
-  RETRY_DELAY_MS: 1600,
+  MIN_SPACING_MS: 1400,
+  RETRY_DELAY_MS: 3200,
   REQUEST_TIMEOUT_MS: 10_000,
   CACHE_TTL_MS: 5 * 60 * 1000,
   UPSTREAM_MAX_PER_MIN: 50,
@@ -277,6 +277,10 @@ export function createTrackingService({
         lastErr = err;
         if (err?.code === "TRACKING_UPSTREAM_RATE_CAP" || err?.message === "ABORTED") {
           throw err;
+        }
+        // Push global polite cooldown forward when upstream returns HTTP 429
+        if ((err?.status === 429 || err?.code === "EBUS_429") && retryDelayMs > 0) {
+          nextSlotMs = Math.max(nextSlotMs, Date.now() + retryDelayMs);
         }
         // Retry once on transient error (429 / 5xx / timeout / network)
       }
