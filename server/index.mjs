@@ -8,6 +8,7 @@ import { createPortSearchService } from "./lib/port-search.mjs";
 import { createEbusinessClient } from "./lib/ebusiness-client.mjs";
 import { buildScheduleExcelXml, buildBatchTrackingExcelXml } from "./lib/excel-export.mjs";
 import { buildScheduleExportFilename, buildScheduleXlsxBuffer } from "./lib/xlsx-schedule-export.mjs";
+import { createScheduleEnricher } from "./lib/schedule-enrichment.mjs";
 import { createMaritimeRouter } from "./lib/maritime-router.mjs";
 import { createIntakeService } from "./lib/intake/intake-service.mjs";
 import { IntakeSecurityError, verifyUploadedFileBuffer } from "./lib/intake/file-security.mjs";
@@ -269,6 +270,7 @@ export function createAppServer({
     cacheDir: path.join(rootDir, "server/.cache")
   });
   const ebusClient = ebusinessClient || createEbusinessClient({});
+  const scheduleEnricher = createScheduleEnricher({ ebusClient });
   const sitcSync = syncService || createSitcSyncService({
     client: sitcClient,
     ebusinessClient: ebusClient,
@@ -425,8 +427,11 @@ export function createAppServer({
         const maxTransferHours = url.searchParams.has("maxTransferHours") ? Number(url.searchParams.get("maxTransferHours")) : undefined;
 
         const fastMode = url.searchParams.get("fast") === "1";
+        const optimizeMode = url.searchParams.get("optimize") === "1";
+        const includeCutoff = url.searchParams.get("includeCutoff") === "1";
+        const todayParam = url.searchParams.get("today") || new Date().toISOString().slice(0, 10);
         const useExtended = !fastMode && url.searchParams.get("extended") !== "0" && typeof sitcSync.queryExtendedSchedules === "function";
-        const cacheKey = `${origin.toUpperCase()}|${destination.toUpperCase()}|${dateFrom}|${dateTo}|${maxTransfers}|${limit}|${minTransferHours ?? ""}|${maxTransferHours ?? ""}|${fastMode ? "fast" : "live"}|${snapshot?.fetched_at || ""}`;
+        const cacheKey = `${origin.toUpperCase()}|${destination.toUpperCase()}|${dateFrom}|${dateTo}|${maxTransfers}|${limit}|${minTransferHours ?? ""}|${maxTransferHours ?? ""}|${fastMode ? "fast" : "live"}|${optimizeMode ? "opt" : "raw"}|${includeCutoff ? "all" : "cut"}|${snapshot?.fetched_at || ""}`;
         const cachedPayload = scheduleRouteCache.get(cacheKey);
         if (cachedPayload && (Date.now() - cachedPayload.at) < 180_000) {
           sendJson(res, 200, cachedPayload.payload);
@@ -524,7 +529,7 @@ export function createAppServer({
         enforceMapRouteEvidenceGuard(enriched.transshipment2);
         enforceMapRouteEvidenceGuard(enriched.transshipment);
 
-        const responsePayload = {
+        let finalPayload = {
           ok: true,
           meta,
           fast_snapshot: fastMode,
@@ -555,11 +560,24 @@ export function createAppServer({
             strict_land_avoidance: true
           }
         };
+        if (optimizeMode && origin && destination) {
+          finalPayload = await scheduleEnricher.enrichAndOptimizeSchedules(finalPayload, {
+            originCode: origin.toUpperCase(),
+            destCode: destination.toUpperCase(),
+            dateFrom,
+            dateTo,
+            todayIso: todayParam,
+            portsMap: mergedRegistry,
+            seaRouter,
+            fastMode,
+            includeCutoff
+          });
+        }
         if (origin && destination) {
           if (scheduleRouteCache.size > 120) scheduleRouteCache.clear();
-          scheduleRouteCache.set(cacheKey, { at: Date.now(), payload: responsePayload });
+          scheduleRouteCache.set(cacheKey, { at: Date.now(), payload: finalPayload });
         }
-        sendJson(res, 200, responsePayload);
+        sendJson(res, 200, finalPayload);
         return;
       }
 

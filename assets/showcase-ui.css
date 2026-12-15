@@ -2972,3 +2972,188 @@ body[data-active-view="vessel"] #sxMapStatusBadge {
   flex-shrink: 0 !important;
   white-space: nowrap !important;
 }
+
+
+/* ==========================================================================
+   P10-R3.3 OWNER POLISH — LEFT START-DATE ANCHOR, ROTATION TABLE, SERVICE CODE & TERMINAL GUARD
+   ========================================================================== */
+
+/* 1. Start Date button anchored neatly LEFT of "一周内" + popover aligned right below it */
+.sx-start-date-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.sx-start-date-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  height: 36px !important;
+  padding: 0 12px !important;
+  border-radius: 10px !important;
+  border: 1px solid #cbd5e1 !important;
+  background: #f8fafc !important;
+  color: var(--sx-ink) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+
+.sx-start-date-btn svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--sx-brand);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+
+.sx-start-date-btn:hover,
+.sx-start-date-btn.active {
+  border-color: var(--sx-brand) !important;
+  background: var(--sx-brand-soft) !important;
+  color: var(--sx-brand) !important;
+}
+
+@media (min-width: 1100px) {
+  .date-quick-bar {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    flex-wrap: nowrap !important;
+  }
+
+  .sx-start-date-anchor #customDatePanel.show {
+    position: absolute !important;
+    top: calc(100% + 8px) !important;
+    left: 0 !important;
+    right: auto !important;
+    width: 236px !important;
+    padding: 12px 14px !important;
+    border-radius: 12px !important;
+    background: #ffffff !important;
+    border: 1px solid var(--sx-line-strong) !important;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16) !important;
+    z-index: 2500 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+  }
+
+  .sx-start-date-anchor #customDatePanel .compact-field {
+    width: 100% !important;
+  }
+
+  .sx-start-date-anchor #customDatePanel .compact-shell {
+    width: 100% !important;
+  }
+
+  .sx-start-date-anchor .sx-date-panel-actions {
+    width: 100% !important;
+    justify-content: space-between !important;
+  }
+}
+
+/* 2. Official Service Line Code Badge (e.g., CMI2, VTX2, CVM) */
+.sx-line-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  margin-right: 5px;
+  border-radius: 5px;
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  color: #3730a3;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+  line-height: 1.45;
+}
+
+/* 3. Terminal Column & Cross-Terminal Transshipment Warnings */
+.sx-pill.cross-term {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+
+.sx-cross-term-banner {
+  margin: 0 0 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.sx-term-cell {
+  max-width: 240px;
+  white-space: normal !important;
+  line-height: 1.35;
+}
+
+.sx-term-text {
+  font-size: 11.5px;
+  color: #334155;
+}
+
+.sx-term-warn-wrap,
+.sx-term-ok-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sx-term-warn-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.sx-term-warn-wrap small {
+  font-size: 11px;
+  color: #92400e;
+}
+
+.sx-term-ok-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+/* 4. Booking Cutoff Transparent Notice */
+.sx-cutoff-hint {
+  margin-bottom: 6px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #64748b;
+  font-size: 11.5px;
+  line-height: 1.4;
+}

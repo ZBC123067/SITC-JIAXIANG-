@@ -343,18 +343,22 @@ function renderHomeEmptyState({ container, origin = "", recentQueries = [], port
 // ============================================================================
 function extractRotationNodes(schedule, portsMap = {}) {
   const legs = Array.isArray(schedule?.legs) && schedule.legs.length ? schedule.legs : [];
+  const transferChecks = Array.isArray(schedule?.terminal_transfer_checks) ? schedule.terminal_transfer_checks : [];
   const nodes = [];
 
   legs.forEach((leg, legIdx) => {
     const vesselLabel = `${leg.vessel || leg.vessel_name || ""} ${leg.voyage || leg.voyage_number || ""}`.trim();
+    const serviceLineCode = String(leg.service_line_code || "").trim();
     const calls = Array.isArray(leg.fullRotation) && leg.fullRotation.length >= 2
       ? leg.fullRotation
-      : (Array.isArray(leg.port_calls) && leg.port_calls.length >= 2
-        ? leg.port_calls
-        : [
-            { portCode: leg.from || leg.origin, etd: leg.depart || leg.etd, eta: null },
-            { portCode: leg.to || leg.destination, eta: leg.arrive || leg.eta, etd: null }
-          ]);
+      : (Array.isArray(leg.portCalls) && leg.portCalls.length >= 2
+        ? leg.portCalls
+        : (Array.isArray(leg.port_calls) && leg.port_calls.length >= 2
+          ? leg.port_calls
+          : [
+              { portCode: leg.from || leg.origin, etd: leg.depart || leg.etd, eta: null, terminal_name: leg.from_terminal_name || "", terminal_code: leg.from_terminal_code || "" },
+              { portCode: leg.to || leg.destination, eta: leg.arrive || leg.eta, etd: null, terminal_name: leg.to_terminal_name || "", terminal_code: leg.to_terminal_code || "" }
+            ]));
 
     // Slice fullRotation between leg.from and leg.to when fullRotation contains earlier/later ports
     const fromCode = String(leg.from || leg.origin || "").toUpperCase();
@@ -379,14 +383,32 @@ function extractRotationNodes(schedule, portsMap = {}) {
       const isTransferArrival = legIdx < legs.length - 1 && idx === sliced.length - 1;
       const isTransferDeparture = legIdx > 0 && idx === 0;
 
+      const resolvedTermName = String(
+        c.terminal_name || c.terminalName || c.terminalCode ||
+        (idx === 0 ? leg.from_terminal_name : "") ||
+        (idx === sliced.length - 1 ? leg.to_terminal_name : "") ||
+        ""
+      ).trim();
+      const resolvedTermCode = String(
+        c.terminal_code ||
+        (idx === 0 ? leg.from_terminal_code : "") ||
+        (idx === sliced.length - 1 ? leg.to_terminal_code : "") ||
+        ""
+      ).trim();
+
       if (isTransferDeparture && nodes.length > 0) {
         // Merge with previous leg's arrival transfer node
         const prev = nodes[nodes.length - 1];
         prev.role = "transfer";
         prev.nextEtd = c.etd || leg.depart || leg.etd || null;
         prev.nextVesselLabel = vesselLabel;
+        prev.nextServiceLineCode = serviceLineCode;
+        prev.nextTerminalName = resolvedTermName || leg.from_terminal_name || "";
+        prev.nextTerminalCode = resolvedTermCode || leg.from_terminal_code || "";
         prev.nextLegIndex = legIdx;
         prev.dwellText = daysBetweenCalendar(prev.eta, prev.nextEtd);
+        const chk = transferChecks.find((tc) => tc.hub_port === code);
+        prev.terminalTransferStatus = chk?.status || "unknown";
         return;
       }
 
@@ -398,6 +420,13 @@ function extractRotationNodes(schedule, portsMap = {}) {
         role,
         legIndex: legIdx,
         vesselLabel,
+        serviceLineCode,
+        terminalName: resolvedTermName,
+        terminalCode: resolvedTermCode,
+        nextTerminalName: "",
+        nextTerminalCode: "",
+        nextServiceLineCode: "",
+        terminalTransferStatus: "unknown",
         eta: c.eta || null,
         etd: c.etd || null,
         nextEtd: null,
@@ -416,8 +445,8 @@ function renderDesktopHorizontalTimeline(schedule, portsMap = {}, estPos = null)
   if (!summaryEl || !trackEl) return;
 
   if (!schedule) {
-    summaryEl.innerHTML = `<span>选择左侧船期，即可查看逐港到港顺序与预估航位</span>`;
-    trackEl.innerHTML = `<div class="sx-tl-empty">请在顶部选择起运港与目的港查看官方船期到港顺序</div>`;
+    summaryEl.innerHTML = `<span>选择左侧船期，即可查看逐港挂靠表、码头与航线代码</span>`;
+    trackEl.innerHTML = `<div class="sx-tl-empty">请在顶部选择起运港与目的港查看官方船期挂靠表</div>`;
     return;
   }
 
@@ -429,8 +458,11 @@ function renderDesktopHorizontalTimeline(schedule, portsMap = {}, estPos = null)
   const vesselsHtml = (schedule.legs || []).map((l) => {
     const vName = String(l.vessel || "").trim();
     const full = `${vName} ${l.voyage || ""}`.trim();
-    if (!vName) return escapeHtml(full);
-    return `<button type="button" class="sx-vessel-link" data-jump-vessel="${escapeHtml(vName)}" title="点击查看 ${escapeHtml(vName)} 船舶动态">${escapeHtml(full)}</button>`;
+    const lineTag = l.service_line_code
+      ? `<span class="sx-line-badge" title="官方航线代码">${escapeHtml(l.service_line_code)}</span>`
+      : "";
+    if (!vName) return `${lineTag}${escapeHtml(full)}`;
+    return `${lineTag}<button type="button" class="sx-vessel-link" data-jump-vessel="${escapeHtml(vName)}" title="点击查看 ${escapeHtml(vName)} 船舶动态">${escapeHtml(full)}</button>`;
   }).join(` <span class="sx-vessel-sep">→</span> `);
   const daysText = schedule.days !== null && schedule.days !== undefined ? `总航程 ${schedule.days} 天` : "";
 
@@ -441,140 +473,95 @@ function renderDesktopHorizontalTimeline(schedule, portsMap = {}, estPos = null)
     <span class="sx-tl-vessels-wrap">· ${vesselsHtml}</span>`;
 
   const nodes = extractRotationNodes(schedule, portsMap);
-  const prevBtn = $("sxTlPrevBtn");
-  const nextBtn = $("sxTlNextBtn");
-  const scrollWrap = $("sxTlScrollWrap");
   if (!nodes.length) {
-    trackEl.classList.remove("is-compact", "is-table-mode");
-    trackEl.innerHTML = `<div class="sx-tl-empty">暂无挂靠港序明细</div>`;
-    prevBtn?.classList.add("hidden");
-    nextBtn?.classList.add("hidden");
-    return;
-  }
-
-  // Table Mode (SITC ebusiness style compact call table)
-  if (uiState.tlViewMode === "table") {
-    trackEl.classList.remove("is-compact");
     trackEl.classList.add("is-table-mode");
-    prevBtn?.classList.add("hidden");
-    nextBtn?.classList.add("hidden");
-    const roleLabel = (role) => (role === "origin" ? "起运港" : role === "destination" ? "目的港" : role === "transfer" ? "中转换船" : "途经港");
-    const rowsHtml = nodes.map((n, idx) => {
-      const vRaw = String(n.vesselLabel || "").trim();
-      const vOnly = vRaw.split(/\s+/).slice(0, -1).join(" ") || vRaw;
-      const vesselBtn = vRaw
-        ? `<button type="button" class="sx-vessel-link" data-jump-vessel="${escapeHtml(vOnly)}" title="点击查看 ${escapeHtml(vOnly)} 船舶动态">${escapeHtml(vRaw)}</button>`
-        : "—";
-      const nextV = n.role === "transfer" && n.nextVesselLabel
-        ? ` → <button type="button" class="sx-vessel-link" data-jump-vessel="${escapeHtml(n.nextVesselLabel.split(/\s+/).slice(0, -1).join(" ") || n.nextVesselLabel)}">${escapeHtml(n.nextVesselLabel)}</button>`
-        : "";
-      const etaTxt = n.role === "origin" ? "—" : (n.eta ? String(n.eta).replace("T", " ").slice(5, 16) : "—");
-      const etdIso = n.role === "transfer" ? n.nextEtd : n.etd;
-      const etdTxt = n.role === "destination" ? "—" : (etdIso ? String(etdIso).replace("T", " ").slice(5, 16) : "—");
-      return `
-        <tr class="sx-tl-tbl-row is-${escapeHtml(n.role)}" data-tl-port="${escapeHtml(n.portCode)}">
-          <td>${idx + 1}</td>
-          <td><strong>${escapeHtml(n.portNameCn)}</strong> <small>${escapeHtml(n.portCode)}</small></td>
-          <td><span class="sx-tl-role-tag is-${escapeHtml(n.role)}">${roleLabel(n.role)}</span></td>
-          <td class="sx-time">${escapeHtml(etaTxt)}</td>
-          <td class="sx-time">${escapeHtml(etdTxt)}</td>
-          <td>${escapeHtml(n.dwellText || "—")}</td>
-          <td>${vesselBtn}${nextV}</td>
-        </tr>`;
-    }).join("");
-    trackEl.innerHTML = `
-      <table class="sx-tl-table">
-        <thead><tr><th>#</th><th>港口</th><th>节点</th><th>ETA</th><th>ETD</th><th>停靠/等待</th><th>船名航次（点船名查动态）</th></tr></thead>
-        <tbody>${rowsHtml}</tbody>
-      </table>`;
-    trackEl.querySelectorAll("tr[data-tl-port]").forEach((el) => {
-      el.addEventListener("click", (e) => {
-        if (e.target.closest("[data-jump-vessel]")) return;
-        b?.flyToPort(el.dataset.tlPort);
-      });
-    });
+    trackEl.innerHTML = `<div class="sx-tl-empty">暂无挂靠港序明细</div>`;
     return;
   }
 
-  // Adaptive Horizontal Timeline Mode (fits all <=9 stops cleanly inside right pane without clipping destination!)
-  trackEl.classList.remove("is-table-mode");
-  trackEl.classList.toggle("is-compact", nodes.length >= 6);
-  trackEl.dataset.nodeCount = String(nodes.length);
+  // Always render the crisp Port Call Rotation Table (timeline removed per Owner requirement)
+  trackEl.classList.remove("is-compact");
+  trackEl.classList.add("is-table-mode");
 
-  const parts = [];
-  const compact = nodes.length >= 6;
-  for (let i = 0; i < nodes.length; i += 1) {
-    const n = nodes[i];
-    const isMajor = n.role === "origin" || n.role === "destination";
-    const isTransferNode = n.role === "transfer";
-    const nodeCls = isTransferNode ? "is-transfer" : (isMajor ? "is-major" : "is-minor");
+  const crossWarnHtml = (schedule.cross_terminal_warnings || []).length
+    ? `<div class="sx-cross-term-banner" role="alert">⚠️ ${escapeHtml(schedule.cross_terminal_warnings.join("；"))}</div>`
+    : "";
 
-    let timeHtml = "";
-    if (n.role === "origin") {
-      const f = formatTlDateDay(n.etd || schedule.etd);
-      timeHtml = `<strong>${escapeHtml(compact ? f.dateDay.slice(0, 5) : f.dateDay)}</strong><small>${escapeHtml(f.hm)}</small>`;
-    } else if (n.role === "destination") {
-      const f = formatTlDateDay(n.eta || schedule.eta);
-      timeHtml = `<strong>${escapeHtml(compact ? f.dateDay.slice(0, 5) : f.dateDay)}</strong><small>${escapeHtml(f.hm)}</small>`;
-    } else if (isTransferNode) {
-      const fa = formatTlDateDay(n.eta);
-      const fd = formatTlDateDay(n.nextEtd);
-      timeHtml = `<small>到 ${escapeHtml(fa.dateDay.slice(0, 5))}</small><small>开 ${escapeHtml(fd.dateDay.slice(0, 5))}</small>`;
-    } else {
-      const fa = formatTlDateDay(n.eta);
-      const fd = formatTlDateDay(n.etd);
-      timeHtml = `<small>${escapeHtml(fa.dateDay.slice(0, 5))}${compact ? "" : ` ${escapeHtml(fa.hm)}`}</small>${n.etd ? `<small>开 ${escapeHtml(fd.dateDay.slice(0, 5))}</small>` : ""}`;
+  const roleLabel = (role) => (role === "origin" ? "起运港" : role === "destination" ? "目的港" : role === "transfer" ? "中转换船" : "途经港");
+  const rowsHtml = nodes.map((n, idx) => {
+    const vRaw = String(n.vesselLabel || "").trim();
+    const vOnly = vRaw.split(/\s+/).slice(0, -1).join(" ") || vRaw;
+    const lineTag1 = n.serviceLineCode
+      ? `<span class="sx-line-badge">${escapeHtml(n.serviceLineCode)}</span>`
+      : "";
+    const vesselBtn = vRaw
+      ? `${lineTag1}<button type="button" class="sx-vessel-link" data-jump-vessel="${escapeHtml(vOnly)}" title="点击查看 ${escapeHtml(vOnly)} 船舶动态">${escapeHtml(vRaw)}</button>`
+      : "—";
+    const lineTag2 = n.nextServiceLineCode
+      ? `<span class="sx-line-badge">${escapeHtml(n.nextServiceLineCode)}</span>`
+      : "";
+    const nextV = n.role === "transfer" && n.nextVesselLabel
+      ? ` <span class="sx-vessel-sep">→</span> ${lineTag2}<button type="button" class="sx-vessel-link" data-jump-vessel="${escapeHtml(n.nextVesselLabel.split(/\s+/).slice(0, -1).join(" ") || n.nextVesselLabel)}">${escapeHtml(n.nextVesselLabel)}</button>`
+      : "";
+
+    const etaTxt = n.role === "origin" ? "—" : (n.eta ? String(n.eta).replace("T", " ").slice(5, 16) : "—");
+    const etdIso = n.role === "transfer" ? n.nextEtd : n.etd;
+    const etdTxt = n.role === "destination" ? "—" : (etdIso ? String(etdIso).replace("T", " ").slice(5, 16) : "—");
+
+    // Terminal column: show exact terminal(s) + cross-terminal warning / same-terminal badge at transfer hubs
+    let termHtml = "—";
+    if (n.role === "transfer") {
+      const tArr = n.terminalName || n.terminalCode || "";
+      const tDep = n.nextTerminalName || n.nextTerminalCode || "";
+      if (tArr || tDep) {
+        if (n.terminalTransferStatus === "cross_terminal") {
+          termHtml = `<span class="sx-term-warn-wrap"><span class="sx-term-warn-badge">⚠️ 跨码头换船</span><small>卸:${escapeHtml(tArr || "待定")} → 装:${escapeHtml(tDep || "待定")}</small></span>`;
+        } else if (n.terminalTransferStatus === "same_terminal") {
+          termHtml = `<span class="sx-term-ok-wrap"><span class="sx-term-ok-badge">✓ 同码头</span><span>${escapeHtml(tArr || tDep)}</span></span>`;
+        } else {
+          termHtml = `<span class="sx-term-text">${escapeHtml(tArr || tDep)}</span>`;
+        }
+      }
+    } else if (n.terminalName || n.terminalCode) {
+      termHtml = `<span class="sx-term-text" title="${escapeHtml(n.terminalName || n.terminalCode)}">${escapeHtml(n.terminalName || n.terminalCode)}</span>`;
     }
 
-    const shipAtNode = estPos && estPos.state === "in_port" && estPos.currentPortCode === n.portCode;
-    const extraPill = isTransferNode
-      ? `<span class="sx-tl-transfer-pill" title="${escapeHtml(`${n.vesselLabel} → ${n.nextVesselLabel || ""}`)}">换船${n.dwellText ? `·${escapeHtml(n.dwellText)}` : ""}</span>`
-      : (n.dwellText && !compact ? `<span class="sx-tl-dwell-pill">停 ${escapeHtml(n.dwellText)}</span>` : "");
+    return `
+      <tr class="sx-tl-tbl-row is-${escapeHtml(n.role)}" data-tl-port="${escapeHtml(n.portCode)}">
+        <td>${idx + 1}</td>
+        <td><strong>${escapeHtml(n.portNameCn)}</strong> <small>${escapeHtml(n.portCode)}</small></td>
+        <td class="sx-term-cell">${termHtml}</td>
+        <td><span class="sx-tl-role-tag is-${escapeHtml(n.role)}">${roleLabel(n.role)}</span></td>
+        <td class="sx-time">${escapeHtml(etaTxt)}</td>
+        <td class="sx-time">${escapeHtml(etdTxt)}</td>
+        <td>${escapeHtml(n.dwellText || "—")}</td>
+        <td>${vesselBtn}${nextV}</td>
+      </tr>`;
+  }).join("");
 
-    parts.push(`
-      <div class="sx-tl-node ${nodeCls}" data-tl-port="${escapeHtml(n.portCode)}" title="${escapeHtml(`${n.portNameCn} (${n.portNameEn} · ${n.portCode})`)}">
-        <div class="sx-tl-time-box">${timeHtml}</div>
-        <div class="sx-tl-dot-row">
-          ${shipAtNode ? `<span class="sx-tl-ship-est" style="top:-20px">🚢</span>` : ""}
-          <span class="sx-tl-dot"></span>
-        </div>
-        <div class="sx-tl-port-box">
-          <span class="sx-tl-port-cn">${escapeHtml(n.portNameCn)}</span>
-          <span class="sx-tl-port-code">${escapeHtml(n.portCode)}</span>
-          ${extraPill}
-        </div>
-      </div>`);
+  trackEl.innerHTML = `
+    ${crossWarnHtml}
+    <table class="sx-tl-table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>港口</th>
+          <th>挂靠码头 (Terminal)</th>
+          <th>节点</th>
+          <th>ETA</th>
+          <th>ETD</th>
+          <th>停靠/等待</th>
+          <th>航线 / 船名航次（点船名查动态）</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>`;
 
-    // Segment connector to next node
-    if (i < nodes.length - 1) {
-      const nextNode = nodes[i + 1];
-      const depIso = n.nextEtd || n.etd || n.eta;
-      const arrIso = nextNode.eta || nextNode.etd;
-      const segDays = daysBetweenCalendar(depIso, arrIso);
-      const segLegIdx = isTransferNode ? (n.nextLegIndex ?? (n.legIndex + 1)) : n.legIndex;
-      const shipOnSeg = estPos && estPos.state === "underway" && estPos.fromPortCode === n.portCode && estPos.toPortCode === nextNode.portCode;
-      parts.push(`
-        <div class="sx-tl-seg" data-leg="${segLegIdx}">
-          ${segDays ? `<span class="sx-tl-seg-days">${escapeHtml(segDays)}</span>` : ""}
-          ${shipOnSeg ? `<span class="sx-tl-ship-est">🚢</span>` : ""}
-        </div>`);
-    }
-  }
-
-  trackEl.innerHTML = parts.join("");
-
-  trackEl.querySelectorAll(".sx-tl-node[data-tl-port]").forEach((el) => {
-    el.addEventListener("click", () => {
+  trackEl.querySelectorAll("tr[data-tl-port]").forEach((el) => {
+    el.addEventListener("click", (e) => {
+      if (e.target.closest("[data-jump-vessel]")) return;
       b?.flyToPort(el.dataset.tlPort);
     });
-  });
-
-  // Update scroll arrows ONLY if genuinely wider than container
-  requestAnimationFrame(() => {
-    if (!scrollWrap || !prevBtn || !nextBtn) return;
-    const hasOverflow = scrollWrap.scrollWidth > scrollWrap.clientWidth + 8;
-    prevBtn.classList.toggle("hidden", !hasOverflow);
-    nextBtn.classList.toggle("hidden", !hasOverflow);
   });
 }
 
