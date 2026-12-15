@@ -153,6 +153,13 @@ const uiState = {
   simRafId: null,
   simLastFrameTs: 0,
   simMarker: null,
+  quoteQty20: 1,
+  quoteQty40: 0,
+  rateAdmin: {
+    originFilter: "ALL",
+    search: "",
+    savingKey: ""
+  },
   tracking: {
     running: false,
     abortCtrl: null,
@@ -762,6 +769,7 @@ function onScheduleSelected({ schedule, portsMap = {} }) {
     uiState.currentTrack = null;
     clearEstimatedMarker();
     renderDesktopHorizontalTimeline(null, portsMap, null);
+    renderQuoteModule(null, portsMap);
     $("sxMapStatusBadge")?.classList.add("hidden");
     $("simDock")?.classList.remove("show");
     return;
@@ -772,8 +780,442 @@ function onScheduleSelected({ schedule, portsMap = {} }) {
   uiState.simMode = "now";
   uiState.simCursorMs = nowCalMs;
   const estPos = renderEstimatedPositionAt(nowCalMs);
+  renderQuoteModule(schedule, portsMap);
   renderDesktopHorizontalTimeline(schedule, portsMap, estPos);
   renderMobileVerticalTimeline(schedule, portsMap);
+}
+
+// ============================================================================
+// 4B. AUTO-OPENING QUOTATION MODULE & RATE MAINTENANCE ADMIN CONSOLE
+// ============================================================================
+function syncQuoteQuantitiesFromDraft(draft) {
+  const cntrs = Array.isArray(draft?.containers) ? draft.containers : [];
+  if (!cntrs.length) return;
+  let q20 = 0;
+  let q40 = 0;
+  for (const c of cntrs) {
+    const qty = Math.max(0, Number(c.container_quantity) || 0);
+    const tp = String(c.container_type || "").toUpperCase();
+    if (tp.startsWith("20")) q20 += qty;
+    else if (tp.startsWith("40") || tp.startsWith("45")) q40 += qty;
+  }
+  if (q20 > 0 || q40 > 0) {
+    uiState.quoteQty20 = q20;
+    uiState.quoteQty40 = q40;
+  }
+}
+
+function buildFormalQuoteCopyText(schedule, rate, portsMap = {}) {
+  const b = getBridge();
+  const pol = schedule.origin;
+  const pod = schedule.destination;
+  const polCn = b?.portName?.(pol) || portsMap[pol]?.port_name_cn || pol;
+  const podCn = b?.portName?.(pod) || portsMap[pod]?.port_name_cn || pod;
+  const legs = Array.isArray(schedule.legs) ? schedule.legs : [];
+  const vesselLine = legs.map((l) => {
+    const svc = l.serviceLineCode ? `[${l.serviceLineCode}] ` : "";
+    return `${svc}${l.vessel || ""} ${l.voyage || ""}`.trim();
+  }).join(" → ");
+  const etd = String(schedule.etd || "").slice(0, 16).replace("T", " ");
+  const eta = String(schedule.eta || "").slice(0, 16).replace("T", " ");
+  const q20 = Math.max(0, Number(uiState.quoteQty20) || 0);
+  const q40 = Math.max(0, Number(uiState.quoteQty40) || 0);
+  const lines = [
+    `【SITC JIAXIANG 船期与海运报价 / Schedule & Ocean Freight Quote】`,
+    `航线 Route: ${polCn} (${pol}) → ${podCn} (${pod})`,
+    `船名航次 Vessel/Voy: ${vesselLine || "—"}`,
+    `开船 / 预计到达: ETD ${etd || "—"} → ETA ${eta || "—"} (${schedule.days ?? "—"} 天 · ${schedule.transfers > 0 ? `中转 ${schedule.transfers} 次` : "直达"})`
+  ];
+  if (rate?.hasRate) {
+    lines.push(`海运费 Ocean Freight: 20'GP USD ${rate.rate20} | 40'GP/HQ USD ${rate.rate40} (${rate.includes || "INCL LSS"})`);
+    if (rate.formulaBreakdown) lines.push(`运价构成 Formula: ${rate.formulaBreakdown}`);
+    const qtyParts = [];
+    let total = 0;
+    if (q20 > 0) {
+      qtyParts.push(`${q20}×20'GP`);
+      total += q20 * rate.rate20;
+    }
+    if (q40 > 0) {
+      qtyParts.push(`${q40}×40'HQ`);
+      total += q40 * rate.rate40;
+    }
+    if (qtyParts.length) {
+      lines.push(`箱量与海运费小计: ${qtyParts.join(" + ")} = USD ${total.toLocaleString()}`);
+    }
+    lines.push(`备注: 以上为公开市场海运费参考（不含起运港/目的港 Local 费用），最终以订舱确认及船司实际生效运价为准。`);
+  } else {
+    lines.push(`海运费: 该航线暂未维护公开标价，请联系口岸负责人确认报价。`);
+  }
+  return lines.join("\n");
+}
+
+function buildQuoteContainerListForBooking() {
+  const list = [];
+  if (uiState.quoteQty20 > 0) list.push({ type: "20GP", quantity: uiState.quoteQty20 });
+  if (uiState.quoteQty40 > 0) list.push({ type: "40HC", quantity: uiState.quoteQty40 });
+  if (!list.length) list.push({ type: "20GP", quantity: 1 });
+  return list;
+}
+
+function renderQuoteCardInnerHtml(schedule, rate, portsMap = {}, { mobile = false } = {}) {
+  const b = getBridge();
+  const pol = schedule.origin;
+  const pod = schedule.destination;
+  const polCn = b?.portName?.(pol) || portsMap[pol]?.port_name_cn || pol;
+  const podCn = b?.portName?.(pod) || portsMap[pod]?.port_name_cn || pod;
+
+  if (!rate?.hasRate) {
+    return `
+      <div class="sx-quote-empty ${mobile ? "is-mobile" : ""}">
+        <div class="sx-quote-empty-info">
+          <span class="sx-quote-pill-muted">海运报价</span>
+          <strong>${escapeHtml(polCn)} → ${escapeHtml(podCn)}</strong>
+          <span>该航线暂未维护公开市场运价，请联系口岸报价或前往后台录入。</span>
+        </div>
+        <div class="sx-quote-actions">
+          <button type="button" class="sx-tl-action-btn" data-quote-open-admin="1" data-prefill-pol="${escapeHtml(pol)}" data-prefill-pod="${escapeHtml(pod)}">维护此港运价</button>
+          <button type="button" class="sx-act-btn primary sx-quote-btn" data-quote-contact="1">联系口岸报价</button>
+        </div>
+      </div>`;
+  }
+
+  const q20 = Math.max(0, Number(uiState.quoteQty20) || 0);
+  const q40 = Math.max(0, Number(uiState.quoteQty40) || 0);
+  const totalUsd = q20 * rate.rate20 + q40 * rate.rate40;
+  const hasWarn = Array.isArray(rate.warnings) && rate.warnings.length > 0;
+  const formulaTag = rate.formulaBreakdown
+    ? `<span class="sx-quote-tag formula" title="${escapeHtml(rate.formulaBreakdown)}">${escapeHtml(rate.rateExpr)}</span>`
+    : "";
+  const warnTag = hasWarn
+    ? `<span class="sx-quote-tag warn" title="${escapeHtml(rate.warnings.join("；"))}">⚠️ 请复核价表</span>`
+    : "";
+
+  return `
+    <div class="sx-quote-bar ${mobile ? "is-mobile" : ""}">
+      <div class="sx-quote-prices">
+        <span class="sx-quote-badge">自动报价</span>
+        <div class="sx-quote-unit">
+          <small>20'GP</small>
+          <strong class="tabular">USD ${escapeHtml(String(rate.rate20))}</strong>
+        </div>
+        <div class="sx-quote-divider" aria-hidden="true"></div>
+        <div class="sx-quote-unit">
+          <small>40'GP / 40'HQ</small>
+          <strong class="tabular">USD ${escapeHtml(String(rate.rate40))}</strong>
+        </div>
+        <div class="sx-quote-tags">
+          <span class="sx-quote-tag incl">${escapeHtml(rate.includes || "INCL LSS")}</span>
+          ${formulaTag}
+          ${warnTag}
+        </div>
+      </div>
+
+      <div class="sx-quote-calc">
+        <div class="sx-qty-box">
+          <span>20'GP</span>
+          <button type="button" class="sx-qty-btn" data-q-delta="20:-1" aria-label="减少20尺">−</button>
+          <b class="tabular">${q20}</b>
+          <button type="button" class="sx-qty-btn" data-q-delta="20:1" aria-label="增加20尺">+</button>
+        </div>
+        <div class="sx-qty-box">
+          <span>40'HQ</span>
+          <button type="button" class="sx-qty-btn" data-q-delta="40:-1" aria-label="减少40尺">−</button>
+          <b class="tabular">${q40}</b>
+          <button type="button" class="sx-qty-btn" data-q-delta="40:1" aria-label="增加40尺">+</button>
+        </div>
+        <div class="sx-quote-total">
+          <small>海运费合计</small>
+          <strong class="tabular">USD ${totalUsd.toLocaleString()}</strong>
+        </div>
+      </div>
+
+      <div class="sx-quote-actions">
+        <button type="button" class="sx-tl-action-btn" data-quote-copy="1">复制报价</button>
+        <button type="button" class="sx-act-btn primary sx-quote-btn" data-quote-book="1">一键订舱</button>
+        <button type="button" class="sx-tl-action-btn" data-quote-open-admin="1" data-prefill-pol="${escapeHtml(pol)}" data-prefill-pod="${escapeHtml(pod)}" title="去后台修改该港运价">调价</button>
+      </div>
+    </div>`;
+}
+
+function bindQuoteCardEvents(rootEl, schedule, rate, portsMap) {
+  if (!rootEl) return;
+  rootEl.querySelectorAll("[data-q-delta]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const [sz, deltaStr] = String(btn.dataset.qDelta || "").split(":");
+      const delta = Number(deltaStr) || 0;
+      if (sz === "20") uiState.quoteQty20 = Math.max(0, Math.min(999, (Number(uiState.quoteQty20) || 0) + delta));
+      else uiState.quoteQty40 = Math.max(0, Math.min(999, (Number(uiState.quoteQty40) || 0) + delta));
+      renderQuoteModule(schedule, portsMap);
+    });
+  });
+  rootEl.querySelector("[data-quote-copy]")?.addEventListener("click", () => {
+    safeCopyText(buildFormalQuoteCopyText(schedule, rate, portsMap), "已复制正式海运报价");
+  });
+  rootEl.querySelector("[data-quote-book]")?.addEventListener("click", () => {
+    getBridge()?.openBookingDrawer?.(buildQuoteContainerListForBooking());
+  });
+  rootEl.querySelector("[data-quote-contact]")?.addEventListener("click", () => {
+    openContactPortDrawer(schedule.origin);
+  });
+  rootEl.querySelector("[data-quote-open-admin]")?.addEventListener("click", (e) => {
+    const el = e.currentTarget;
+    openRateAdminModal({
+      originFilter: el.dataset.prefillPol || "ALL",
+      search: el.dataset.prefillPod || "",
+      openAddIfMissing: !rate?.hasRate,
+      prefillPol: el.dataset.prefillPol || "",
+      prefillPod: el.dataset.prefillPod || ""
+    });
+  });
+}
+
+function renderQuoteModule(schedule, portsMap = {}) {
+  const dock = $("sxQuoteDock");
+  const body = $("sxQuoteBody");
+  const mobileCard = $("floatQuoteCard");
+  if (!schedule) {
+    dock?.classList.add("hidden");
+    mobileCard?.classList.add("hidden");
+    return;
+  }
+  const b = getBridge();
+  const rate = b?.lookupRouteRate?.(schedule.origin, schedule.destination) || { hasRate: false };
+
+  if (dock && body) {
+    dock.classList.remove("hidden");
+    body.innerHTML = renderQuoteCardInnerHtml(schedule, rate, portsMap, { mobile: false });
+    bindQuoteCardEvents(body, schedule, rate, portsMap);
+  }
+  if (mobileCard) {
+    mobileCard.classList.remove("hidden");
+    mobileCard.innerHTML = renderQuoteCardInnerHtml(schedule, rate, portsMap, { mobile: true });
+    bindQuoteCardEvents(mobileCard, schedule, rate, portsMap);
+  }
+  setTimeout(() => b?.getMap?.()?.invalidateSize?.(), 60);
+}
+
+// Rate Maintenance Admin Console
+async function openRateAdminModal({ originFilter = "ALL", search = "", openAddIfMissing = false, prefillPol = "", prefillPod = "" } = {}) {
+  const modal = $("adminModal");
+  if (!modal) return;
+  uiState.rateAdmin.originFilter = originFilter || "ALL";
+  uiState.rateAdmin.search = search || "";
+  if ($("rateAdminSearchInput")) $("rateAdminSearchInput").value = uiState.rateAdmin.search;
+  modal.classList.remove("hidden");
+  document.body.classList.add("sx-modal-open");
+
+  const addForm = $("rateAdminAddForm");
+  if (addForm) {
+    if (openAddIfMissing) {
+      addForm.classList.remove("hidden");
+      if ($("raAddOrigin") && prefillPol) $("raAddOrigin").value = prefillPol;
+      if ($("raAddPod") && prefillPod) $("raAddPod").value = prefillPod;
+    } else {
+      addForm.classList.add("hidden");
+    }
+  }
+
+  renderRateAdminModal();
+  await getBridge()?.reloadServerRates?.();
+  renderRateAdminModal();
+}
+
+function closeRateAdminModal() {
+  $("adminModal")?.classList.add("hidden");
+  document.body.classList.remove("sx-modal-open");
+}
+
+function renderRateAdminModal() {
+  const store = getBridge()?.getRatesStore?.() || { items: [], origins: [], warnings: [] };
+  const items = Array.isArray(store.items) ? store.items : [];
+  const origins = Array.isArray(store.origins) ? store.origins : [];
+  const warnings = Array.isArray(store.warnings) ? store.warnings : [];
+
+  const sub = $("rateAdminSubtitle");
+  if (sub) {
+    const ts = store.updated_at ? String(store.updated_at).slice(0, 16).replace("T", " ") : "—";
+    sub.textContent = `当前已维护 ${items.length} 条航线运价（覆盖 ${origins.length} 个起运港）· 最近更新：${ts} · 支持上传 .xlsx / .csv 价格表或直接行内改价。`;
+  }
+
+  // Origin filter tabs
+  const tabsEl = $("rateAdminOriginTabs");
+  if (tabsEl) {
+    const tabItems = [
+      { code: "ALL", label: `全部 (${items.length})` },
+      ...origins.map((o) => ({ code: o.code, label: `${o.label} (${o.count})` }))
+    ];
+    tabsEl.innerHTML = tabItems.map((tab) => `
+      <button type="button" class="sx-ra-origin-tab ${uiState.rateAdmin.originFilter === tab.code ? "active" : ""}" data-ra-origin="${escapeHtml(tab.code)}">
+        ${escapeHtml(tab.label)}
+      </button>`).join("");
+    tabsEl.querySelectorAll("[data-ra-origin]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        uiState.rateAdmin.originFilter = btn.dataset.raOrigin || "ALL";
+        renderRateAdminModal();
+      });
+    });
+  }
+
+  // Warnings banner (e.g., 40HQ < 20GP or suspicious remark)
+  const warnBox = $("rateAdminWarningsBox");
+  if (warnBox) {
+    if (warnings.length) {
+      warnBox.classList.remove("hidden");
+      warnBox.innerHTML = `
+        <strong>⚠️ 检测到 ${warnings.length} 项数据复核提示（已按原表保留，可直接点击修改）：</strong>
+        <div class="sx-ra-warn-list">
+          ${warnings.slice(0, 6).map((w) => `<span>• ${escapeHtml(w)}</span>`).join("")}
+        </div>`;
+    } else {
+      warnBox.classList.add("hidden");
+    }
+  }
+
+  // Filter table rows
+  const q = String(uiState.rateAdmin.search || "").trim().toLowerCase();
+  const filtered = items.filter((it) => {
+    if (uiState.rateAdmin.originFilter !== "ALL" && it.originCode !== uiState.rateAdmin.originFilter) return false;
+    if (!q) return true;
+    const hay = `${it.originCode} ${it.podCode} ${it.podNameEn || ""} ${it.podNameCn || ""} ${it.area || ""} ${it.includes || ""} ${it.rateExpr || ""}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  const tbody = $("baseRateBody");
+  if (!tbody) return;
+  if (!filtered.length) {
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--sx-muted)">当前筛选条件下暂无运价记录，可点击右上角「上传价格表」或「+ 新增单港运价」。</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filtered.map((it) => {
+    const key = `${it.originCode}|${it.podCode}`;
+    const isFormula = Boolean(it.formulaBaseCode);
+    const hasWarn = Array.isArray(it.warnings) && it.warnings.length > 0;
+    return `
+      <tr class="${hasWarn ? "is-warn-row" : ""}" data-ra-key="${escapeHtml(key)}" data-origin="${escapeHtml(it.originCode)}" data-pod="${escapeHtml(it.podCode)}">
+        <td><strong>${escapeHtml(it.originCode)}</strong></td>
+        <td>
+          <strong>${escapeHtml(it.podNameCn || it.podNameEn || it.podCode)}</strong>
+          <small class="sx-ra-sub">${escapeHtml(it.podNameEn || "")} · ${escapeHtml(it.podCode)}${it.tsNote ? ` · ${escapeHtml(it.tsNote)}` : ""}</small>
+        </td>
+        <td><span class="sx-ra-area">${escapeHtml(it.area || "—")}</span></td>
+        <td><input class="sx-ra-input num" type="number" min="0" step="1" data-f="rate20" value="${it.rate20 ?? ""}" ${isFormula ? "title=\"此为公式计算值，修改右侧公式即可调整\"" : ""} /></td>
+        <td><input class="sx-ra-input num" type="number" min="0" step="1" data-f="rate40" value="${it.rate40 ?? ""}" ${isFormula ? "title=\"此为公式计算值，修改右侧公式即可调整\"" : ""} /></td>
+        <td>
+          <input class="sx-ra-input expr" type="text" data-f="rateExpr" value="${escapeHtml(isFormula ? (it.rateExpr || "") : "")}" placeholder="直报留空 / 公式如 QINGDAO+USD100/200" />
+          ${it.formulaBreakdown ? `<small class="sx-ra-formula-hint">${escapeHtml(it.formulaBreakdown)}</small>` : ""}
+        </td>
+        <td><input class="sx-ra-input incl" type="text" data-f="includes" value="${escapeHtml(it.includes || "INCL LSS")}" /></td>
+        <td class="sx-ra-row-actions">
+          <button type="button" class="sx-mini-copy-btn primary" data-ra-save="1">保存</button>
+          <button type="button" class="sx-mini-copy-btn danger" data-ra-del="1">删除</button>
+        </td>
+      </tr>`;
+  }).join("");
+
+  tbody.querySelectorAll("tr[data-ra-key]").forEach((tr) => {
+    const originCode = tr.dataset.origin;
+    const podCode = tr.dataset.pod;
+    const origRec = items.find((x) => x.originCode === originCode && x.podCode === podCode) || {};
+
+    tr.querySelector("[data-ra-save]")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      const rate20 = Number(tr.querySelector('[data-f="rate20"]')?.value);
+      const rate40 = Number(tr.querySelector('[data-f="rate40"]')?.value);
+      const rateExpr = tr.querySelector('[data-f="rateExpr"]')?.value?.trim() || "";
+      const includes = tr.querySelector('[data-f="includes"]')?.value?.trim() || "INCL LSS";
+      btn.disabled = true;
+      btn.textContent = "保存中";
+      try {
+        const resp = await fetch(apiUrl("api/rates/item"), {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            originCode,
+            podCode,
+            podNameEn: origRec.podNameEn,
+            podNameCn: origRec.podNameCn,
+            area: origRec.area,
+            tsNote: origRec.tsNote,
+            rate20,
+            rate40,
+            rateExpr: rateExpr.includes("+") ? rateExpr : "",
+            includes
+          })
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data?.ok) throw new Error(data?.message || `HTTP ${resp.status}`);
+        getBridge()?.applyServerRatesPayload?.(data);
+        renderRateAdminModal();
+        showToast(`已保存 ${originCode} → ${podCode} 最新运价`);
+      } catch (err) {
+        showToast(err?.message || "保存失败");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "保存";
+      }
+    });
+
+    tr.querySelector("[data-ra-del]")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        const resp = await fetch(apiUrl("api/rates/item"), {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ originCode, podCode })
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data?.ok) throw new Error(data?.message || `HTTP ${resp.status}`);
+        getBridge()?.applyServerRatesPayload?.(data);
+        renderRateAdminModal();
+        showToast(`已删除 ${originCode} → ${podCode} 运价`);
+      } catch (err) {
+        showToast(err?.message || "删除失败");
+        btn.disabled = false;
+      }
+    });
+  });
+}
+
+async function handleRateAdminFileUpload(file) {
+  if (!file) return;
+  const btn = $("rateAdminUploadBtn");
+  const mode = $("rateAdminImportMode")?.value || "replace_origins";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "正在导入…";
+  }
+  try {
+    const base64 = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("读取文件失败"));
+      reader.readAsDataURL(file);
+    });
+    const resp = await fetch(apiUrl("api/rates/import"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        filename: file.name,
+        mimeType: file.type || "",
+        base64,
+        mode
+      })
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data?.ok) throw new Error(data?.message || `HTTP ${resp.status}`);
+    getBridge()?.applyServerRatesPayload?.(data);
+    renderRateAdminModal();
+    showToast(`成功导入 ${data.imported_count} 条运价（涉及 ${(data.origins_affected || []).join(", ")}）`);
+  } catch (err) {
+    showToast(err?.message || "导入运价表失败");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "上传价格表";
+    }
+  }
 }
 
 // ============================================================================
@@ -1607,10 +2049,98 @@ function wireEvents() {
   });
   $("trackingExportXlsxBtn")?.addEventListener("click", exportTrackingXlsx);
 
+  // Rate Maintenance Admin Console controls
+  $("sxRateAdminBtn")?.addEventListener("click", () => {
+    const st = getBridge()?.getState?.() || {};
+    openRateAdminModal({ originFilter: st.origin && ["MYBKI", "MYBTU", "MYKCH"].includes(st.origin) ? st.origin : "ALL" });
+  });
+  $("closeAdminButton")?.addEventListener("click", closeRateAdminModal);
+  $("adminModal")?.addEventListener("click", (e) => {
+    if (e.target === $("adminModal")) closeRateAdminModal();
+  });
+  $("rateAdminSearchInput")?.addEventListener("input", (e) => {
+    uiState.rateAdmin.search = e.target.value || "";
+    renderRateAdminModal();
+  });
+  $("rateAdminUploadBtn")?.addEventListener("click", () => $("rateAdminFileInput")?.click());
+  $("rateAdminFileInput")?.addEventListener("change", (e) => {
+    const f = e.target.files?.[0];
+    if (f) handleRateAdminFileUpload(f);
+    e.target.value = "";
+  });
+  $("rateAdminExportCurrentBtn")?.addEventListener("click", () => {
+    window.location.href = apiUrl("api/rates/template-xlsx?mode=current");
+  });
+  $("rateAdminDownloadTplBtn")?.addEventListener("click", () => {
+    window.location.href = apiUrl("api/rates/template-xlsx?mode=template");
+  });
+  $("rateAdminToggleAddBtn")?.addEventListener("click", () => {
+    const f = $("rateAdminAddForm");
+    if (!f) return;
+    const opening = f.classList.toggle("hidden") === false;
+    if (opening && uiState.rateAdmin.originFilter !== "ALL" && $("raAddOrigin") && !$("raAddOrigin").value) {
+      $("raAddOrigin").value = uiState.rateAdmin.originFilter;
+    }
+  });
+  $("raAddCancelBtn")?.addEventListener("click", () => $("rateAdminAddForm")?.classList.add("hidden"));
+  $("rateAdminAddForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const originCode = $("raAddOrigin")?.value?.trim();
+    const podRaw = $("raAddPod")?.value?.trim();
+    const podNameCn = $("raAddPodCn")?.value?.trim();
+    const area = $("raAddArea")?.value?.trim() || "OTHER";
+    const rate20 = $("raAddRate20")?.value?.trim();
+    const rate40 = $("raAddRate40")?.value?.trim();
+    const rateExpr = $("raAddExpr")?.value?.trim();
+    const includes = $("raAddIncludes")?.value?.trim() || "INCL LSS";
+    try {
+      const resp = await fetch(apiUrl("api/rates/item"), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          originCode,
+          podCode: /^[A-Za-z]{5}$/.test(podRaw || "") ? podRaw.toUpperCase() : "",
+          podNameEn: podRaw,
+          podNameCn,
+          area,
+          rate20: rate20 !== "" ? Number(rate20) : undefined,
+          rate40: rate40 !== "" ? Number(rate40) : undefined,
+          rateExpr,
+          includes
+        })
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data?.ok) throw new Error(data?.message || `HTTP ${resp.status}`);
+      getBridge()?.applyServerRatesPayload?.(data);
+      $("rateAdminAddForm")?.reset();
+      if ($("raAddArea")) $("raAddArea").value = "CHINA";
+      if ($("raAddIncludes")) $("raAddIncludes").value = "INCL LSS";
+      $("rateAdminAddForm")?.classList.add("hidden");
+      renderRateAdminModal();
+      showToast(`已新增 ${data.item?.originCode} → ${data.item?.podCode} 运价`);
+    } catch (err) {
+      showToast(err?.message || "新增运价失败");
+    }
+  });
+
   // Bridge events from sitc-live-app.js
   window.addEventListener("sitc:render-home-empty", (e) => renderHomeEmptyState(e.detail || {}));
   window.addEventListener("sitc:schedule-selected", (e) => onScheduleSelected(e.detail || {}));
-  window.addEventListener("sitc:draft-updated", (e) => syncDesktopDraftStrip(e.detail || {}));
+  window.addEventListener("sitc:draft-updated", (e) => {
+    syncDesktopDraftStrip(e.detail || {});
+    if (e.detail?.draft) {
+      syncQuoteQuantitiesFromDraft(e.detail.draft);
+      if (uiState.currentSchedule) {
+        renderQuoteModule(uiState.currentSchedule, getBridge()?.getState?.()?.portsMap || {});
+      }
+    }
+  });
+  window.addEventListener("sitc:rates-updated", () => {
+    if (uiState.currentSchedule) {
+      renderQuoteModule(uiState.currentSchedule, getBridge()?.getState?.()?.portsMap || {});
+    }
+  });
+  window.addEventListener("sitc:open-rate-admin", () => openRateAdminModal());
   window.addEventListener("sitc:open-contact-port", (e) => openContactPortDrawer(e.detail?.origin || ""));
   window.addEventListener("sitc:render-empty-contact", (e) => {
     const { host, origin } = e.detail || {};
@@ -1626,10 +2156,11 @@ function wireEvents() {
     });
   });
 
-  // Escape closes contact drawer & copy fallback modal
+  // Escape closes contact drawer, rate admin modal & copy fallback modal
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       closeContactPortDrawer();
+      closeRateAdminModal();
       $("sxCopyFallbackModal")?.classList.add("hidden");
     }
   });

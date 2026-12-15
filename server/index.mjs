@@ -15,6 +15,16 @@ import { IntakeSecurityError, verifyUploadedFileBuffer } from "./lib/intake/file
 import { parseVerifiedDocument } from "./lib/intake/document-parser.mjs";
 import { createTrackingService } from "./lib/tracking/tracking-service.mjs";
 import { buildTrackingExportFilename, buildTrackingXlsxBuffer } from "./lib/tracking/xlsx-tracking-export.mjs";
+import {
+  DEFAULT_RATES_FILE,
+  buildRateTemplateXlsxBuffer,
+  deleteRateItem,
+  importRatesIntoStore,
+  loadRatesStore,
+  lookupRate,
+  summarizeOrigins,
+  upsertRateItem
+} from "./lib/rate-engine.mjs";
 import { parseBatchBlInput } from "../assets/tracking-status.js";
 import {
   applySecurityAndCorsHeaders,
@@ -238,6 +248,7 @@ export function createAppServer({
   maritimeRouter = null,
   intakeService = null,
   trackingService = null,
+  ratesFile = DEFAULT_RATES_FILE,
   allowedOrigins = null,
   rateLimits = null,
   ocrConcurrency = null,
@@ -1098,6 +1109,136 @@ export function createAppServer({
           meta: result.meta,
           stats: result.snapshot?.stats || null
         });
+        return;
+      }
+
+      if (pathname === "/api/rates" && req.method === "GET") {
+        const store = loadRatesStore(ratesFile);
+        const originParam = url.searchParams.get("origin") || "";
+        const destParam = url.searchParams.get("destination") || "";
+        const matched = originParam && destParam ? lookupRate(store, originParam, destParam) : null;
+        sendJson(res, 200, {
+          ok: true,
+          version: store.version,
+          updated_at: store.updated_at,
+          source_label: store.source_label,
+          origins: summarizeOrigins(store.items),
+          total_count: store.items.length,
+          warnings: store.warnings || [],
+          matched,
+          items: store.items
+        });
+        return;
+      }
+
+      if (pathname === "/api/rates/item" && req.method === "PUT") {
+        try {
+          const body = await readJsonBody(req, 512 * 1024);
+          const { item, store } = upsertRateItem(body || {}, ratesFile);
+          sendJson(res, 200, {
+            ok: true,
+            item,
+            updated_at: store.updated_at,
+            origins: summarizeOrigins(store.items),
+            total_count: store.items.length,
+            warnings: store.warnings || [],
+            items: store.items
+          });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, code: "RATE_UPSERT_ERROR", message: err?.message || "保存运价失败" });
+        }
+        return;
+      }
+
+      if (pathname === "/api/rates/item" && req.method === "DELETE") {
+        try {
+          const body = await readJsonBody(req, 64 * 1024);
+          const originCode = body?.originCode || url.searchParams.get("origin") || "";
+          const podCode = body?.podCode || url.searchParams.get("destination") || "";
+          const { deleted, store } = deleteRateItem(originCode, podCode, ratesFile);
+          sendJson(res, 200, {
+            ok: true,
+            deleted,
+            updated_at: store.updated_at,
+            origins: summarizeOrigins(store.items),
+            total_count: store.items.length,
+            warnings: store.warnings || [],
+            items: store.items
+          });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, code: "RATE_DELETE_ERROR", message: err?.message || "删除运价失败" });
+        }
+        return;
+      }
+
+      if (pathname === "/api/rates/import" && req.method === "POST") {
+        const reqStartedAt = Date.now();
+        try {
+          const body = await readJsonBody(req, 8 * 1024 * 1024);
+          const filename = String(body?.filename || "rates.xlsx");
+          const mode = ["replace_origins", "replace_all", "merge"].includes(body?.mode) ? body.mode : "replace_origins";
+          let buffer = null;
+          const csvText = typeof body?.csvText === "string" ? body.csvText : "";
+          if (body?.base64) {
+            const rawB64 = String(body.base64).replace(/^data:[^;]+;base64,/, "");
+            buffer = Buffer.from(rawB64, "base64");
+            const verified = verifyUploadedFileBuffer(buffer, filename, body?.mimeType || "");
+            if (!["xlsx", "csv", "text"].includes(verified.kind)) {
+              sendJson(res, 415, { ok: false, code: "UNSUPPORTED_RATE_FILE", message: "仅支持上传 .xlsx 或 .csv 格式运价表" });
+              return;
+            }
+          } else if (!csvText.trim()) {
+            sendJson(res, 400, { ok: false, code: "EMPTY_RATE_FILE", message: "上传文件内容为空" });
+            return;
+          }
+
+          const result = importRatesIntoStore({ buffer, csvText, filename, mode }, ratesFile);
+          logApiMetadata("rates_import", {
+            status: 200,
+            elapsed_ms: Date.now() - reqStartedAt,
+            item_count: result.importedCount
+          }, { sink: logSink });
+          sendJson(res, 200, {
+            ok: true,
+            imported_count: result.importedCount,
+            origins_affected: result.originsAffected,
+            updated_at: result.store.updated_at,
+            origins: summarizeOrigins(result.store.items),
+            total_count: result.store.items.length,
+            warnings: result.warnings || [],
+            items: result.store.items
+          });
+        } catch (err) {
+          const status = err instanceof IntakeSecurityError ? (err.statusCode || 400) : 400;
+          sendJson(res, status, {
+            ok: false,
+            code: err?.code || "RATE_IMPORT_ERROR",
+            message: err?.message || "导入运价表失败"
+          });
+        }
+        return;
+      }
+
+      if (pathname === "/api/rates/template-xlsx" && req.method === "GET") {
+        try {
+          const mode = url.searchParams.get("mode") === "template" ? "template" : "current";
+          const store = loadRatesStore(ratesFile);
+          const xlsxBuf = buildRateTemplateXlsxBuffer(store, { mode });
+          const fname = mode === "template"
+            ? "SITC_运价维护模板.xlsx"
+            : `SITC_市场运价表_${new Date().toISOString().slice(0, 10)}.xlsx`;
+          res.writeHead(200, {
+            "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "Content-Disposition": `attachment; filename="sitc-rates.xlsx"; filename*=UTF-8''${encodeURIComponent(fname)}`,
+            "Content-Length": String(xlsxBuf.length),
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "strict-origin-when-cross-origin"
+          });
+          res.end(xlsxBuf);
+        } catch (err) {
+          sendJson(res, 500, { ok: false, code: "RATE_EXPORT_ERROR", message: err?.message || "生成模板失败" });
+        }
         return;
       }
 

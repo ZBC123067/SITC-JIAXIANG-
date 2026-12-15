@@ -172,7 +172,7 @@ export function applySecurityAndCorsHeaders(req, res, { allowedOrigins } = {}) {
   if (origin && allowedOrigins && allowedOrigins.has(origin)) {
     headers["Access-Control-Allow-Origin"] = origin;
     headers["Vary"] = "Origin";
-    headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
+    headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS";
     headers["Access-Control-Allow-Headers"] = "Content-Type, Accept";
     headers["Access-Control-Max-Age"] = "600";
   }

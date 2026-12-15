@@ -1,0 +1,198 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {
+  DEFAULT_RATES_FILE,
+  buildRateTemplateXlsxBuffer,
+  deleteRateItem,
+  importRatesIntoStore,
+  loadRatesStore,
+  lookupRate,
+  summarizeOrigins,
+  upsertRateItem
+} from "../server/lib/rate-engine.mjs";
+import { parseXlsxBuffer } from "../server/lib/intake/xlsx-safe-reader.mjs";
+import { createAppServer } from "../server/index.mjs";
+
+test("P10-R4: seeded East Malaysia rate table covers MYBKI, MYBTU, MYKCH accurately with zero fabricated routes", () => {
+  const store = loadRatesStore(DEFAULT_RATES_FILE);
+  assert.ok(store.items.length >= 215, `expected >= 215 expanded port rates, got ${store.items.length}`);
+
+  const origins = summarizeOrigins(store.items);
+  const byOrigin = new Map(origins.map((o) => [o.code, o.count]));
+  assert.equal(byOrigin.get("MYBKI"), 73);
+  assert.equal(byOrigin.get("MYBTU"), 72);
+  assert.equal(byOrigin.get("MYKCH"), 73);
+
+  // Spot-check direct & multi-port expanded rates across all 3 origins
+  const kkTianjin = lookupRate(store, "MYBKI", "CNTXG");
+  assert.equal(kkTianjin.hasRate, true);
+  assert.equal(kkTianjin.rate20, 500);
+  assert.equal(kkTianjin.rate40, 650);
+  assert.equal(kkTianjin.includes, "INCL LSS");
+
+  const kkDalian = lookupRate(store, "MYBKI", "CNDLC");
+  assert.equal(kkDalian.hasRate, true);
+  assert.equal(kkDalian.rate20, 500);
+  assert.equal(kkDalian.rate40, 650);
+
+  const btuTokyo = lookupRate(store, "MYBTU", "JPTYO");
+  assert.equal(btuTokyo.hasRate, true);
+  assert.equal(btuTokyo.rate20, 600);
+  assert.equal(btuTokyo.rate40, 800);
+
+  const kchShanghai = lookupRate(store, "MYKCH", "CNSHA");
+  assert.equal(kchShanghai.hasRate, true);
+  assert.equal(kchShanghai.rate20, 300);
+  assert.equal(kchShanghai.rate40, 500);
+
+  const kchBusan = lookupRate(store, "MYKCH", "KRPUS");
+  assert.equal(kchBusan.hasRate, true);
+  assert.equal(kchBusan.rate20, 400);
+  assert.equal(kchBusan.rate40, 600);
+  assert.equal(kchBusan.includes, "INCL LSS/KRCIC/KREBS/KRCIS");
+
+  // Multi-port Taiwan splitting
+  for (const tw of ["TWKEL", "TWKHH", "TWTXG"]) {
+    const r = lookupRate(store, "MYKCH", tw);
+    assert.equal(r.hasRate, true, `expected ${tw} rate`);
+    assert.equal(r.rate20, 450);
+    assert.equal(r.rate40, 700);
+  }
+
+  // Formula add-on evaluation
+  const kkYantai = lookupRate(store, "MYBKI", "CNYNT");
+  assert.equal(kkYantai.hasRate, true);
+  assert.equal(kkYantai.rate20, 600);
+  assert.equal(kkYantai.rate40, 750);
+  assert.match(kkYantai.formulaBreakdown || "", /QINGDAO/);
+
+  const kchFuzhou = lookupRate(store, "MYKCH", "CNFOC");
+  assert.equal(kchFuzhou.hasRate, true);
+  assert.equal(kchFuzhou.rate20, 440);
+  assert.equal(kchFuzhou.rate40, 710);
+
+  // Verbatim preservation + warning on suspected typo MYBKI -> MANILA NORTH (700/100)
+  const kkManilaNorth = lookupRate(store, "MYBKI", "PHMNN");
+  assert.equal(kkManilaNorth.hasRate, true);
+  assert.equal(kkManilaNorth.rate20, 700);
+  assert.equal(kkManilaNorth.rate40, 100);
+  assert.ok(kkManilaNorth.warnings.length > 0, "expected anomaly warning for 40HQ < 20GP");
+
+  // Unmaintained origin must never fabricate a price
+  const unmaintained = lookupRate(store, "CNSHA", "MYKCH");
+  assert.equal(unmaintained.hasRate, false);
+});
+
+test("P10-R4: CRUD persistence, dynamic formula recalculation & editable xlsx template round-trip", () => {
+  const tmpFile = path.join(os.tmpdir(), `sitc-rates-test-${Date.now()}.json`);
+  try {
+    const seed = fs.readFileSync(DEFAULT_RATES_FILE, "utf8");
+    fs.writeFileSync(tmpFile, seed, "utf8");
+
+    // 1. Update base port QINGDAO for MYBKI -> YANTAI & RIZHAO formulas auto-recalculate!
+    const { store: updated } = upsertRateItem({
+      originCode: "MYBKI",
+      podCode: "CNTAO",
+      podNameEn: "QINGDAO",
+      podNameCn: "青岛",
+      area: "CHINA",
+      rate20: 550,
+      rate40: 600,
+      includes: "INCL LSS"
+    }, tmpFile);
+    const yantaiAfter = lookupRate(updated, "MYBKI", "CNYNT");
+    assert.equal(yantaiAfter.rate20, 650);
+    assert.equal(yantaiAfter.rate40, 800);
+
+    // 2. Delete a single port
+    const { deleted, store: afterDel } = deleteRateItem("MYBKI", "CNQZH", tmpFile);
+    assert.equal(deleted, true);
+    assert.equal(lookupRate(afterDel, "MYBKI", "CNQZH").hasRate, false);
+
+    // 3. Export current table to editable .xlsx and re-import cleanly
+    const xlsxBuf = buildRateTemplateXlsxBuffer(afterDel, { mode: "current" });
+    const parsedXlsx = parseXlsxBuffer(xlsxBuf);
+    assert.ok(parsedXlsx.tables.length >= 3, "exported xlsx should keep 3 origin sheets");
+
+    const importRes = importRatesIntoStore({
+      buffer: xlsxBuf,
+      filename: "roundtrip.xlsx",
+      mode: "replace_all"
+    }, tmpFile);
+    assert.ok(importRes.importedCount >= 210);
+    assert.equal(lookupRate(importRes.store, "MYBKI", "CNYNT").rate20, 650);
+
+    // 4. CSV import with merge mode
+    const csvRes = importRatesIntoStore({
+      csvText: "启运港,目的港,AREA,运价,备注\nSHANGHAI,KUCHING,MALAYSIA,320/520,INCL LSS\n",
+      filename: "shanghai-add.csv",
+      mode: "merge"
+    }, tmpFile);
+    const shaKch = lookupRate(csvRes.store, "CNSHA", "MYKCH");
+    assert.equal(shaKch.hasRate, true);
+    assert.equal(shaKch.rate20, 320);
+    assert.equal(shaKch.rate40, 520);
+  } finally {
+    try { fs.unlinkSync(tmpFile); } catch {}
+  }
+});
+
+test("P10-R4: HTTP REST APIs (/api/rates, PUT/DELETE item, POST import, GET template-xlsx)", async () => {
+  const tmpFile = path.join(os.tmpdir(), `sitc-rates-http-${Date.now()}.json`);
+  fs.writeFileSync(tmpFile, fs.readFileSync(DEFAULT_RATES_FILE, "utf8"), "utf8");
+  const { server } = createAppServer({ ratesFile: tmpFile });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    const r1 = await fetch(`${base}/api/rates?origin=MYBKI&destination=CNTXG`);
+    assert.equal(r1.status, 200);
+    const d1 = await r1.json();
+    assert.equal(d1.ok, true);
+    assert.equal(d1.matched?.hasRate, true);
+    assert.equal(d1.matched?.rate20, 500);
+    assert.equal(d1.matched?.rate40, 650);
+
+    const rPut = await fetch(`${base}/api/rates/item`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        originCode: "MYBKI",
+        podCode: "PHMNN",
+        podNameEn: "MANILA NORTH",
+        podNameCn: "马尼拉北港",
+        area: "PHILIPPINES",
+        rate20: 700,
+        rate40: 1000,
+        includes: "INCL LSS"
+      })
+    });
+    assert.equal(rPut.status, 200);
+    const dPut = await rPut.json();
+    assert.equal(dPut.item?.rate40, 1000);
+
+    const rTpl = await fetch(`${base}/api/rates/template-xlsx?mode=template`);
+    assert.equal(rTpl.status, 200);
+    assert.match(rTpl.headers.get("content-type") || "", /spreadsheetml/);
+    const buf = Buffer.from(await rTpl.arrayBuffer());
+    assert.equal(buf[0], 0x50);
+    assert.equal(buf[1], 0x4b);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    try { fs.unlinkSync(tmpFile); } catch {}
+  }
+});
+
+test("P10-R4: Map adaptive zoom tiers & route-active tooltip suppression contract", () => {
+  const appJs = fs.readFileSync(path.resolve("assets/sitc-live-app.js"), "utf8");
+  const css = fs.readFileSync(path.resolve("assets/showcase-ui.css"), "utf8");
+  assert.match(appJs, /COUNTRY_ANCHOR_PORTS/);
+  assert.match(appJs, /updatePortLabelDensity/);
+  assert.match(appJs, /map\.on\("zoomend moveend"/);
+  assert.match(css, /\.sx-route-active \.leaflet-tooltip\.port-click-tooltip/);
+  assert.match(css, /\.sx-route-active\.sx-zoom-low \.port-marker\.transit \.port-marker-label/);
+});
