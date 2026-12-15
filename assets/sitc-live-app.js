@@ -3022,13 +3022,13 @@
       const k = btn.dataset.presetKey;
       btn.classList.toggle("active", Boolean(matchedKey && k === matchedKey));
     });
-    const toggleBtn = $("toggleCustomDateBtn");
-    if (toggleBtn && fromStr) {
+    const toggleLabel = $("startDateBtnLabel") || $("toggleCustomDateBtn");
+    if (toggleLabel && fromStr) {
       const zh = state.lang === "zh";
       const isToday = fromStr === localTodayIso();
-      toggleBtn.textContent = zh
-        ? `${isToday ? "今天" : fromStr.slice(5)}起 · 改起始日`
-        : `From ${fromStr.slice(5)} · Start`;
+      toggleLabel.textContent = zh
+        ? `起始日 ${isToday ? "今天" : fromStr.slice(5)}`
+        : `Start ${fromStr.slice(5)}`;
     }
   }
 
@@ -3313,7 +3313,10 @@
     if (bannerEl) {
       const banners = [];
       if (state.lastAutoSwitchedToTransfer && state.activeTierTab === "transshipment" && directList.length === 0 && transferList.length > 0) {
-        banners.push(`<div class="sx-auto-tier-banner" data-auto-transfer-notice="1">该航线暂无直达，以下为 SITC 官方数据中的中转方案</div>`);
+        banners.push(`<div class="sx-auto-tier-banner" data-auto-transfer-notice="1">该航线暂无直达，以下为优选推荐中转方案（每班一程船精选 1–2 个最优方案）</div>`);
+      }
+      if (state.lastOptimization?.cutoff_filtered_count > 0) {
+        banners.push(`<div class="sx-cutoff-hint">已按实际订舱截关规则跳过 ${state.lastOptimization.cutoff_filtered_count} 班今日开船/已截关航次</div>`);
       }
       if (reqCombined && !anyMatchInAll) {
         banners.push(`<div class="sx-vessel-match-banner" data-vessel-missing-notice="1">指定船次 ${escapeHtml(reqCombined)} 不在当前查询范围内</div>`);
@@ -3365,6 +3368,15 @@
       const isUnderway = isScheduleCurrentlyUnderway(s);
       const isRequested = reqCombined && matchesRequestedVesselSchedule(s, reqVessel, reqVoyage);
 
+      const lineCodes = (s.service_line_codes && s.service_line_codes.length)
+        ? s.service_line_codes
+        : (s.legs || []).map((l) => l.service_line_code).filter(Boolean);
+      const lineBadge = lineCodes.length
+        ? `<span class="sx-line-badge" title="官方航线代码">${escapeHtml(lineCodes.join("→"))}</span>`
+        : "";
+      const crossTermBadge = s.has_cross_terminal
+        ? `<span class="sx-pill cross-term" title="${escapeHtml((s.cross_terminal_warnings || []).join("；"))}">⚠️ 跨码头</span>`
+        : "";
       const tierBadge = isTransfer
         ? `<span class="sx-pill transfer">中转 ${s.transfers} 次</span>`
         : `<span class="sx-pill direct">直达</span>`;
@@ -3387,7 +3399,7 @@
       return `
         <article class="sx-sched-card schedule-card ${isTransfer ? "is-transfer" : ""} ${isActive ? "active" : ""}" data-id="${escapeHtml(s.id)}" tabindex="0" role="button">
           <div class="sx-card-r1">
-            <span class="sx-card-vessel" title="${escapeHtml(vesselTitle)}">${vesselLinksHtml}</span>
+            <span class="sx-card-vessel" title="${escapeHtml(vesselTitle)}">${lineBadge}${vesselLinksHtml}</span>
             <span class="sx-card-badges">${reqBadge}${underwayBadge}${tierBadge}</span>
           </div>
           <div class="sx-card-r2">
@@ -3406,7 +3418,7 @@
           </div>
           <div class="sx-card-r3">
             <span class="sx-card-sub" title="${escapeHtml(row3Text)}">${escapeHtml(row3Text)}</span>
-            ${draftCntrHtml}
+            <span style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0">${crossTermBadge}${draftCntrHtml}</span>
           </div>
         </article>`;
     }).join("");
@@ -4405,6 +4417,7 @@
 
     const applyScheduleData = (data, { isFastPreview = false, preserveSelection = false } = {}) => {
       state.syncMeta = data.meta || state.syncMeta;
+      state.lastOptimization = data.optimization || null;
       state.routingRules = data.routing_rules || null;
       state.queryWindow = data.query_window || null;
       state.incompleteVoyagesCount = Number(
@@ -4491,8 +4504,9 @@
     const runPromise = (async () => {
       let renderedFastPreview = false;
       try {
-        // Stage 1: Instant sub-second snapshot preview (0 upstream calls, < 30ms!)
-        const fastQs = new URLSearchParams({ origin, destination, date: dateFrom, dateFrom, dateTo, maxTransfers: "2", limit: "8", fast: "1" });
+        // Stage 1: Instant sub-second snapshot preview (0 upstream calls, < 60ms!) with optimal plan selector & booking cutoff
+        const todayNowIso = localTodayIso();
+        const fastQs = new URLSearchParams({ origin, destination, date: dateFrom, dateFrom, dateTo, maxTransfers: "2", limit: "20", fast: "1", optimize: "1", today: todayNowIso });
         try {
           const fastResp = await fetch(apiUrl(`api/sitc/schedules?${fastQs.toString()}`), {
             cache: "no-store",
@@ -4512,8 +4526,8 @@
           if (fastErr?.name === "AbortError" || seq !== state.scheduleSearchSequence) return;
         }
 
-        // Stage 2: Authoritative live supplemental query (runs silently if fast preview already shown)
-        const qs = new URLSearchParams({ origin, destination, date: dateFrom, dateFrom, dateTo, maxTransfers: "2", limit: "8" });
+        // Stage 2: Authoritative live query + official SITC serviceLineCode / Terminal / optimal TS enrichment
+        const qs = new URLSearchParams({ origin, destination, date: dateFrom, dateFrom, dateTo, maxTransfers: "2", limit: "20", optimize: "1", today: todayNowIso });
         const resp = await fetch(apiUrl(`api/sitc/schedules?${qs.toString()}`), {
           cache: "no-store",
           signal: abortCtrl.signal
