@@ -16,12 +16,13 @@ import {
 
 export const TRACKING_CONFIG = Object.freeze({
   MAX_BATCH_SIZE: 100,
-  CONCURRENCY: 2,
-  MIN_SPACING_MS: 1400,
-  RETRY_DELAY_MS: 3200,
-  REQUEST_TIMEOUT_MS: 10_000,
-  CACHE_TTL_MS: 5 * 60 * 1000,
-  UPSTREAM_MAX_PER_MIN: 50,
+  CONCURRENCY: 1,
+  MIN_SPACING_MS: 2200,
+  RETRY_DELAY_MS: 6000,
+  MAX_429_RETRIES: 3,
+  REQUEST_TIMEOUT_MS: 12_000,
+  CACHE_TTL_MS: 10 * 60 * 1000,
+  UPSTREAM_MAX_PER_MIN: 45,
   MAX_CACHE_ENTRIES: 500
 });
 
@@ -214,6 +215,8 @@ export function createTrackingService({
   const detailCache = new Map();
   const upstreamCallTimestamps = [];
   let nextSlotMs = 0;
+  let adaptiveSpacingMs = minSpacingMs;
+  let consecutiveOk = 0;
 
   function checkAndReserveUpstreamQuota() {
     const now = Date.now();
@@ -233,7 +236,7 @@ export function createTrackingService({
     if (minSpacingMs <= 0) return;
     const now = Date.now();
     const scheduled = Math.max(now, nextSlotMs);
-    nextSlotMs = scheduled + minSpacingMs;
+    nextSlotMs = scheduled + adaptiveSpacingMs;
     const waitMs = scheduled - now;
     if (waitMs > 0) {
       await sleep(waitMs, signal);
@@ -263,26 +266,38 @@ export function createTrackingService({
 
   async function callWithRetry(fn, { signal, metrics } = {}) {
     let lastErr = null;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    const maxAttempts = 1 + TRACKING_CONFIG.MAX_429_RETRIES; // 1 initial + up to 3 automatic retries on 429
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       if (signal?.aborted) throw new Error("ABORTED");
       if (attempt > 0) {
-        await sleep(retryDelayMs, signal);
+        const is429 = lastErr?.status === 429 || lastErr?.code === "EBUS_429";
+        // Exponential backoff for SITC WAF 429 cooldown (e.g. 6s -> 12s -> 18s), 1 retry for non-429 errors
+        if (!is429 && attempt >= 2) break;
+        const backoffMs = retryDelayMs > 0 ? retryDelayMs * attempt : 0;
+        if (backoffMs > 0) await sleep(backoffMs, signal);
       }
       await waitPoliteSlot(signal);
       checkAndReserveUpstreamQuota();
       if (metrics) metrics.upstreamRequests += 1;
       try {
-        return await withTimeout(fn(), requestTimeoutMs);
+        const out = await withTimeout(fn(), requestTimeoutMs);
+        consecutiveOk += 1;
+        if (consecutiveOk >= 4 && adaptiveSpacingMs > minSpacingMs) {
+          adaptiveSpacingMs = Math.max(minSpacingMs, adaptiveSpacingMs - 300);
+          consecutiveOk = 0;
+        }
+        return out;
       } catch (err) {
         lastErr = err;
+        consecutiveOk = 0;
         if (err?.code === "TRACKING_UPSTREAM_RATE_CAP" || err?.message === "ABORTED") {
           throw err;
         }
-        // Push global polite cooldown forward when upstream returns HTTP 429
+        // Push global polite cooldown forward & self-throttle spacing when SITC WAF returns HTTP 429
         if ((err?.status === 429 || err?.code === "EBUS_429") && retryDelayMs > 0) {
+          adaptiveSpacingMs = Math.min(3800, Math.max(adaptiveSpacingMs, minSpacingMs) + 700);
           nextSlotMs = Math.max(nextSlotMs, Date.now() + retryDelayMs);
         }
-        // Retry once on transient error (429 / 5xx / timeout / network)
       }
     }
     throw lastErr;

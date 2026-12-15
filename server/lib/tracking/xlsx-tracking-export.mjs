@@ -205,20 +205,22 @@ export function buildTrackingXlsxBuffer(items = []) {
     }
 
     const volText = summarizeContainerVolume(it);
-    const legs = Array.isArray(it.legs) && it.legs.length ? it.legs : [{}];
+    const legs = Array.isArray(it.sailing) && it.sailing.length
+      ? it.sailing
+      : (Array.isArray(it.legs) && it.legs.length ? it.legs : [{}]);
     const baseRemarkParts = [];
     if (it.currentStepLabel && it.currentStepLabel !== "-") baseRemarkParts.push(it.currentStepLabel);
     if (it.remark) baseRemarkParts.push(it.remark);
     const firstLegRemark = baseRemarkParts.join(" · ");
 
     legs.forEach((leg, lIdx) => {
-      const schedEtd = fmtDateOnly(leg.etd);
-      const actualOrEstEtd = fmtDateOnly(leg.atd || leg.etd);
-      const schedEta = fmtDateOnly(leg.eta);
-      const actualOrEstEta = fmtDateOnly(leg.ata || leg.eta);
+      const schedEtd = fmtDateOnly(leg.etd || leg.scheduleETD);
+      const actualOrEstEtd = fmtDateOnly(leg.atd || leg.etd || leg.scheduleETD);
+      const schedEta = fmtDateOnly(leg.eta || leg.scheduleETA);
+      const actualOrEstEta = fmtDateOnly(leg.ata || leg.eta || leg.scheduleETA);
       const etbAtb = fmtDateOnly(leg.atb || leg.etb || leg.ata);
-      const polLabel = String(leg.polEn || leg.pol || leg.polName || "").toUpperCase();
-      const podLabel = String(leg.podEn || leg.pod || leg.podName || "").toUpperCase();
+      const polLabel = String(leg.polNameEn || leg.polEn || leg.polName || leg.pol || "").toUpperCase();
+      const podLabel = String(leg.podNameEn || leg.podEn || leg.podName || leg.pod || "").toUpperCase();
       trackingRows.push([
         lIdx === 0 ? (it.blNo || "") : "",
         lIdx === 0 ? volText : "",
