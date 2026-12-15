@@ -7,6 +7,10 @@
 server/.cache/
 *.log
 
+# Local sensitive test inputs & scratch artifacts (NEVER commit)
+tests/local/
+scratch/
+
 # OS / Editor
 .DS_Store
 node_modules/
