@@ -14,6 +14,7 @@ import {
   verifyUploadedFileBuffer
 } from "./file-security.mjs";
 import { parseVerifiedDocument } from "./document-parser.mjs";
+import { getOcrRuntimeStatus } from "./ocr-engine.mjs";
 import { extractFieldsFromParsedSources } from "./layout-extractor.mjs";
 import { createAiExtractor } from "./ai-extractor.mjs";
 import { buildShipmentDraft } from "../../../assets/shipment-draft.js";
@@ -118,22 +119,39 @@ export function createIntakeService({
   rootDir = process.cwd(),
   getPortsContext = async () => ({ portsMap: {}, activePortCodes: new Set() }),
   aiExtractor = null,
-  env = process.env
+  env = process.env,
+  parseTimeoutMs = INTAKE_LIMITS.PARSE_TIMEOUT_MS,
+  ocrTimeoutMs = INTAKE_LIMITS.OCR_TIMEOUT_MS
 } = {}) {
   const cacheDir = path.join(rootDir, "server/.cache");
   const aiLayer = aiExtractor || createAiExtractor({ env });
 
   function getCapabilities() {
     const aiCap = aiLayer.getCapabilities();
+    const ocrStatus = getOcrRuntimeStatus({ cacheDir, env });
+    const formats = ocrStatus.available
+      ? ["pdf", "xlsx", "csv", "docx", "png", "jpeg", "webp", "eml", "txt", "clipboard_paste"]
+      : ["pdf", "xlsx", "csv", "docx", "eml", "txt", "clipboard_paste"];
+    const privacyNotice = aiCap.enabled
+      ? "资料仅在服务器内存中解析，缺失字段将由已配置的 AI 模型辅助补全，不会落盘存储"
+      : "资料仅在服务器内存中解析，不会用于训练或发送给第三方 AI 服务";
+
     return {
       ok: true,
-      supported_formats: ["pdf", "xlsx", "csv", "docx", "png", "jpeg", "webp", "eml", "txt", "clipboard_paste"],
+      ocr_available: ocrStatus.available,
+      ocr_localized_lang_data: ocrStatus.localized_lang_data,
+      supported_formats: formats,
       limits: {
         max_files: INTAKE_LIMITS.MAX_FILES,
         max_file_mb: Math.round(INTAKE_LIMITS.MAX_FILE_BYTES / 1024 / 1024),
-        max_total_mb: Math.round(INTAKE_LIMITS.MAX_TOTAL_BYTES / 1024 / 1024)
+        max_total_mb: Math.round(INTAKE_LIMITS.MAX_TOTAL_BYTES / 1024 / 1024),
+        max_pdf_pages: INTAKE_LIMITS.MAX_PDF_PAGES,
+        max_image_megapixels: Math.round(INTAKE_LIMITS.MAX_IMAGE_PIXELS / 1_000_000),
+        parse_timeout_ms: parseTimeoutMs,
+        ocr_timeout_ms: ocrTimeoutMs
       },
-      local_ocr_engine: process.platform === "darwin" ? "apple_vision_ane+pdfkit" : "tesseract_wasm_v7",
+      local_ocr_engine: ocrStatus.engine,
+      privacy_notice: privacyNotice,
       ai_provider: {
         enabled: aiCap.enabled,
         provider: aiCap.provider,
@@ -142,7 +160,7 @@ export function createIntakeService({
     };
   }
 
-  async function processIntake({ pastedText = "", uploadedFiles = [], todayIso = null } = {}) {
+  async function processIntakeInner({ pastedText = "", uploadedFiles = [], todayIso = null, runOcrHook = null } = {}) {
     const startedAt = Date.now();
     const cleanPasted = String(pastedText || "").trim();
     if (cleanPasted.length > INTAKE_LIMITS.MAX_TEXT_CHARS) {
@@ -158,6 +176,8 @@ export function createIntakeService({
     const parsedSources = [];
     const provenanceSources = [];
     const imageBuffersForAi = [];
+    const kinds = [];
+    let totalBytes = 0;
     let srcCounter = 0;
 
     // 1. Pasted text source (if provided alongside or without files)
@@ -165,10 +185,12 @@ export function createIntakeService({
       srcCounter += 1;
       const sourceId = `src_${srcCounter}`;
       const textBuf = Buffer.from(cleanPasted, "utf8");
+      totalBytes += textBuf.length;
+      kinds.push("pasted_text");
       const parsed = await parseVerifiedDocument(
         { kind: "text", mime: "text/plain", filename: "pasted_text.txt" },
         textBuf,
-        { cacheDir }
+        { cacheDir, ocrTimeoutMs, env, runOcrHook }
       );
       parsedSources.push({
         source_id: sourceId,
@@ -190,13 +212,15 @@ export function createIntakeService({
       });
     }
 
-    // 2. Uploaded files (verified by Magic Bytes & Zip-Bomb security layer)
+    // 2. Uploaded files (verified by Magic Bytes, Pixel-Bomb & Zip-Bomb security layer)
     for (const fileItem of uploadedFiles) {
       srcCounter += 1;
       const sourceId = `src_${srcCounter}`;
       const buf = Buffer.isBuffer(fileItem.buffer) ? fileItem.buffer : Buffer.from(fileItem.buffer || "");
+      totalBytes += buf.length;
       const verified = verifyUploadedFileBuffer(buf, fileItem.filename, fileItem.mimeType);
-      const parsed = await parseVerifiedDocument(verified, buf, { cacheDir });
+      kinds.push(verified.kind);
+      const parsed = await parseVerifiedDocument(verified, buf, { cacheDir, ocrTimeoutMs, env, runOcrHook });
 
       if (verified.kind === "image") {
         imageBuffersForAi.push({ buffer: buf, mime: verified.mime, source_id: sourceId });
@@ -262,18 +286,42 @@ export function createIntakeService({
       ok: true,
       extraction_mode: extractionMode,
       elapsed_ms: Date.now() - startedAt,
-      draft
+      draft,
+      _audit_meta: {
+        file_count: uploadedFiles.length,
+        total_bytes: totalBytes,
+        kinds
+      }
     };
   }
 
-  async function handleHttpParseRequest(req) {
+  async function processIntake(opts = {}) {
+    const budgetMs = Math.max(1000, Number(opts.parseTimeoutMs || parseTimeoutMs) || INTAKE_LIMITS.PARSE_TIMEOUT_MS);
+    let timer = null;
+    try {
+      return await Promise.race([
+        processIntakeInner(opts),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => {
+            reject(new IntakeSecurityError("PARSE_TIMEOUT", "资料解析超时，请减少页数、压缩图片或直接粘贴文字重试", 504));
+          }, budgetMs);
+          if (typeof timer.unref === "function") timer.unref();
+        })
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  async function handleHttpParseRequest(req, { runOcrHook = null } = {}) {
     const contentType = String(req.headers["content-type"] || "").toLowerCase();
     if (contentType.includes("multipart/form-data")) {
       const { files, fields } = await readMultipartIntakeRequest(req);
       return processIntake({
         pastedText: fields.text || fields.pastedText || "",
         uploadedFiles: files,
-        todayIso: fields.todayIso || null
+        todayIso: fields.todayIso || null,
+        runOcrHook
       });
     }
 
@@ -312,7 +360,8 @@ export function createIntakeService({
     return processIntake({
       pastedText: body.text || body.pastedText || "",
       uploadedFiles,
-      todayIso: body.todayIso || null
+      todayIso: body.todayIso || null,
+      runOcrHook
     });
   }
 
