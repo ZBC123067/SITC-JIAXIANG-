@@ -91,13 +91,15 @@
     const rates = globalThis.SitcRates;
     const route = { ...context };
     const t = (zh, en) => route.lang === "en" ? en : zh;
-    const ports = dataset.ports || {};
+    const pol = rates.originCode(route);
+    const ports = rates.ratePorts(dataset, pol);
     const port = key => {
       const item = ports[key];
       return item ? t(item.zh, item.en) || item.zh || item.en || key : key;
     };
     const portLabel = key => [port(key), ports[key]?.code].filter(Boolean).join(" · ");
-    const origin = port(dataset.origin || "Shanghai") || t("上海", "Shanghai");
+    const originInfo = rates.originPorts[pol];
+    const origin = originInfo ? t(originInfo.zh, originInfo.en) : pol;
     const names = {
       service: t("航线", "Service"), via: t("运输路径", "Route"),
       delivery: t("交付方式", "Delivery"), commodity: t("货类", "Commodity")
@@ -178,9 +180,9 @@
       ).join("")}</fieldset>`;
     }
     function renderConditions(dateChanged = false) {
-      const base = dataset.base_rates?.[route.destination];
+      const base = pol === "CNSHA" && dataset.base_rates?.[route.destination];
       const periods = [...(dataset.base_rate_periods || []), ...(dataset.special_rate_periods || [])]
-        .filter(row => row.destination === route.destination && (!route.etd ||
+        .filter(row => rates.originCode(row) === pol && row.destination === route.destination && (!route.etd ||
           ((!row.valid_from || row.valid_from <= route.etd) && (!row.valid_to || row.valid_to >= route.etd))));
       if (base) periods.push(base);
       conditions.innerHTML = Object.entries(names).map(([key, label]) => {
@@ -217,7 +219,7 @@
     conditions.addEventListener("change", event => setRoute(event.target.name, event.target.value));
     const destination = find("#rq-port");
     if (destination) {
-      const grouped = dataset.destination_groups?.flatMap(group => group.ports) || [];
+      const grouped = pol === "CNSHA" ? dataset.destination_groups?.flatMap(group => group.ports) || [] : Object.keys(ports);
       const options = unique(grouped.length ? grouped : Object.keys(ports))
         .filter(key => ports[key] && key !== dataset.origin)
         .map(key => ({

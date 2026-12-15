@@ -37,7 +37,7 @@
 <link rel="stylesheet" href="./assets/admin-ilog.css?v=24">
 <link rel="stylesheet" href="./assets/admin-rates.css?v=2">
 <link rel="stylesheet" href="./assets/rate-quote.css?v=1">
-<link rel="stylesheet" href="./assets/rate-import.css?v=2">
+<link rel="stylesheet" href="./assets/rate-import.css?v=3">
 </head>
 <body class="admin-console">
 <div class="setup-banner hidden" id="setupBanner">Supabase 尚未配置。请先按 README 完成云端初始化并填写 assets/config.js。</div>
@@ -84,7 +84,7 @@
     <div class="rates-heading">
       <div>
         <h2 id="ratesTitle">市场价</h2>
-        <p id="ratesStatus" role="status">按开船日匹配上海出口运价，发布后可在订舱时试算。</p>
+        <p id="ratesStatus" role="status">按起运港、目的港和开船日匹配运价。发布后客户可试算。</p>
       </div>
       <div class="actions">
         <div id="rateImportHost"></div>
@@ -100,6 +100,13 @@
       <button data-market="tiers" aria-pressed="false">重量附加</button>
     </div>
     <div class="rates-filter">
+      <fieldset class="r-checks" id="ratesOrigin">
+        <legend>起运港</legend>
+        <label><input type="radio" name="rates-origin" value="CNSHA" checked>上海</label>
+        <label><input type="radio" name="rates-origin" value="MYBKI">亚庇</label>
+        <label><input type="radio" name="rates-origin" value="MYBTU">民都鲁</label>
+        <label><input type="radio" name="rates-origin" value="MYKCH">古晋</label>
+      </fieldset>
       <label class="rates-search">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
         <input type="search" id="ratesSearch" placeholder="搜索港口、代码或航线" aria-label="搜索港口、代码或航线">
@@ -114,7 +121,10 @@
     <form id="ratesForm" novalidate autocomplete="off"></form>
   </dialog>
 </section>
-<section class="tab" inert id="tab-agreements" role="tabpanel" aria-labelledby="nav-agreements"><div class="panel wide"><div class="panel-head"><div><h2>客户协议</h2><p>按协议号设置有效期、各目的港运价和价格期。</p></div><button class="primary small" id="addAgreementButton">新增客户协议</button></div><div id="agreementList"></div></div></section>
+<section class="tab" inert id="tab-agreements" role="tabpanel" aria-labelledby="nav-agreements"><div class="panel wide"><div class="panel-head"><div><h2>客户协议</h2><p>按协议号设置有效期、各目的港运价和价格期。</p></div><div class="actions">
+  <button type="button" class="secondary small" id="importAgreement" aria-haspopup="dialog">导入协议表</button>
+  <button class="primary small" id="addAgreementButton">新增客户协议</button>
+</div></div><div id="agreementList"></div></div></section>
 <section class="tab" inert id="tab-schedules" role="tabpanel" aria-labelledby="nav-schedules"><div class="panel wide"><div class="panel-head"><div><h2>船期维护</h2><p>按目的港编辑航程方案和船段，在「概览」中保存或发布。</p></div><button class="primary small" id="addScheduleButton">新增船期</button></div><div id="scheduleEditor"></div></div></section>
 <section class="tab" inert id="tab-bookings" role="tabpanel" aria-labelledby="nav-bookings"><div class="panel wide"><div class="panel-head"><div><h2>订舱申请</h2><p>查看客户资料、邮件状态和处理进度。</p></div><div class="inline-actions"><select id="bookingStatusFilter" aria-label="筛选处理状态"><option value="all">全部状态</option><option value="new">新申请</option><option value="confirmed">已确认</option><option value="rejected">已拒绝</option><option value="completed">已完成</option></select><button class="secondary small" id="refreshBookingsButton">刷新</button><button class="primary small" id="exportBookingsButton">导出 CSV</button></div></div><div class="booking-admin-layout"><div class="table-scroll"><table><thead><tr><th>临时 B/L</th><th>申请号</th><th>提交时间</th><th>航线</th><th>客户 / 协议</th><th>箱量</th><th>发货人</th><th>联系人</th><th>邮件</th><th>状态</th><th>操作</th></tr></thead><tbody id="bookingsBody"></tbody></table><p class="table-empty" id="bookingsEmpty" hidden>暂无符合条件的订舱申请</p></div><aside class="booking-detail" id="bookingDetail" aria-label="订舱申请详情" hidden></aside></div></div></section>
 <section class="tab" inert id="tab-settings" role="tabpanel" aria-labelledby="nav-settings">
@@ -252,9 +262,10 @@
 </main>
 <div class="toast" id="toast"></div>
 </div>
-  <script src="./assets/rate-engine.js?v=1"></script>
-  <script src="./assets/rate-quote.js?v=1"></script>
-  <script src="./assets/admin-rates.js?v=2"></script>
-  <script src="./assets/rate-import.js?v=1"></script>
-  <script src="./assets/admin.js?v=29"></script>
+  <script src="./assets/rate-engine.js?v=2"></script>
+  <script src="./assets/rate-quote.js?v=2"></script>
+  <script src="./assets/admin-rates.js?v=3"></script>
+  <script src="./assets/rate-import.js?v=2"></script>
+  <script src="./assets/admin-agreement-import.js?v=1"></script>
+  <script src="./assets/admin.js?v=30"></script>
 </body></html>

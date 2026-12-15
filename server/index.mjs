@@ -5,6 +5,7 @@ import { basename, extname, isAbsolute, join, relative, resolve, sep } from "nod
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { searchSitcPorts } from "./sitc-ports.mjs";
 import { searchSitcSchedules } from "./sitc-schedules.mjs";
+import { createLiveApi } from "./lib/live-api-router.mjs";
 import { createSitcBookingProvider, SitcBookingError } from "./sitc-booking.mjs";
 import { createIlogWriteback, IlogWritebackError } from "./ilog-writeback.mjs";
 import { createIlogSessions } from "./ilog-api.mjs";
@@ -816,10 +817,23 @@ async function handleSitcLookup(request, response, url, options) {
 
 export function createIlogServer({ rootDir = projectRoot, requestProvider = fetch, ...settings }) {
   const options = { ...settings, requestProvider, ilogSessions: createIlogSessions(settings.store?.loginVault) };
+  async function publicRpc(name, args) {
+    const result = await requestProvider(options.supabaseUrl + "/rest/v1/rpc/" + name, {
+      method: "POST", headers: { apikey: options.supabasePublishableKey, "content-type": "application/json" },
+      body: JSON.stringify(args), redirect: "error", signal: AbortSignal.timeout(10000)
+    });
+    if (!result.ok) throw new Error("Public price lookup failed");
+    return result.json();
+  }
+  const live = createLiveApi({
+    rootDir, requestProvider, readJson, sendJson, ...settings.live, preview: Boolean(settings.preview),
+    publishedAgreement: code => publicRpc("lookup_agreement", { p_code: code }),
+    publishedDataset: () => publicRpc("get_public_dataset", {})
+  });
   if (!options.preview && options.store?.forAccount) {
     options.ebookingStore = createEbookingStore(options.store.query);
   }
-  return createServer({ requestTimeout: 15000 }, async (request, response) => {
+  const server = createServer({ requestTimeout: 15000 }, async (request, response) => {
     response.setHeader("x-content-type-options", "nosniff");
     response.setHeader("referrer-policy", "strict-origin-when-cross-origin");
     try {
@@ -839,6 +853,12 @@ export function createIlogServer({ rootDir = projectRoot, requestProvider = fetc
         await handleBookingOptions(request, response, url, options);
       } else if (path === "/api/sitc/ports" || path === "/api/sitc/schedules") {
         await handleSitcLookup(request, response, url, options);
+      } else if (live.handles(path)) {
+        checkOrigin(request, options.preview ? previewOrigin(request) : options.publicOrigin);
+        const adminRate = path.startsWith("/api/rates/") ||
+          (path.startsWith("/api/agreements") && path !== "/api/agreements/lookup");
+        if (!options.preview && adminRate) await requireAdmin(request, options);
+        await live.handle(request, response, url);
       } else if (path.startsWith("/api/")) {
         await handleApi(request, response, path, options);
       } else if (pageRequest && ["/admin-ilog.html", "/admin-writebacks.html/admin.html"].includes(path)) {
@@ -869,6 +889,8 @@ export function createIlogServer({ rootDir = projectRoot, requestProvider = fetc
       }
     }
   });
+  if (settings.syncLive) server.once("listening", () => live.startSync(server));
+  return server;
 }
 
 function requiredEnv(name) {
@@ -963,7 +985,7 @@ async function start() {
     });
     ebooking = { store: ebookingStore, sessions: ebookingSessions, auth: ebookingAuth };
   }
-  const server = createIlogServer({ ...options, store, sitcBooking, assistantBrowser, ebooking });
+  const server = createIlogServer({ ...options, store, sitcBooking, assistantBrowser, ebooking, syncLive: true });
   server.once("error", async error => {
     await store.close();
     console.error(error.code === "EADDRINUSE" ? "端口已被占用，请设置其他 PORT。" : "无法启动 HTTP 服务。");

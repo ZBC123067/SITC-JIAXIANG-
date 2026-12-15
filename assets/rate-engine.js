@@ -2,6 +2,22 @@
   'use strict';
 
   const BOXES = ['20GP', '40GP', '40HC'];
+  const originPorts = Object.freeze({
+    CNSHA: { zh: '上海', en: 'Shanghai' }, MYBKI: { zh: '亚庇', en: 'Kota Kinabalu' },
+    MYBTU: { zh: '民都鲁', en: 'Bintulu' }, MYKCH: { zh: '古晋', en: 'Kuching' }
+  });
+  // Legacy rows and agreements have Shanghai as their implicit origin.
+  const originCode = row => String(row?.origin_code || 'CNSHA').trim().toUpperCase();
+  function ratePorts(dataset, origin) {
+    if (origin === 'CNSHA') return dataset.ports || {};
+    const result = {};
+    for (const port of Object.values(dataset.ports || {})) {
+      if (port.code && port.code !== origin) result[port.code] = port;
+    }
+    Object.assign(result, dataset.rate_ports);
+    delete result[origin];
+    return result;
+  }
   const SCOPE = ['service', 'via', 'delivery', 'commodity'];
   const text = value => String(value ?? '').normalize('NFKC').trim();
   const message = (context, zh, en) => context.lang === 'en' ? en : zh;
@@ -91,7 +107,7 @@
     };
     const rows = Array.isArray(periods) ? periods : [];
     for (const row of rows) {
-      if (!row?.destination || row.destination !== context.destination) continue;
+      if (!row?.destination || row.destination !== context.destination || originCode(row) !== originCode(context)) continue;
       if (family && row.applies_to && !row.applies_to.includes(family)) continue;
       const scope = SCOPE.filter(key => text(row[key]));
       if (scope.some(key => text(context[key]) && condition(key, row[key]) !== condition(key, context[key]))) continue;
@@ -124,7 +140,7 @@
       return { status: 'on_request', notes: [message(context, '匹配到多条运价，请单票确认', 'Multiple matching rates. Please request a quote.')] };
     }
     if (matches.length) return { row: matches[0].rows[0].row };
-    if (fallback) return selectRate([{ ...fallback, destination: context.destination }], context);
+    if (fallback && originCode(fallback) === originCode(context)) return selectRate([{ ...fallback, destination: context.destination }], context);
     return { status: 'on_request', notes: [message(context, '暂无适用运价，请单票确认', 'No applicable rate. Please request a quote.')] };
   }
 
@@ -168,7 +184,7 @@
       const ref = typeof row.base_ref === 'string' ? { destination: row.base_ref } : row.base_ref;
       if (!ref?.destination) return fail('请确认基港', 'Please confirm the base port.');
       const base = resolveGeneralRate(dataset, {
-        ...ref, etd: context.etd, lang: context.lang, agreement: context.agreement,
+        ...ref, origin_code: originCode(context), etd: context.etd, lang: context.lang, agreement: context.agreement,
       }, visited);
       if (BOXES.every(key => base.of[key] == null)) {
         return generalResult(row, 'on_request', [message(context, '基港价格待确认', 'Base rate unavailable.'), ...base.notes]);
@@ -352,6 +368,6 @@
 
   root.SitcRates = Object.freeze({
     defaultSpecs, defaultTiers, parseRateText, parseLssText, resolveGeneralRate, classifyOog, quoteSpecial,
-    normalizeCondition: condition,
+    normalizeCondition: condition, originCode, originPorts, ratePorts,
   });
 })(globalThis);
