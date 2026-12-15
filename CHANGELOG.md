@@ -25,7 +25,7 @@
 ### 部署与升级
 
 - 新增 Node.js 服务、本机预览数据库和 Windows 启动脚本。统一前后台版本标识，修复部署检查引用旧版 Service Worker 导致的误报。静态检查共 7 项。
-- **从静态站升级**　GitHub Pages 继续提供前端。需要登录、查舱或 iLog 接口时，请参阅 [运行说明](README.md#选择运行方式) 和 [服务器部署指南](docs/server-deployment.md)。
+- **从静态站升级**　GitHub Pages 继续提供前端。需要登录、查舱或 iLog 接口时，请参阅 [运行说明](README.zh-CN.md#选择运行方式) 和 [服务器部署指南](docs/server-deployment.md)。
 - **升级已有服务**　先备份本机数据目录或生产数据库及对应加密密钥。停止旧服务，执行 `npm ci` 后按原模式重启。服务启动时执行 [数据库初始化脚本](database/ilog.sql)。旧回执缺少作业单标识时，先核对原单。
 - **验收**　运行 `npm test` 和 `npm run test:browser`。发布后打开 [部署检查页](https://zbc123067.github.io/SITC-JIAXIANG-/deploy-check.html)，核对版本与检查结果。生产登录和真实业务接口需单独验收。
 
@@ -47,4 +47,4 @@
 | V1.9–V1.9.3 | 优化深色地图、航线切换、中转航段展示、报价复制和双语 Excel 导出。 |
 | V1.7–V1.8 | 调整临时提单号与协议价导出，在首页内联订舱和账号样式。 |
 
-早期的邮件路由、旧数据库迁移和单文件上传说明仅作为历史记录保留。当前安装步骤见 [README](README.md)。
+早期的邮件路由、旧数据库迁移和单文件上传说明仅作为历史记录保留。当前安装步骤见 [README](README.zh-CN.md)。
