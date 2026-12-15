@@ -1,8 +1,8 @@
-/* SITC JIAXIANG Booking · shared mobile shell · SITC_MOBILE_BUILD_V18 */
+/* SITC JIAXIANG Booking · shared mobile shell · SITC_MOBILE_BUILD_V18.1.0 */
 (() => {
   "use strict";
 
-  const BUILD = "V18";
+  const BUILD = "V18.1.0";
   window.SITC_MOBILE_BUILD = BUILD;
   document.documentElement.dataset.sitcBuild = BUILD;
 
@@ -15,22 +15,21 @@
 
   const I18N = {
     zh: {
-      subtitle: "手机订舱工作台",
       routeLabel: "当前查询航线",
+      services: "功能切换",
       search: "查询",
       map: "地图",
       tracking: "跟踪",
       booking: "订舱",
       account: "我的",
       more: "更多功能",
-      language: "English",
-      languageHint: "切换界面语言",
-      theme: "外观模式",
-      themeHint: "浅色 / 深色",
-      rateExport: "运价 Excel",
-      rateExportHint: "表价或协议价",
-      scheduleExport: "船期 Excel",
-      scheduleExportHint: "导出全部方案",
+      rateExport: "导出运价表",
+      scheduleExport: "导出船期表",
+      scheduleExportHint: "全部目的港，含中转",
+      ebooking: "网上订舱",
+      ebookingHint: "e-booking 账号与我的订舱",
+      ilog: "ILOG",
+      ilogHint: "补料预检并写入 iLog",
       admin: "管理后台",
       adminHint: "维护数据与客户",
       install: "安装 SITC JIAXIANG 订舱",
@@ -43,22 +42,21 @@
       close: "关闭"
     },
     en: {
-      subtitle: "Mobile booking workspace",
       routeLabel: "Current route",
+      services: "Services",
       search: "Search",
       map: "Map",
       tracking: "Track",
       booking: "Booking",
       account: "Me",
       more: "More",
-      language: "中文",
-      languageHint: "Switch interface language",
-      theme: "Appearance",
-      themeHint: "Light / dark mode",
-      rateExport: "Rate Excel",
-      rateExportHint: "Tariff or agreement",
-      scheduleExport: "Schedule Excel",
-      scheduleExportHint: "Export all options",
+      rateExport: "Export rates",
+      scheduleExport: "Export schedules",
+      scheduleExportHint: "All destinations",
+      ebooking: "e-booking",
+      ebookingHint: "Accounts and my bookings",
+      ilog: "ILOG",
+      ilogHint: "Check details and write to iLog",
       admin: "Admin console",
       adminHint: "Manage data and customers",
       install: "Install SITC JIAXIANG Booking",
@@ -95,8 +93,6 @@
       booking: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"></path><path d="M16 3v4"></path></svg>',
       account: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"></circle><path d="M5 20c.8-4 3.2-6 7-6s6.2 2 7 6"></path></svg>',
       more: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle></svg>',
-      globe: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"></path></svg>',
-      theme: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>',
       excel: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5zM15 3v5h5M8 11h8M8 15h8"></path></svg>',
       admin: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.4 1a7 7 0 0 0-1.7-1L14.5 3h-5L9 6.1a7 7 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.5a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.4-1a7 7 0 0 0 1.7 1l.5 3.1h5l.5-3.1a7 7 0 0 0 1.7-1l2.4 1 2-3.4-2-1.5a7 7 0 0 0 .1-1Z"></path></svg>',
       install: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M8 11l4 4 4-4M5 20h14"></path></svg>'
@@ -107,24 +103,21 @@
   function buildShell() {
     if ($("mobileAppHeader")) return;
 
-    const adminHref = new URL("./admin.html?build=v18", document.baseURI).href;
+    const adminHref = new URL(`./admin.html?build=${BUILD}`, document.baseURI).href;
 
     const header = document.createElement("header");
     header.id = "mobileAppHeader";
     header.className = "mobile-app-header";
     header.innerHTML = `
       <div class="mobile-header-row">
-        <div class="mobile-brand">
-          <div class="mobile-brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 40 40"><path d="M8 25.5h24l-4.5 6.2H12.5L8 25.5Z"></path><path d="M13 12.5h4.6v11H13zM19.3 8h4.6v15.5h-4.6zM25.6 14.5h4.4v9h-4.4z"></path><path class="stroke" d="M7 23.5h26"></path></svg>
-          </div>
-          <div class="mobile-brand-copy"><strong>SITC JIAXIANG <i class="mobile-build-badge">V18</i></strong><small id="mobileSubtitle"></small></div>
+        <div class="mobile-brand sitc-brand">
+          <span class="mobile-brand-mark sitc-brand-mark" aria-hidden="true"></span>
+          <div class="mobile-brand-copy"><strong>SITC JIAXIANG</strong></div>
         </div>
         <div class="mobile-header-actions">
-          <button class="mobile-header-button" id="mobileLanguageButton" type="button" aria-label="Language"><span id="mobileLanguageText">EN</span></button>
-          <button class="mobile-header-button" id="mobileThemeButton" type="button" aria-label="Theme">${icon("theme")}</button>
-          <a class="mobile-header-button mobile-admin-link" id="mobileAdminLink" href="${adminHref}" aria-label="Admin">${icon("admin")}</a>
           <button class="mobile-header-button" id="mobileMoreButton" type="button" aria-label="More">${icon("more")}</button>
+          <div class="preference-controls" id="mobilePreferences"></div>
+          <a class="mobile-header-button mobile-admin-link" id="mobileAdminLink" href="${adminHref}" aria-label="Admin">${icon("admin")}</a>
         </div>
       </div>
       <nav class="mobile-primary-nav" id="mobilePrimaryNav" aria-label="Primary services">
@@ -132,13 +125,22 @@
         <button class="mobile-primary-tab" type="button" data-mobile-action="tracking">${icon("tracking")}<span data-mobile-label="tracking"></span></button>
       </nav>`;
 
+    const preferences = header.querySelector("#mobilePreferences");
+    for (const [sourceId, mobileId] of [["languageButton", "mobileLanguageButton"], ["themeButton", "mobileThemeButton"]]) {
+      const source = $(sourceId);
+      if (!source) continue;
+      const button = source.cloneNode(true);
+      button.id = mobileId;
+      button.addEventListener("click", () => source.click());
+      preferences.append(button);
+    }
+
     const context = document.createElement("button");
     context.id = "mobileMapContext";
     context.className = "mobile-map-context";
     context.type = "button";
     context.innerHTML = `
-      <span class="mobile-map-context-copy"><small id="mobileRouteLabel"></small><strong id="mobileRouteText">Kuching → Shanghai</strong></span>
-      <span class="mobile-map-context-badge" id="mobileRouteBadge">CVM</span>`;
+      <span class="mobile-map-context-copy"><small id="mobileRouteLabel"></small><strong id="mobileRouteText">—</strong></span>`;
 
     const tabbar = document.createElement("nav");
     tabbar.id = "mobileTabbar";
@@ -161,10 +163,10 @@
       <section class="mobile-more-sheet" role="dialog" aria-modal="true" aria-labelledby="mobileMoreTitle">
         <div class="mobile-more-head"><strong id="mobileMoreTitle"></strong><button class="mobile-sheet-close" id="mobileMoreClose" type="button" aria-label="Close">×</button></div>
         <div class="mobile-more-grid">
-          <button class="mobile-more-action" type="button" data-action="language">${icon("globe")}<strong data-more-title="language"></strong><small data-more-hint="language"></small></button>
-          <button class="mobile-more-action" type="button" data-action="theme">${icon("theme")}<strong data-more-title="theme"></strong><small data-more-hint="theme"></small></button>
-          <button class="mobile-more-action" type="button" data-action="rate-export">${icon("excel")}<strong data-more-title="rateExport"></strong><small data-more-hint="rateExport"></small></button>
+          <button class="mobile-more-action" type="button" data-action="rate-export">${icon("excel")}<strong data-more-title="rateExport"></strong><small id="mobileRateExportHint"></small></button>
           <button class="mobile-more-action" type="button" data-action="schedule-export">${icon("excel")}<strong data-more-title="scheduleExport"></strong><small data-more-hint="scheduleExport"></small></button>
+          <button class="mobile-more-action" type="button" data-action="ebooking">${icon("tracking")}<strong data-more-title="ebooking"></strong><small data-more-hint="ebooking"></small></button>
+          <button class="mobile-more-action" type="button" data-action="ilog">${icon("tracking")}<strong data-more-title="ilog"></strong><small data-more-hint="ilog"></small></button>
           <button class="mobile-more-action" type="button" data-action="admin">${icon("admin")}<strong data-more-title="admin"></strong><small data-more-hint="admin"></small></button>
           <button class="mobile-more-action" type="button" data-action="install">${icon("install")}<strong data-more-title="install"></strong><small data-more-hint="install"></small></button>
         </div>
@@ -188,18 +190,19 @@
 
   function updateTranslations() {
     if (!$("mobileAppHeader")) return;
-    const zh = langKey() === "zh";
     const setText = (id, value) => {
       const element = $(id);
       if (element) element.textContent = value;
     };
-    setText("mobileSubtitle", tr("subtitle"));
     setText("mobileRouteLabel", tr("routeLabel"));
-    setText("mobileLanguageText", zh ? "EN" : "中");
     setText("mobileMoreTitle", tr("more"));
     setText("mobileInstallCopy", tr("installBanner"));
     setText("mobileInstallAction", tr("installAction"));
     $("mobileInstallDismiss")?.setAttribute("aria-label", tr("close"));
+    $("mobileMoreButton")?.setAttribute("aria-label", tr("more"));
+    $("mobileMoreClose")?.setAttribute("aria-label", tr("close"));
+    $("mobilePrimaryNav")?.setAttribute("aria-label", tr("services"));
+    $("mobileTabbar")?.setAttribute("aria-label", tr("services"));
     $("mobileAdminLink")?.setAttribute("aria-label", tr("admin"));
     $("mobileAdminLink")?.setAttribute("title", tr("admin"));
 
@@ -224,7 +227,7 @@
   }
 
   function updateRouteContext() {
-    const origin = selectedText($("originSelect")) || "Kuching";
+    const origin = selectedText($("originSelect")) || "—";
     const destination = selectedText($("destinationSelect")) || "—";
     const title = $("floatTitle")?.textContent?.trim();
     const routeText = $("mobileRouteText");
@@ -232,11 +235,6 @@
       routeText.textContent = title && $("floatingCard")?.classList.contains("show")
         ? title
         : `${origin} → ${destination}`;
-    }
-    const sub = $("floatSub")?.textContent || "";
-    const routeBadge = $("mobileRouteBadge");
-    if (routeBadge) {
-      routeBadge.textContent = /direct|直达/i.test(sub) ? (langKey() === "zh" ? "直达" : "DIRECT") : "CVM";
     }
   }
 
@@ -284,9 +282,9 @@
         boxShadow: "0 12px 36px rgba(0,0,0,.22)",
         backdropFilter: "blur(18px)",
         WebkitBackdropFilter: "blur(18px)",
-        fontSize: "11px",
-        fontWeight: "750",
-        lineHeight: "1.45",
+        fontSize: "var(--text-note)",
+        fontWeight: "var(--weight-medium)",
+        lineHeight: "var(--leading-tight)",
         textAlign: "center",
         transform: "translate(-50%,18px)",
         opacity: "0",
@@ -357,9 +355,7 @@
         setMobileScreen("tracking");
         break;
       case "booking": {
-        // The legacy button is disabled while the tracking view is active.
-        // Restore the shared schedule view first, then evaluate the current
-        // selection so a valid sailing can be booked from any mobile tab.
+        // The legacy booking action needs a selected sailing in the schedule view.
         setMobileScreen("search");
         setTimeout(() => {
           const bookingButton = $("bookingButton");
@@ -384,13 +380,13 @@
 
   function handleMoreAction(action) {
     switch (action) {
-      case "language":
-        toggleMobileLanguage();
+      case "ebooking":
         closeMore();
+        $("ebookingButton")?.click();
         break;
-      case "theme":
-        $("themeButton")?.click();
+      case "ilog":
         closeMore();
+        $("ilogWritebackButton")?.click();
         break;
       case "rate-export":
         $("exportAgreementExcelButton")?.click();
@@ -401,7 +397,7 @@
         closeMore();
         break;
       case "admin":
-        location.href = new URL("./admin.html?build=v18", document.baseURI).href;
+        location.href = new URL(`./admin.html?build=${BUILD}`, document.baseURI).href;
         break;
       case "install":
         requestInstall();
@@ -411,37 +407,7 @@
     }
   }
 
-  function toggleMobileLanguage() {
-    const before = document.documentElement.lang.toLowerCase().startsWith("zh") ? "zh" : "en";
-    const next = before === "zh" ? "en" : "zh";
-    const legacyButton = $("languageButton");
-
-    // Use the desktop handler first so both layouts continue sharing the same
-    // translation state and business logic.
-    legacyButton?.click();
-    setTimeout(() => {
-      const after = document.documentElement.lang.toLowerCase().startsWith("zh") ? "zh" : "en";
-      if (after !== before) {
-        updateTranslations();
-        return;
-      }
-
-      // Some mobile browsers can expose the external shell before the long
-      // inline app has completed event binding. Persisting the same state and
-      // reloading once makes the switch reliable without duplicating datasets.
-      localStorage.setItem("sitc-lang", next);
-      const url = new URL(location.href);
-      url.searchParams.set("lang", next);
-      url.searchParams.set("build", "v16");
-      location.replace(url.href);
-    }, 80);
-  }
-
   function bindEvents() {
-    $("mobileLanguageButton")?.addEventListener("click", toggleMobileLanguage);
-    $("mobileThemeButton")?.addEventListener("click", () => {
-      $("themeButton")?.click();
-    });
     $("mobileMoreButton")?.addEventListener("click", openMore);
     $("mobileMoreClose")?.addEventListener("click", closeMore);
     $("mobileMoreBackdrop")?.addEventListener("click", (event) => {
@@ -493,7 +459,6 @@
     });
 
     mobileQuery.addEventListener?.("change", (event) => {
-      syncMobileOnlyUi();
       if (event.matches) {
         document.body.dataset.mobileScreen = lastMobileScreen;
         updateRouteContext();
@@ -506,6 +471,17 @@
   }
 
   function observeLegacyUI() {
+    const rates = $("exportAgreementExcelButton");
+    const shortcut = document.querySelector('[data-action="rate-export"]');
+    if (rates && shortcut) {
+      const syncRateShortcut = () => {
+        shortcut.disabled = rates.disabled;
+        $("mobileRateExportHint").textContent = $("rateExportHint").textContent;
+      };
+      syncRateShortcut();
+      new MutationObserver(syncRateShortcut).observe(rates, { childList: true, subtree: true, attributeFilter: ["disabled"] });
+    }
+
     const htmlObserver = new MutationObserver(updateTranslations);
     htmlObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
 
@@ -539,15 +515,10 @@
     }
   }
 
-  function syncMobileOnlyUi() {
-    const cvmCard = $("cvmRouteCard");
-    if (cvmCard) cvmCard.hidden = mobileQuery.matches;
-  }
-
   function registerServiceWorker() {
     if (!("serviceWorker" in navigator) || location.protocol === "file:") return;
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("./service-worker.js?v=18", { updateViaCache: "none" }).catch((error) => {
+      navigator.serviceWorker.register("./service-worker.js?v=18.5", { updateViaCache: "none" }).catch((error) => {
         console.warn("SITC JIAXIANG Booking service worker registration failed", error);
       });
     });
@@ -555,7 +526,6 @@
 
   function init() {
     buildShell();
-    syncMobileOnlyUi();
     updateTranslations();
     updateRouteContext();
     bindEvents();

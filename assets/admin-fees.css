@@ -1,0 +1,102 @@
+/* Monthly checks, Hong Kong fee templates and their server-backed receipts share the existing iLog panel. */
+#writeback-fees {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  --fee-border: color-mix(in srgb, var(--muted) 48%, var(--line));
+}
+#writeback-fees :is(.fee-stack, .fee-block, .fee-category, .fee-line, .fee-result),
+#writeback-fees.fee-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+#writeback-fees :is(.fee-stack, .fee-grid, .fee-block, .fee-line, .fee-row, .fee-source, .writeback-target) > * {
+  min-width: 0;
+}
+#writeback-fees :is(.fee-row, .fee-tabs, .fee-progress, .fee-sales) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+#writeback-fees .fee-progress:not(.active):has(.message:empty) { display: none; }
+#writeback-fees .fee-progress { justify-content: space-between; }
+#writeback-fees .fee-progress.active {
+  position: sticky;
+  z-index: 4;
+  top: 0;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+#writeback-fees :is(.message, .fee-totals, h3, .fee-warning, .writeback-materials) { margin: 0; }
+#writeback-fees :is(.writeback-account, .fee-totals) { color: var(--text); }
+#writeback-fees .fee-totals { font-size: var(--text-label); }
+#writeback-fees .fee-sales { gap: 0 18px; max-height: 240px; overflow: auto; margin-top: 8px; }
+#writeback-fees .writeback-materials .fee-row { margin-top: 8px; }
+#writeback-fees .writeback-confirm input,
+#writeback-fees .writeback-target input { min-width: 18px; flex: none; }
+#writeback-fees .writeback-target label { max-width: 100%; }
+#writeback-fees .secondary[aria-pressed="true"] {
+  background: var(--ilog-selection);
+  color: color-mix(in srgb, var(--ilog-action) 58%, var(--text));
+  border-color: var(--ilog-action);
+}
+#writeback-fees .fee-grid,
+#writeback-fees .fee-prices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  align-items: start;
+  gap: 12px 18px;
+}
+#writeback-fees .fee-source { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+#writeback-fees .fee-source > .ilog-field { flex: 1 1 280px; max-width: 480px; }
+#writeback-fees .fee-prices { grid-template-columns: 90px repeat(4, minmax(0, 1fr)); }
+#writeback-fees .fee-prices > span { align-self: center; font-size: var(--text-label); font-weight: var(--weight-semibold); }
+#writeback-fees .fee-category { border-top: 1px solid var(--line); padding-top: 12px; }
+#writeback-fees .fee-line { border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+#writeback-fees textarea { resize: vertical; font-family: var(--font-mono); border-color: var(--writeback-field-line); }
+#writeback-fees textarea[aria-invalid="true"] { border-color: var(--ilog-error-text); }
+#writeback-fees .fee-drop {
+  display: grid;
+  gap: 6px;
+  place-content: center;
+  padding: 24px 14px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px dashed var(--fee-border);
+  white-space: normal;
+  cursor: pointer;
+}
+#writeback-fees .fee-drop span { color: var(--muted); font-weight: var(--weight-regular); font-size: var(--text-note); }
+#writeback-fees .fee-drop:is(:hover, .dragging) { background: var(--ilog-selection); border-color: var(--blue); }
+#writeback-fees .fee-file { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+#writeback-fees .fee-file > div { flex: 1 1 220px; min-width: 0; }
+#writeback-fees progress { max-width: 100%; height: 8px; accent-color: var(--ilog-action); }
+#writeback-fees .table-scroll { max-height: min(580px, 64vh); }
+#writeback-fees th { color: var(--muted); background: color-mix(in srgb, var(--muted) 7%, var(--surface)); }
+#writeback-fees td { vertical-align: middle; overflow-wrap: anywhere; }
+#writeback-fees tr:last-child td { border-bottom: 0; }
+#writeback-fees td:has(.fee-result) { min-width: 194px; }
+#writeback-fees .fee-result { justify-items: start; gap: 4px; }
+#writeback-fees .fee-result strong { max-width: 100%; }
+#writeback-fees td:has(.fee-breakdown) { min-width: 150px; }
+#writeback-fees td:has(> div > strong) { min-width: 144px; }
+#writeback-fees .fee-breakdown summary { padding-block: 6px; cursor: pointer; font-weight: var(--weight-medium); }
+#writeback-fees .fee-breakdown[open] > div { padding: 5px 0; }
+#writeback-fees .fee-numbers { white-space: nowrap; }
+#writeback-fees .fee-warning { color: color-mix(in srgb, var(--orange) 55%, var(--text)); font-size: var(--text-note); }
+#writeback-fees .writeback-state[data-state="matched"] { background: var(--ilog-selection); color: var(--text); }
+#writeback-fees .fee-of { min-width: 112px; max-width: 184px; }
+#writeback-fees .fee-of label { font-size: var(--text-note); }
+
+@media (max-width: 840px), (max-width: 1180px) and (hover: none) and (pointer: coarse) {
+  #writeback-fees .fee-grid { grid-template-columns: minmax(0, 1fr); }
+  #writeback-fees .fee-prices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #writeback-fees .fee-prices > span { grid-column: 1 / -1; }
+  #writeback-fees .fee-tabs { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #writeback-fees .fee-tabs button { white-space: normal; }
+  #writeback-fees .fee-source > .ilog-field { max-width: none; }
+  #writeback-fees .fee-line { padding: 12px; }
+  #writeback-fees .fee-row button { max-width: 100%; white-space: normal; }
+}

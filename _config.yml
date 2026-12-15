@@ -1,0 +1,12 @@
+# Keep the Pages build limited to the web app. The full source stays in Git.
+exclude:
+  - server/
+  - database/
+  - scripts/
+  - tests/
+  - node_modules/
+  - docs/
+  - "*.md"
+  - "*.cmd"
+  - package.json
+  - package-lock.json

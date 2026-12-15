@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ILOG · SITC JIAXIANG</title>
+  <script>
+    const embedded = new URLSearchParams(location.search).get('embed') === '1' && parent !== window;
+    if (embedded) document.documentElement.classList.add('writeback-embed');
+    const applyIlogTheme = () => {
+      let dark = false;
+      try { dark = localStorage.getItem('sitc-theme') === 'dark'; } catch {}
+      if (embedded) {
+        try { dark = parent.document.documentElement.dataset.theme === 'dark'; } catch {}
+      }
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    };
+    applyIlogTheme();
+    window.addEventListener('storage', event => { if (!event.key || event.key === 'sitc-theme') applyIlogTheme(); });
+    window.addEventListener('pageshow', applyIlogTheme);
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./assets/config.js"></script>
+  <link rel="stylesheet" href="./assets/typography.css?v=1">
+  <link rel="stylesheet" href="./assets/admin.css?v=31">
+  <link rel="stylesheet" href="./assets/admin-ilog.css?v=24">
+  <link rel="stylesheet" href="./assets/admin-writebacks.css?v=26">
+  <link rel="stylesheet" href="./assets/admin-fees.css?v=1">
+</head>
+<body class="writeback-page">
+  <div class="setup-banner hidden" id="setupBanner">Supabase 尚未配置。请先按 README 完成云端初始化并填写 assets/config.js。</div>
+  <p class="message admin-page-loading" id="authLoading" role="status">正在打开 ILOG…</p>
+  <section class="login-shell hidden" id="loginView">
+    <div class="login-card">
+      <div class="logo" aria-hidden="true">J</div>
+      <h1>ILOG</h1>
+      <p>请使用管理员账号登录。</p>
+      <form id="loginForm">
+        <label>管理员邮箱 <input id="loginEmail" type="email" required autocomplete="username"></label>
+        <label>密码 <input id="loginPassword" type="password" required autocomplete="current-password"></label>
+        <button id="loginButton" type="submit">登录后台</button>
+      </form>
+      <p class="message" id="loginMessage" role="status"></p>
+      <a data-admin-link href="./admin.html">返回管理后台</a>
+    </div>
+  </section>
+  <div class="admin-app hidden" id="adminView">
+    <header>
+      <div>
+        <div class="eyebrow">SITC JIAXIANG</div>
+        <h1>ILOG</h1>
+      </div>
+      <div class="header-actions">
+        <a class="ghost admin-page-link" data-admin-link href="./admin.html">管理后台</a>
+        <a class="ghost admin-page-link" href="./index.html">订舱前台</a>
+        <button class="ghost hidden" id="logoutButton" type="button">退出</button>
+      </div>
+    </header>
+    <main>
+      <section class="tab active" id="tab-writebacks" aria-label="ILOG">
+        <div id="writeback-workspace"></div>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="./assets/admin-writebacks-page.js?v=26"></script>
+</body>
+</html>

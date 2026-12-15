@@ -1,0 +1,88 @@
+/* Shared by the customer site, booking dialogs, admin and iLog.
+   Latin faces come first so that mixed port names and codes keep their own glyphs. */
+:root {
+  --font-zh: "HarmonyOS Sans SC", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC";
+  --font-fallback: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", Arial, var(--font-zh), sans-serif;
+  --font-text: "SF Pro Text", var(--font-fallback);
+  --font-display: "SF Pro Display", var(--font-fallback);
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, var(--font-zh), monospace;
+
+  --text-title: 2rem;
+  --text-dialog: 1.5rem;
+  --text-section: 1.125rem;
+  --text-body: 1rem;
+  --text-ui: .9375rem;
+  --text-label: .875rem;
+  --text-note: .8125rem;
+  --text-caption: .75rem;
+  --text-input: var(--text-ui);
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --leading-title: 1.35;
+  --leading-body: 1.6;
+  --leading-tight: 1.4;
+  --tracking-title: normal;
+}
+
+:root:lang(en) {
+  --leading-title: 1.2;
+  --leading-body: 1.47;
+  --tracking-title: -.02em;
+}
+
+@media (max-width: 1180px) {
+  :root { --text-title: 1.75rem; }
+}
+
+@media (max-width: 840px), (pointer: coarse) and (hover: none) and (max-width: 1180px) {
+  :root {
+    --text-title: 1.5rem;
+    --text-dialog: 1.3125rem;
+    --text-input: var(--text-body);
+  }
+}
+
+body {
+  font-family: var(--font-text);
+  font-size: var(--text-body);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-body);
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+
+button, input, select, textarea {
+  font: inherit;
+  line-height: var(--leading-tight);
+}
+
+input, select, textarea {
+  font-size: var(--text-input);
+  font-weight: var(--weight-regular);
+}
+
+button { font-size: var(--text-ui); }
+small { font-size: var(--text-note); }
+strong, b, th { font-weight: var(--weight-semibold); }
+
+h1, h2, h3, h4, h5, h6 {
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-title);
+}
+
+h1, h2 {
+  font-family: var(--font-display);
+  letter-spacing: var(--tracking-title);
+}
+
+h1 { font-size: var(--text-title); }
+h2 { font-size: var(--text-dialog); }
+h3 { font-size: var(--text-section); }
+h4 { font-size: var(--text-body); }
+h5, h6 { font-size: var(--text-label); }
+
+time, table, input[type="date"], input[type="number"] {
+  font-variant-numeric: tabular-nums;
+}

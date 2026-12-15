@@ -1,0 +1,7 @@
+node_modules/
+.local-data/
+.claude/
+sitc-jiaxiang-*-server.zip
+.env
+.env.*
+!.env.example

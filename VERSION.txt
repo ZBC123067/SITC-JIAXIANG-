@@ -1,4 +1,9 @@
-SITC JIAXIANG Booking V18
-Build date: 2026-11-17
-Deployment target: GitHub Pages project root
-Required URL: https://zbc123067.github.io/SITC-JIAXIANG-/
+SITC JIAXIANG Booking V18.1.0
+发布日期  2026-12-15
+订舱助手  0.8.20
+
+本版更新了上海出口船期和航线地图，支持运价导入与试算、
+e-booking 独立登录、托书分票、官网订舱复核及 iLog 回写与费用核对。
+
+GitHub Pages 提供静态页面。登录和业务接口需要 Node.js 服务及相应授权。
+更新记录  https://github.com/ZBC123067/SITC-JIAXIANG-/blob/main/CHANGELOG.md

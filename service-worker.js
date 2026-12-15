@@ -1,23 +1,87 @@
-const CACHE_NAME = "sitc-jiaxiang-mobile-shell-v18";
+const CACHE_NAME = "sitc-jiaxiang-18.1.0-shell-v43";
+const homePath = new URL("./", self.location.href).pathname;
+const LEAFLET_PATH = "./assets/vendor/leaflet-1.9.4/";
+const leafletAssetPrefix = new URL(LEAFLET_PATH, self.location.href).pathname;
 const CORE_ASSETS = [
   "./",
   "./index.html",
   "./admin.html",
+  "./admin-writebacks.html",
   "./deploy-check.html",
   "./VERSION.txt",
   "./manifest.webmanifest",
-  "./assets/mobile-v2.css",
-  "./assets/mobile-v2.js",
+  "./assets/typography.css?v=1",
+  "./assets/brand.css?v=1",
+  "./assets/mobile-v2.css?v=18.10",
+  "./assets/mobile-v2.js?v=18.13",
+  "./assets/homepage.css?v=4",
+  "./assets/map-place-labels.js?v=2",
+  "./assets/homepage-ports.js?v=1",
+  "./assets/online-booking.css?v=26",
+  "./assets/ebooking.css?v=8",
+  "./assets/ebooking-registration.js?v=1",
+  "./assets/ebooking.js?v=16",
+  "./assets/online-booking.js?v=19",
+  "./assets/rate-engine.js?v=1",
+  "./assets/rate-display.js?v=1",
+  "./assets/rate-display.css?v=1",
+  "./assets/rate-quote.js?v=1",
+  "./assets/rate-quote.css?v=1",
+  "./assets/admin-rates.js?v=2",
+  "./assets/admin-rates.css?v=2",
+  "./assets/rate-import.js?v=1",
+  "./assets/rate-import.css?v=2",
+  "./assets/booking-query.js?v=2",
+  "./assets/sitc-booking-clipboard.js?v=3",
+  "./assets/assistant-backup.js?v=1",
+  "./assets/assistant-ai.js?v=1",
+  "./assets/assistant-tasks.js?v=2",
+  "./assets/assistant-manual-receipt.js?v=2",
+  "./assets/assistant-receipts.js?v=3",
+  "./assets/assistant-fields.js?v=1",
+  "./assets/vendor/sitc-thai-dg.js?v=1",
+  "./assets/assistant-cargo.js?v=1",
+  "./assets/assistant-attachments.js?v=1",
+  "./assets/assistant-review.js?v=12",
+  "./assets/vendor/sitc-booking-ports/sitc-ports-data.js",
+  "./assets/vendor/sitc-booking-ports/sitc-ports.js",
   "./assets/booking.css",
   "./assets/customer-account.css",
   "./assets/config.js",
-  "./assets/admin.js",
-  "./assets/admin.css",
-  "./assets/admin-price-periods.css",
+  LEAFLET_PATH + "leaflet.css",
+  LEAFLET_PATH + "leaflet.js",
+  LEAFLET_PATH + "images/layers-2x.png",
+  LEAFLET_PATH + "images/layers.png",
+  LEAFLET_PATH + "images/marker-icon-2x.png",
+  LEAFLET_PATH + "images/marker-icon.png",
+  LEAFLET_PATH + "images/marker-shadow.png",
+  "./assets/admin.js?v=29",
+  "./assets/admin-ilog.css?v=24",
+  "./assets/admin-ilog.js?v=20",
+  "./assets/ilog-connection-fields.js",
+  "./assets/admin-writebacks-page.js?v=26",
+  "./assets/admin-writebacks.js?v=25",
+  "./assets/admin-writebacks.css?v=26",
+  "./assets/admin-writeback-orders.js",
+  "./assets/admin-writeback-instructions.js",
+  "./assets/admin-fees.css?v=1",
+  "./assets/admin-fees.js",
+  "./assets/admin-fee-controls.js",
+  "./assets/admin-fee-editors.js",
+  "./assets/admin-fee-queue.js",
+  "./assets/admin-writeback-view.js",
+  "./assets/admin-writeback-assignment.js",
+  "./assets/admin-writeback-batch.js",
+  "./assets/admin-writeback-voyages.js",
+  "./assets/admin-writeback-suggestions.js",
+  "./assets/admin.css?v=31",
+  "./assets/admin-price-periods.css?v=20",
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png",
   "./assets/icons/apple-touch-icon.png",
-  "./data/fallback-public.json"
+  "./data/map-coastlines.json",
+  "./data/sea-lanes.json?v=2",
+  "./data/fallback-public.json?v=shanghai-1"
 ];
 
 self.addEventListener("install", (event) => {
@@ -49,6 +113,7 @@ async function networkFirst(request, fallback) {
     // Shell files must never be satisfied by an old HTTP cache entry. Query
     // versioning in index.html plus this policy makes a deployment self-heal.
     const response = await fetch(request, { cache: "no-store" });
+    if (request.mode === "navigate" && (response.type === "opaqueredirect" || response.status === 404)) return response;
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return await cacheResponse(request, response);
   } catch {
@@ -62,9 +127,11 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
   const sameOrigin = url.origin === self.location.origin;
+  if (sameOrigin && (url.pathname.startsWith("/api/") || request.headers.has("Authorization"))) return;
 
   if (request.mode === "navigate") {
-    event.respondWith(networkFirst(request, "./index.html"));
+    const isHome = url.pathname === homePath || url.pathname === `${homePath}index.html`;
+    event.respondWith(networkFirst(request, isHome ? "./index.html" : undefined));
     return;
   }
 
@@ -73,7 +140,12 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  const isShellFile = /\.(?:html|css|js)$/.test(url.pathname) || url.pathname.endsWith("/");
+  const isVersionedMapAsset = url.pathname.startsWith(leafletAssetPrefix);
+  const isShellFile = !isVersionedMapAsset && (/\.(?:html|css|js)$/.test(url.pathname) || url.pathname.endsWith("/"));
+  if (url.pathname.endsWith("/data/fallback-public.json")) {
+    event.respondWith(networkFirst(request));
+    return;
+  }
   if (isShellFile) {
     event.respondWith(networkFirst(request));
     return;
