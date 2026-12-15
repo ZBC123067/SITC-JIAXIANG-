@@ -175,24 +175,32 @@ test("P10-R3.1 Work Package H4: Genuine 3-sheet .xlsx export matches TRACKING LI
       etaAta: "ETA 2026-12-27 07:00",
       containerCount: 2,
       currentStepLabel: "开船",
-      legs: [
+      sailing: [
         {
-          vesselName: "SITC CHANGMING",
+          vessel: "SITC CHANGMING",
           voyage: "2623N",
-          polEn: "BINTULU",
+          pol: "MYBTU",
+          polName: "民都鲁",
+          polNameEn: "BINTULU",
           etd: "2026-12-11 08:00",
           atd: "2026-12-11 10:15",
-          podEn: "HO CHI MINH",
+          pod: "VNSGN",
+          podName: "胡志明市",
+          podNameEn: "HO CHI MINH",
           eta: "2026-12-15 07:00",
           ata: "2026-12-15 06:30",
           etb: "2026-12-15 07:30"
         },
         {
-          vesselName: "SITC SHANDONG",
+          vessel: "SITC SHANDONG",
           voyage: "2627N",
-          polEn: "HO CHI MINH",
+          pol: "VNSGN",
+          polName: "胡志明市",
+          polNameEn: "HO CHI MINH",
           etd: "2026-12-19 16:00",
-          podEn: "INCHEON",
+          pod: "KRINC",
+          podName: "仁川",
+          podNameEn: "INCHEON",
           eta: "2026-12-27 07:00",
           etb: "2026-12-27 08:00"
         }
