@@ -76,7 +76,7 @@
 
 ## 部署与验证
 
-- 生产部署按 [README](../README.md#服务器部署) 配置 PostgreSQL、Supabase 管理员权限、个人账号归属、组织连接及企业授权的 SITC 服务。按航次查票需上游支持并设置 `SITC_BOOKING_VOYAGE_SEARCH=1`。建单需 `booking:write`，香港费用写入需 `freight:write`。本机预览不连接真实 iLog。
+- 生产部署按 [README](../README.zh-CN.md#服务器部署) 配置 PostgreSQL、Supabase 管理员权限、个人账号归属、组织连接及企业授权的 SITC 服务。按航次查票需上游支持并设置 `SITC_BOOKING_VOYAGE_SEARCH=1`。建单需 `booking:write`，香港费用写入需 `freight:write`。本机预览不连接真实 iLog。
 - 启动时执行 [数据库脚本](../database/ilog.sql)。既有回写表增加原单编号、港口、补料状态和摘要，新增 `ilog_fee_workspaces` 和 `ilog_fee_attempts`。升级前备份数据库及独立的加密密钥。旧回执缺少作业单标识时先核对原单，切勿因字段为空重建。
 - `npm test` 验证订舱、授权、账号隔离、数据库和回读规则。`npm run test:browser` 使用临时浏览器会话、样例文件和模拟上游验证订舱、iLog 及离线缓存。Windows 默认用 Edge，其他平台默认用 Chrome，可通过 `SITC_TEST_BROWSER` 指定可执行文件，通过 `SITC_TEST_SCREENSHOTS` 指定已有的截图目录。限流用例会模拟 HTTP 429。
 - 本地测试不能替代实站验收。正式使用前请在获授权的环境逐项核实 SITC 实际表单、组织权限和回执。项目不随附生产凭据或企业上游服务。
