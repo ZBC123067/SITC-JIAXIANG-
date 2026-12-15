@@ -1,0 +1,339 @@
+/* iLog write-back workspace: the admin page and the front page's iLog write-back dialog. */
+.writeback-page {
+  --ilog-action: var(--primary-fill, color-mix(in srgb, var(--blue) 76%, #103258));
+}
+html[data-theme="dark"] .writeback-page { color-scheme: dark; }
+html[data-theme="dark"] .writeback-page :is(.eyebrow, .login-card a) { color: var(--blue); }
+html[data-theme="dark"] #writeback-workspace { --writeback-field-line: var(--field-line); }
+html[data-theme="dark"] #writeback-workspace :is(.writeback-customers, .writeback-suggestion-list) mark { color: var(--blue); }
+
+.writeback-page .eyebrow { color: var(--ilog-action); }
+.writeback-page .login-card button { background: var(--ilog-action); }
+.writeback-page .login-card .logo { background: var(--ilog-action); }
+.writeback-page .login-card a { color: var(--ilog-action); }
+
+/* Inside the front page's dialog: that dialog has the title and close button, so the page header is left out
+   and the page takes the front page's colours, in light and dark. */
+.writeback-embed {
+  --bg: #f5f5f7;
+  --surface: #fff;
+  --text: #1d1d1f;
+  --muted: #6e6e73;
+  --line: rgba(0, 0, 0, .09);
+  --blue: #007aff;
+  --green: #34c759;
+  --orange: #ff9f0a;
+  --red: #ff375f;
+  color-scheme: light;
+}
+.writeback-embed[data-theme="dark"] {
+  --bg: #000;
+  --surface: #1c1c1e;
+  --text: #f5f5f7;
+  --muted: #a1a1a6;
+  --line: rgba(255, 255, 255, .12);
+  --blue: #0a84ff;
+  --green: #30d158;
+  --red: #ff453a;
+  color-scheme: dark;
+}
+.writeback-embed body { background: var(--surface); }
+.writeback-embed .admin-app > header,
+.writeback-embed .login-card a[data-admin-link] { display: none; }
+.writeback-embed main { padding: 0; }
+.writeback-embed .login-shell { min-height: 0; padding: 16px; }
+.writeback-embed .login-card { box-shadow: none; }
+.writeback-embed :is(.login-card input, .secondary) { background: var(--surface); color: var(--text); }
+
+#writeback-workspace {
+  --ilog-selection: color-mix(in srgb, var(--blue) 8%, var(--surface));
+  --ilog-error-text: color-mix(in srgb, var(--red) 80%, var(--text));
+  --writeback-field-line: color-mix(in srgb, var(--muted) 36%, var(--line));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+  color: var(--text);
+}
+#writeback-workspace > * { min-width: 0; }
+.writeback-embed :is(.admin-app, main, .tab) { min-width: 0; max-width: 100%; }
+
+#writeback-workspace [hidden] { display: none !important; }
+
+/* Cards */
+.writeback-panel {
+  max-width: none;
+  padding: 18px 20px 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: none;
+}
+
+.writeback-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.writeback-service-note {
+  flex: 1 1 280px;
+  max-width: 560px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--ilog-selection);
+  font-size: var(--text-note);
+  line-height: var(--leading-tight);
+}
+
+/* Mode switch: a segmented control like the front page's tabs. */
+.writeback-modes {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--muted) 12%, var(--surface));
+}
+#writeback-workspace .writeback-modes button {
+  min-height: 38px;
+  padding: 6px 16px;
+  border: 0;
+  border-radius: 9px;
+  color: var(--muted);
+  background: transparent;
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+}
+#writeback-workspace .writeback-modes button[aria-pressed="true"] {
+  color: #fff;
+  background: var(--ilog-action);
+}
+#writeback-workspace .writeback-modes button:not([aria-pressed="true"]):hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface);
+}
+
+/* Sections and their numbered headings */
+.writeback-section { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+#writeback-workspace h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.writeback-step {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: color-mix(in srgb, var(--ilog-action) 62%, var(--text));
+  background: var(--ilog-selection);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+}
+#writeback-workspace .ilog-help { margin: 0; color: var(--muted); font-size: var(--text-note); line-height: var(--leading-body); }
+.writeback-results-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px 12px;
+}
+.writeback-results-heading h3 { margin-bottom: 4px !important; }
+
+/* Fields: as in the front page's booking forms */
+#writeback-workspace .ilog-field > label {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--text);
+}
+#writeback-workspace .ilog-field :is(input:not([type="checkbox"]):not([type="radio"]), select) {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 11px;
+  border: 1px solid var(--writeback-field-line);
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--surface);
+}
+#writeback-workspace .ilog-field :is(input, select):disabled { background: color-mix(in srgb, var(--muted) 7%, var(--surface)); color: var(--muted); }
+#writeback-workspace .ilog-field :is(input, select)[aria-invalid="true"] { border-color: var(--ilog-error-text); }
+#writeback-workspace .ilog-field > .ilog-help { margin-top: 5px; }
+#writeback-workspace .ilog-error { margin: 5px 0 0; font-size: var(--text-note); }
+#writeback-workspace :is(.ilog-required, .message.error, .ilog-error) { color: var(--ilog-error-text); }
+
+/* Search rows: the button lines up with the inputs, not with their labels. */
+.writeback-search {
+  display: grid;
+  grid-template-columns: minmax(0, 380px) auto;
+  align-items: start;
+  justify-content: start;
+  gap: 10px 12px;
+}
+.writeback-search > button { margin-top: calc(var(--text-label) * var(--leading-body) + 5px); }
+.writeback-voyage { grid-template-columns: minmax(0, 260px) minmax(0, 150px) minmax(0, 130px) auto; }
+
+/* Buttons */
+#writeback-workspace button {
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: 12px;
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+#writeback-workspace .primary { color: #fff; background: var(--ilog-action); border: 1px solid transparent; }
+#writeback-workspace .primary:hover:not(:disabled) { background: color-mix(in srgb, var(--ilog-action) 88%, #000); }
+#writeback-workspace .secondary { color: var(--text); background: var(--surface); border: 1px solid var(--line); }
+#writeback-workspace .secondary:hover:not(:disabled, [aria-pressed="true"]) { background: var(--ilog-selection); }
+#writeback-workspace :is(.primary, .secondary):disabled {
+  color: var(--muted);
+  background: color-mix(in srgb, var(--muted) 9%, var(--surface));
+  border-color: var(--line);
+  cursor: not-allowed;
+}
+#writeback-workspace :is(a, input, select, button, summary, [tabindex]):focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+#writeback-workspace .small { min-height: 36px; padding: 6px 12px; font-size: var(--text-note); }
+#writeback-workspace .ilog-form-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+
+.writeback-message { margin: 8px 0 0; color: var(--muted); font-size: var(--text-note); }
+.writeback-message:empty { display: none; }
+.writeback-message { overflow-wrap: anywhere; }
+#writeback-error:not(:empty) { border-inline-start: 3px solid currentColor; padding: 8px 12px; }
+.writeback-receipts { display: grid; gap: 6px; margin-block: 12px; }
+.writeback-receipts > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: var(--text-label);
+}
+.writeback-receipts span { flex: 1 1 220px; overflow-wrap: anywhere; }
+#writeback-instructions { margin-top: 12px; }
+:is(#writeback-instructions, #writeback-batch-si) .table-scroll { margin-top: 10px; max-height: 360px; }
+:is(#writeback-instructions, #writeback-batch-si) th { color: var(--text); background: var(--ilog-selection); }
+:is(#writeback-instructions, #writeback-batch-si) td { min-width: 100px; white-space: pre-line; overflow-wrap: anywhere; }
+.writeback-confirm input[type="checkbox"] { flex: none; }
+#writeback-batch-si .writeback-row-heading { grid-template-columns: minmax(0, 1fr) auto; }
+#writeback-batch-si .writeback-row-heading button { justify-self: end; }
+#writeback-error:not(:empty) { padding: 10px 12px; border: 1px solid currentColor; border-radius: 10px; }
+#writeback-orders .writeback-summary { margin-top: 12px; }
+.writeback-history td:last-child { white-space: nowrap; }
+.writeback-history button + button { margin-inline-start: 6px; }
+
+/* Execution: booking details and the iLog fields */
+.writeback-materials { margin-top: 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--muted) 5%, var(--surface)); }
+#writeback-locked-queue { margin-bottom: 14px; }
+#writeback-locked-items { display: flex; flex-wrap: wrap; gap: 8px; max-height: 240px; overflow: auto; }
+#writeback-locked-items button { white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.writeback-materials summary { width: fit-content; min-height: 28px; padding-block: 4px; font-size: var(--text-label); font-weight: var(--weight-semibold); cursor: pointer; }
+.writeback-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px 18px; margin: 10px 0 2px; overflow-wrap: anywhere; font-size: var(--text-label); }
+.writeback-summary dt { color: var(--muted); font-size: var(--text-caption); }
+.writeback-summary dd { margin: 3px 0 0; white-space: pre-line; }
+.writeback-summary .writeback-cargo { grid-column: 1 / -1; }
+
+.writeback-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
+.writeback-assignment { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; max-width: 780px; margin: 16px 0 8px; }
+.writeback-target { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; }
+.writeback-target legend { padding: 0; margin-bottom: 2px; font-size: var(--text-label); font-weight: var(--weight-semibold); }
+.writeback-target .ilog-error { flex-basis: 100%; }
+.writeback-account {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--ilog-selection);
+  color: var(--text);
+  overflow-wrap: anywhere;
+  font-size: var(--text-label);
+}
+.writeback-target label,
+.writeback-confirm { display: flex; align-items: center; gap: 8px; min-height: 44px; width: fit-content; font-size: var(--text-label); cursor: pointer; }
+.writeback-target input[type="radio"],
+.writeback-confirm input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--ilog-action); }
+
+/* Batch list */
+.writeback-batch-list { margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.writeback-batch-item { padding: 8px 14px; }
+.writeback-batch-item + .writeback-batch-item { border-top: 1px solid var(--line); }
+.writeback-batch-item .writeback-fields { margin-left: 26px; }
+.writeback-row-heading { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .6fr); align-items: center; column-gap: 12px; }
+.writeback-row-reference { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.writeback-row-reference small { color: var(--muted); font-size: var(--text-caption); }
+.writeback-row-state { color: var(--muted); font-size: var(--text-note); overflow-wrap: anywhere; }
+.writeback-row-state[data-state="written"], .writeback-row-state[data-state="ready"] { color: color-mix(in srgb, var(--green) 60%, var(--text)); }
+.writeback-row-state[data-state="failed"], .writeback-row-state[data-state="unavailable"] { color: var(--ilog-error-text); }
+.writeback-row-state[data-state="uncertain"] { color: color-mix(in srgb, var(--orange) 70%, var(--text)); }
+.writeback-batch-actions { margin-top: 12px; }
+
+/* Write-back records */
+.writeback-history .panel-head { display: flex; flex-direction: row; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 12px; }
+.writeback-history-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+#writeback-workspace .writeback-history-title h3 { margin: 0; }
+.writeback-history-title .writeback-message { margin: 0; }
+.writeback-history .table-scroll { border: 1px solid var(--line); border-radius: 12px; }
+.writeback-history th {
+  position: sticky;
+  top: 0;
+  padding: 10px 12px;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--muted) 7%, var(--surface));
+  border-bottom: 1px solid var(--line);
+}
+.writeback-history td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.writeback-history tbody tr:last-child td { border-bottom: 0; }
+.writeback-history td:nth-child(-n+6) { white-space: nowrap; }
+.writeback-history td.writeback-empty-row { padding: 22px 12px; color: var(--muted); text-align: center; white-space: normal; }
+.writeback-state {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--muted) 12%, var(--surface));
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+}
+.writeback-state[data-state="written"] { color: color-mix(in srgb, var(--green) 55%, var(--text)); background: color-mix(in srgb, var(--green) 14%, var(--surface)); }
+.writeback-state[data-state="uncertain"],
+.writeback-state[data-state="writing"] { color: color-mix(in srgb, var(--orange) 62%, var(--text)); background: color-mix(in srgb, var(--orange) 15%, var(--surface)); }
+.writeback-state[data-state="failed"] { color: var(--ilog-error-text); background: color-mix(in srgb, var(--red) 12%, var(--surface)); }
+
+.writeback-suggestion-anchor { position: relative; }
+.writeback-suggestion-list { position: absolute; z-index: 3; inset: 100% 0 auto; box-shadow: 0 8px 20px color-mix(in srgb, var(--text) 12%, transparent); }
+:is(.writeback-customers, .writeback-suggestion-list) { margin: 4px 0; padding: 4px; list-style: none; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); max-height: 216px; overflow: auto; }
+:is(.writeback-customers, .writeback-suggestion-list) li { display: grid; align-content: center; min-height: 44px; gap: 2px; padding: 4px 8px; border-radius: 7px; overflow-wrap: anywhere; font-size: var(--text-label); cursor: pointer; }
+:is(.writeback-customers, .writeback-suggestion-list) li:is(:hover, [aria-selected="true"]) { background: var(--ilog-selection); }
+:is(.writeback-customers, .writeback-suggestion-list) small { color: var(--muted); }
+:is(.writeback-customers, .writeback-suggestion-list) mark { color: var(--ilog-action); background: none; font-weight: var(--weight-semibold); }
+
+.writeback-voyage-history { margin-top: 12px; font-size: var(--text-note); }
+.writeback-voyage-history summary { width: fit-content; padding-block: 7px; font-weight: var(--weight-semibold); cursor: pointer; }
+.writeback-voyage-history ul { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 2px 0 0; padding: 0; list-style: none; }
+.writeback-voyage-history li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; color: var(--muted); }
+#writeback-workspace .writeback-voyage-history button { min-height: 38px; padding: 5px 9px; text-align: left; overflow-wrap: anywhere; }
+
+@media (max-width: 680px) {
+  .writeback-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  #writeback-workspace .writeback-modes button { padding-inline: 6px; min-height: 44px; }
+  #writeback-workspace .small { min-height: 44px; }
+  .writeback-panel { padding: 14px; }
+  .writeback-service-note { flex-basis: 100%; }
+  .writeback-search,
+  .writeback-assignment { grid-template-columns: 1fr; }
+  .writeback-search > button { width: 100%; margin-top: 0; }
+  .writeback-voyage { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .writeback-voyage .ilog-field:first-child { grid-column: 1 / -1; }
+  .writeback-voyage > button { grid-column: 1 / -1; }
+  #writeback-workspace .ilog-form-actions button { flex: 1 1 auto; }
+  .writeback-row-heading { grid-template-columns: 1fr; }
+  .writeback-row-state:not(:empty) { margin: 2px 0 6px 26px; }
+  .writeback-batch-item .writeback-fields { margin-left: 0; }
+}

@@ -1,0 +1,323 @@
+/* Customer homepage, shared by the desktop and mobile shells. */
+.topbar,
+.mobile-app-header {
+  background: var(--glass-strong);
+}
+
+.topbar {
+  container-type: inline-size;
+  gap: 12px;
+  border-radius: 16px;
+}
+
+.topbar .brand {
+  min-width: auto;
+}
+
+.topbar .nav-tab {
+  line-height: var(--leading-title);
+}
+
+/* Keep the ship mark and all actions visible at enlarged browser font sizes. */
+@container (max-width: 48rem) {
+  .topbar .brand strong {
+    position: absolute;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+.topbar .signed-in #customerAccountLabel {
+  max-width: clamp(6rem, 100vw - 60rem, 15rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav-tabs {
+  background: color-mix(in srgb, var(--bg) 72%, var(--surface));
+}
+
+.nav-tab.active {
+  background: #0068d6;
+  box-shadow: none;
+  font-weight: var(--weight-semibold);
+}
+
+.preference-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.preference-switch {
+  position: relative;
+  display: grid;
+  isolation: isolate;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  flex: 0 0 auto;
+  width: 68px;
+  min-height: 44px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--bg) 80%, var(--surface));
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.preference-switch::before {
+  position: absolute;
+  z-index: -1;
+  inset: 4px auto 4px 4px;
+  width: calc(50% - 4px);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 2px 5px rgba(12, 38, 59, .17);
+  content: "";
+  transition: transform 220ms cubic-bezier(.2, .8, .3, 1), background-color 180ms ease;
+}
+
+.preference-option {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-regular);
+  line-height: 1;
+  transition: color 180ms ease;
+}
+
+.preference-option svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+
+html[lang="en"] [data-preference="language"]::before,
+html[data-theme="dark"] [data-preference="theme"]::before {
+  transform: translateX(100%);
+}
+
+html:not([lang="en"]) [data-preference="language"] .preference-option:first-child,
+html[lang="en"] [data-preference="language"] .preference-option:last-child,
+html:not([data-theme="dark"]) [data-preference="theme"] .preference-option:first-child,
+html[data-theme="dark"] [data-preference="theme"] .preference-option:last-child {
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+}
+
+.preference-switch:hover {
+  border-color: var(--blue);
+}
+
+.preference-switch:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+
+html[data-theme="dark"] .preference-switch::before {
+  background: color-mix(in srgb, var(--text) 14%, var(--surface));
+}
+
+html[data-theme] .workspace {
+  border-radius: 18px;
+  background: var(--glass-strong);
+  box-shadow: 0 16px 46px rgba(13, 38, 58, .13);
+}
+
+html[data-theme] .workspace-head {
+  flex: 0 0 auto;
+  padding: 18px 20px 14px;
+  background: var(--glass-strong);
+}
+
+.workspace-head h1 {
+  margin: 0;
+}
+
+html[data-theme] .workspace-body {
+  padding: 16px;
+  background: color-mix(in srgb, var(--bg) 68%, var(--surface));
+}
+
+html[data-theme] .schedule-query-card {
+  border-color: var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: none;
+}
+
+.schedule-query-card .route-stack {
+  border-color: var(--line);
+  border-radius: 14px;
+}
+
+.destination-field:focus-within {
+  z-index: 2;
+}
+
+.destination-search {
+  width: 100%;
+  min-height: 24px;
+  padding: 0;
+  border: none;
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+  background: transparent;
+}
+
+.destination-search::placeholder {
+  color: var(--muted);
+  font-weight: var(--weight-regular);
+}
+
+.destination-field:has(.destination-search:not([hidden])) .route-chevron {
+  transform: rotate(90deg);
+  pointer-events: none;
+}
+
+.destination-suggestions {
+  position: absolute;
+  z-index: 3;
+  inset: calc(100% - 2px) 5px auto 36px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 8px 22px rgba(13, 38, 58, .14);
+}
+
+.destination-suggestions ul {
+  position: relative;
+  max-height: min(220px, 34vh);
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.destination-suggestions li,
+.destination-suggestions p {
+  margin: 0;
+  padding: 11px 12px;
+  font-size: var(--text-label);
+  line-height: var(--leading-tight);
+}
+
+.destination-suggestions li {
+  cursor: pointer;
+}
+
+.destination-suggestions li + li {
+  border-top: 1px solid var(--line);
+}
+
+.destination-suggestions li[aria-selected="true"],
+.destination-suggestions li:hover {
+  background: color-mix(in srgb, var(--blue) 12%, var(--surface));
+}
+
+.destination-suggestions mark {
+  border-radius: 2px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--blue) 25%, var(--surface));
+  font-weight: var(--weight-semibold);
+}
+
+.destination-suggestions p {
+  color: var(--muted);
+}
+
+.floating-card,
+.floating-card.show {
+  transform: none;
+  transition: opacity 180ms ease;
+}
+
+.float-route p, .official-booking-route {
+  text-wrap: balance;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Leave space for the 460px search panel and keep all actions reachable. */
+@media (min-width: 841px) {
+  .floating-card {
+    width: min(420px, calc(100% - 504px));
+    max-height: calc(100% - 102px);
+    overflow: auto;
+  }
+}
+
+@media (min-width: 841px) and (max-width: 1110px) {
+  .topbar, .topbar .top-actions { gap: 6px; }
+  .topbar .preference-switch { width: 60px; }
+  .topbar .nav-tab, .topbar .customer-account-button {
+    padding-inline: 8px;
+    font-size: var(--text-note);
+    line-height: var(--leading-title);
+  }
+}
+
+@media (min-width: 841px) and (max-width: 960px) {
+  .topbar .brand strong { max-width: min-content; }
+  .topbar .customer-account-button { padding-inline: 6px; }
+  .topbar .nav-tab { padding-inline: 4px; }
+}
+
+@media (max-width: 840px), (pointer: coarse) and (hover: none) and (max-width: 1180px) {
+  .mobile-header-row {
+    min-height: 46px;
+  }
+
+  .mobile-header-actions {
+    flex: 0 0 auto;
+  }
+
+  .mobile-header-actions .preference-switch {
+    width: 60px;
+  }
+
+  .mobile-header-actions .mobile-header-button {
+    min-width: 44px;
+    height: 44px;
+  }
+
+  .mobile-primary-tab.active {
+    background: #0068d6;
+    box-shadow: none;
+    font-weight: var(--weight-semibold);
+  }
+
+  html.sitc-v2-ready .workspace {
+    top: calc(var(--v2-mobile-header-height) + env(safe-area-inset-top)) !important;
+    bottom: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+
+  html[data-theme] .workspace-head {
+    padding: 13px 16px 10px;
+  }
+
+  html[data-theme] .workspace-body {
+    padding: 12px 12px max(24px, env(safe-area-inset-bottom)) !important;
+  }
+}
+
+@media (max-width: 374px) {
+  .mobile-brand-copy {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

@@ -1,7 +1,4 @@
-/* SITC_MOBILE_BUILD_V18
- * SITC One V2.0 · Mobile First layer
- * Keeps the V1.9.3 business logic intact and adds a shared responsive shell.
- */
+/* SITC_MOBILE_BUILD_V18.1.0 */
 
 :root{
   --v2-tabbar-height:0px;
@@ -42,32 +39,6 @@ textarea{
 .schedule-book-button,
 .schedule-card-actions{
   display:none;
-}
-
-/* Small desktop polish while preserving the existing PC layout. */
-@media(min-width:841px){
-  .topbar,
-  .workspace,
-  .floating-card{
-    transition:box-shadow .25s ease,border-color .25s ease,transform .25s ease;
-  }
-  .workspace:hover{
-    border-color:color-mix(in srgb,var(--blue) 12%,var(--line));
-  }
-  .topbar::after{
-    content:"V2.0";
-    display:grid;
-    place-items:center;
-    min-width:38px;
-    height:21px;
-    padding:0 7px;
-    border-radius:999px;
-    color:var(--blue);
-    background:color-mix(in srgb,var(--blue) 9%,var(--surface));
-    font-size:8px;
-    font-weight:900;
-    letter-spacing:.04em;
-  }
 }
 
 /* The second branch also protects phones whose browser falls back to a
@@ -160,33 +131,6 @@ textarea{
     gap:10px;
   }
 
-  .mobile-brand{
-    min-width:0;
-    display:flex;
-    align-items:center;
-    gap:8px;
-  }
-
-  .mobile-brand-mark{
-    width:34px;
-    height:34px;
-    flex:0 0 auto;
-    display:grid;
-    place-items:center;
-    border:1px solid rgba(255,255,255,.25);
-    border-radius:11px;
-    color:#fff;
-    background:linear-gradient(145deg,#299cff,#0067db);
-    box-shadow:0 7px 18px rgba(0,70,150,.25);
-    backdrop-filter:blur(18px);
-    -webkit-backdrop-filter:blur(18px);
-  }
-
-  .mobile-brand-mark svg{
-    width:21px;
-    fill:currentColor;
-  }
-
   .mobile-primary-nav{
     display:grid;
     grid-template-columns:1fr 1fr;
@@ -209,8 +153,8 @@ textarea{
     border-radius:11px;
     color:var(--muted);
     background:transparent;
-    font-size:11px;
-    font-weight:820;
+    font-size:var(--text-label);
+    font-weight:var(--weight-medium);
     transition:color .2s ease,background .2s ease,transform .16s ease;
   }
 
@@ -232,53 +176,8 @@ textarea{
 
   .mobile-primary-tab:active{ transform:scale(.97); }
 
-  .mobile-brand-mark .stroke{
-    fill:none;
-    stroke:currentColor;
-    stroke-width:2;
-    stroke-linecap:round;
-  }
-
   .mobile-brand-copy{
     min-width:0;
-  }
-
-  .mobile-brand-copy strong,
-  .mobile-brand-copy small{
-    display:block;
-  }
-
-  .mobile-brand-copy strong{
-    display:flex;
-    align-items:center;
-    gap:5px;
-    font-size:13px;
-    font-weight:850;
-    letter-spacing:-.025em;
-  }
-
-  .mobile-build-badge{
-    flex:0 0 auto;
-    padding:2px 5px;
-    border-radius:999px;
-    color:#fff;
-    background:linear-gradient(135deg,#168cff,#006cda);
-    box-shadow:0 3px 8px rgba(0,108,218,.2);
-    font-size:7px;
-    font-style:normal;
-    font-weight:900;
-    letter-spacing:.03em;
-  }
-
-  .mobile-brand-copy small{
-    max-width:154px;
-    margin-top:0;
-    overflow:hidden;
-    color:var(--muted);
-    font-size:8px;
-    font-weight:650;
-    text-overflow:ellipsis;
-    white-space:nowrap;
   }
 
   .mobile-header-actions{
@@ -300,8 +199,8 @@ textarea{
     box-shadow:0 5px 14px rgba(16,34,54,.06);
     backdrop-filter:saturate(160%) blur(18px);
     -webkit-backdrop-filter:saturate(160%) blur(18px);
-    font-size:9px;
-    font-weight:850;
+    font-size:var(--text-caption);
+    font-weight:var(--weight-semibold);
   }
 
   .mobile-admin-link{
@@ -357,16 +256,14 @@ textarea{
 
   .mobile-map-context-copy small{
     color:rgba(255,255,255,.68);
-    font-size:8px;
-    font-weight:800;
-    letter-spacing:.04em;
+    font-size:var(--text-caption);
+    font-weight:var(--weight-semibold);
     text-transform:uppercase;
   }
 
   .mobile-map-context-copy strong{
     margin-top:3px;
-    font-size:11px;
-    letter-spacing:-.01em;
+    font-size:var(--text-label);
   }
 
   .mobile-map-context-badge{
@@ -375,8 +272,8 @@ textarea{
     border-radius:999px;
     color:#fff;
     background:rgba(0,122,255,.82);
-    font-size:8px;
-    font-weight:900;
+    font-size:var(--text-caption);
+    font-weight:var(--weight-semibold);
   }
 
   .workspace{
@@ -394,24 +291,6 @@ textarea{
     box-shadow:0 -8px 32px rgba(20,40,64,.08)!important;
     backdrop-filter:none!important;
     -webkit-backdrop-filter:none!important;
-    transition:transform .28s var(--v2-ease),opacity .22s ease!important;
-  }
-
-  .workspace::before{
-    content:"";
-    position:absolute;
-    z-index:5;
-    top:8px;
-    left:50%;
-    width:38px;
-    height:5px;
-    transform:translateX(-50%);
-    border-radius:999px;
-    background:color-mix(in srgb,var(--muted) 32%,transparent);
-  }
-
-  .workspace-head{
-    display:none!important;
   }
 
   .workspace-body{
@@ -424,15 +303,6 @@ textarea{
 
   .workspace-body::-webkit-scrollbar{
     display:none;
-  }
-
-  .view.active{
-    animation:v2ViewIn .28s var(--v2-ease);
-  }
-
-  @keyframes v2ViewIn{
-    from{opacity:0;transform:translateY(7px)}
-    to{opacity:1;transform:none}
   }
 
   .query-card,
@@ -449,7 +319,6 @@ textarea{
 
   .query-group-label{
     margin:1px 2px 9px!important;
-    font-size:10px!important;
   }
 
   .route-stack{
@@ -472,13 +341,11 @@ textarea{
   }
 
   .route-field-copy label{
-    margin-bottom:4px!important;
-    font-size:9px!important;
+    margin-bottom:2px!important;
   }
 
   .route-field-copy select{
     min-height:24px;
-    font-size:13px!important;
   }
 
   .query-options{
@@ -487,19 +354,8 @@ textarea{
     margin-top:10px!important;
   }
 
-  .query-options .agreement-input-help{
-    grid-template-columns:1fr!important;
-    gap:4px!important;
-    padding:9px 10px!important;
-  }
-
-  .query-options .agreement-input-help strong{
-    white-space:normal!important;
-  }
-
   .compact-field label{
     margin-bottom:6px!important;
-    font-size:9px!important;
   }
 
   .compact-shell{
@@ -508,45 +364,12 @@ textarea{
     border-radius:14px!important;
   }
 
-  .compact-shell input{
-    font-size:11px!important;
-  }
-
-  .export-tools{
-    margin-top:10px!important;
-    padding:10px!important;
-    border-radius:17px!important;
-  }
-
-  .export-tools-grid{
-    grid-template-columns:1fr!important;
-    gap:7px!important;
-  }
-
   .data-export-button{
     min-height:58px!important;
     grid-template-columns:30px 1fr!important;
     gap:7px!important;
     padding:7px 8px!important;
     border-radius:14px!important;
-  }
-
-  .data-export-copy strong{
-    font-size:9px!important;
-  }
-
-  .data-export-copy small{
-    font-size:7px!important;
-  }
-
-  .query-actions{
-    display:none!important;
-    position:static!important;
-  }
-
-  .soft-btn{
-    min-height:48px!important;
-    border-radius:15px!important;
   }
 
   .agreement-state{
@@ -558,10 +381,6 @@ textarea{
     max-width:42%;
   }
 
-  .agreement-rate strong{
-    font-size:10px!important;
-  }
-
   .cvm-route-card{
     margin-top:10px!important;
     border-radius:18px!important;
@@ -570,13 +389,13 @@ textarea{
   .cvm-route-links{
     gap:0 1px!important;
     margin-top:3px!important;
-    line-height:1.45!important;
+    line-height:var(--leading-tight)!important;
   }
 
   .cvm-route-port-link{
     min-height:23px!important;
     padding:1px 2px!important;
-    font-size:9.5px!important;
+    font-size:var(--text-note)!important;
   }
 
   .cvm-route-map{
@@ -591,11 +410,6 @@ textarea{
 
   .section-title{
     margin:17px 4px 9px!important;
-  }
-
-  .section-title strong{
-    font-size:14px!important;
-    letter-spacing:-.02em;
   }
 
   .schedule-list{
@@ -639,9 +453,8 @@ textarea{
 
   .schedule-rate-summary .schedule-rate-of strong{
     color:#075da7;
-    font-size:13px;
-    font-weight:900;
-    letter-spacing:-.01em;
+    font-size:var(--text-body);
+    font-weight:var(--weight-semibold);
   }
 
   .schedule-rate-summary .schedule-rate-of em{
@@ -650,9 +463,9 @@ textarea{
     border-radius:999px;
     color:#176da8;
     background:rgba(255,255,255,.72);
-    font-size:8px;
+    font-size:var(--text-caption);
     font-style:normal;
-    font-weight:750;
+    font-weight:var(--weight-semibold);
   }
 
   .schedule-rate-summary .schedule-rate-terms{
@@ -667,8 +480,8 @@ textarea{
   .schedule-rate-summary .schedule-rate-terms span{
     overflow:hidden;
     color:#4d6476;
-    font-size:9px;
-    font-weight:750;
+    font-size:var(--text-note);
+    font-weight:var(--weight-regular);
     text-overflow:ellipsis;
     white-space:nowrap;
   }
@@ -676,8 +489,8 @@ textarea{
   .schedule-rate-summary .schedule-rate-terms b{
     flex:0 0 auto;
     color:#075da7;
-    font-size:9px;
-    font-weight:850;
+    font-size:var(--text-note);
+    font-weight:var(--weight-semibold);
   }
 
   .schedule-card-actions{
@@ -690,8 +503,8 @@ textarea{
   .schedule-card-actions button{
     min-height:42px;
     border-radius:13px;
-    font-size:12px;
-    font-weight:850;
+    font-size:var(--text-label);
+    font-weight:var(--weight-semibold);
   }
 
   .schedule-quote-button{
@@ -732,10 +545,6 @@ textarea{
     text-align:left!important;
   }
 
-  .duration strong{
-    font-size:14px!important;
-  }
-
   .duration small{
     margin:0!important;
   }
@@ -751,16 +560,8 @@ textarea{
     overflow:auto!important;
     border-radius:26px!important;
     box-shadow:0 22px 70px rgba(0,0,0,.28)!important;
-    transform:translateY(calc(100% + 120px)) scale(.97)!important;
-    transition:transform .38s var(--v2-ease),opacity .24s ease!important;
-  }
-
-  .floating-card.show{
-    transform:translateY(0) scale(1)!important;
-  }
-
-  .float-head h2{
-    font-size:18px!important;
+    transform:none!important;
+    transition:opacity .18s ease!important;
   }
 
   .booking-launch-button{
@@ -804,17 +605,9 @@ textarea{
     background:var(--glass-strong)!important;
   }
 
-  .progress-rail{
-    overflow-x:auto;
-    grid-template-columns:repeat(8,minmax(70px,1fr))!important;
-    margin-right:-12px;
-    margin-left:-12px;
-    padding:0 12px 6px;
-    scrollbar-width:none;
-  }
-
-  .progress-rail::-webkit-scrollbar{
-    display:none;
+  .progress-title{
+    flex-wrap:wrap;
+    row-gap:2px;
   }
 
   .track-summary{
@@ -852,8 +645,8 @@ textarea{
     border-radius:14px;
     color:var(--muted);
     background:transparent;
-    font-size:9px;
-    font-weight:750;
+    font-size:var(--text-caption);
+    font-weight:var(--weight-semibold);
     transition:color .2s ease,transform .16s ease,background .2s ease;
   }
 
@@ -899,8 +692,8 @@ textarea{
     border-radius:999px;
     color:#fff;
     background:var(--red);
-    font-size:7px;
-    font-weight:900;
+    font-size:var(--text-caption);
+    font-weight:var(--weight-semibold);
   }
 
   .mobile-tab-badge.show{
@@ -932,7 +725,9 @@ textarea{
 
   .mobile-more-sheet{
     width:100%;
-    overflow:hidden;
+    max-height:100%;
+    overflow:auto;
+    overscroll-behavior:contain;
     border:1px solid var(--line);
     border-radius:26px;
     background:var(--glass-strong);
@@ -955,8 +750,8 @@ textarea{
   }
 
   .mobile-more-head strong{
-    font-size:17px;
-    letter-spacing:-.03em;
+    font-size:var(--text-section);
+    letter-spacing:var(--tracking-title);
   }
 
   .mobile-sheet-close{
@@ -968,7 +763,7 @@ textarea{
     border-radius:50%;
     color:var(--muted);
     background:color-mix(in srgb,var(--muted) 10%,transparent);
-    font-size:19px;
+    font-size:var(--text-section);
   }
 
   .mobile-more-grid{
@@ -979,6 +774,8 @@ textarea{
   }
 
   .mobile-more-action{
+    min-width:0;
+    overflow-wrap:anywhere;
     min-height:76px;
     display:flex;
     flex-direction:column;
@@ -1004,15 +801,18 @@ textarea{
   }
 
   .mobile-more-action strong{
-    font-size:11px;
+    font-size:var(--text-ui);
   }
 
   .mobile-more-action small{
     color:var(--muted);
-    font-size:8px;
+    font-size:var(--text-note);
   }
 
-  .mobile-more-action:active{
+  .mobile-more-action:disabled{color:var(--muted);cursor:default;background:var(--bg)}
+  .mobile-more-action:disabled svg{stroke:currentColor}
+
+  .mobile-more-action:enabled:active{
     transform:scale(.98);
   }
 
@@ -1055,7 +855,7 @@ textarea{
     border-radius:13px;
     color:#fff;
     background:linear-gradient(145deg,#299cff,#0067db);
-    font-weight:900;
+    font-weight:var(--weight-semibold);
   }
 
   .mobile-install-copy{
@@ -1069,13 +869,13 @@ textarea{
   }
 
   .mobile-install-copy strong{
-    font-size:11px;
+    font-size:var(--text-label);
   }
 
   .mobile-install-copy small{
     margin-top:3px;
     color:var(--muted);
-    font-size:8px;
+    font-size:var(--text-note);
   }
 
   .mobile-install-action{
@@ -1085,8 +885,8 @@ textarea{
     border-radius:12px;
     color:#fff;
     background:var(--blue);
-    font-size:9px;
-    font-weight:850;
+    font-size:var(--text-label);
+    font-weight:var(--weight-semibold);
   }
 
   .mobile-install-dismiss{
@@ -1098,7 +898,7 @@ textarea{
     border-radius:50%;
     color:var(--muted);
     background:transparent;
-    font-size:18px;
+    font-size:var(--text-section);
   }
 
   .booking-backdrop{
@@ -1142,10 +942,6 @@ textarea{
     --v2-map-peek-height:232px;
   }
 
-  .mobile-brand-copy small{
-    max-width:130px;
-  }
-
   .mobile-header-button{
     min-width:36px;
     height:36px;
@@ -1161,16 +957,8 @@ textarea{
     grid-template-columns:1fr!important;
   }
 
-  .export-tools-grid{
-    grid-template-columns:1fr!important;
-  }
-
   .data-export-button{
     min-height:54px!important;
-  }
-
-  .mobile-tab{
-    font-size:8px;
   }
 
   .mobile-tab svg{

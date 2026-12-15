@@ -1,0 +1,71 @@
+.section-title:has(.rate-launch) { flex-wrap: wrap; gap: 6px 10px; }
+.section-title #scheduleCount { margin-right: auto; }
+.rate-launch {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  min-height:40px;
+  padding:7px 12px;
+  color:color-mix(in srgb,var(--blue) 80%,var(--text));
+  border:1px solid color-mix(in srgb,var(--blue) 27%,var(--line));
+  background:color-mix(in srgb,var(--blue) 6%,var(--surface));
+  border-radius:11px;
+  font-size:var(--text-label);
+  font-weight:var(--weight-semibold);
+  line-height:var(--leading-tight);
+}
+.rate-launch b { font-weight:inherit; }
+#ebookingEstimate { min-height:44px; margin-bottom:8px; }
+#estimateBeforeLogin { width:100%; min-height:44px; margin-top:8px; }
+#estimateBeforeLogin[hidden],#customerAuthSubmitButton:disabled + #estimateBeforeLogin { display:none; }
+.rate-launch svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; }
+.rate-launch:hover { background:color-mix(in srgb,var(--blue) 12%,var(--surface)); }
+.rate-launch:focus-visible,.schedule-card-actions button:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+#floatPriceGrid,.rate-trio { grid-template-columns: repeat(3,minmax(0,1fr)); gap:6px; }
+#floatPriceGrid .price-box { min-height:65px; gap:4px; padding:10px; border-radius:12px; }
+#floatPriceGrid strong, .rate-trio strong { font-size:var(--text-ui); overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+#floatPriceNote,.rate-caption,.agreement-rate strong { overflow-wrap:anywhere; }
+.agreement-state .agreement-rate { white-space:normal; min-width:0; }
+.schedule-card .schedule-rate-summary {
+  display:grid;
+  gap:6px;
+  margin-top:12px;
+  padding:10px 12px;
+  border:1px solid var(--line);
+  border-radius:12px;
+  background:color-mix(in srgb,var(--blue) 4%,var(--surface));
+  color:var(--text);
+  font-size:var(--text-note);
+  box-shadow:none;
+}
+.schedule-card .no-published-rate { color:var(--muted); }
+.rate-trio { display:grid; }
+.rate-trio span { display:block; font-size:var(--text-note); color:var(--muted); margin-bottom:2px; }
+.rate-caption { border-top:1px solid var(--line); padding-top:7px; line-height:var(--leading-tight); }
+.schedule-card .schedule-card-actions { display:grid; grid-template-columns:1fr 1.2fr; gap:8px; margin-top:10px; }
+.schedule-card .schedule-card-actions button {
+  display:block; min-height:42px; font-size:var(--text-label); font-weight:var(--weight-semibold);
+  border:1px solid var(--line); border-radius:12px; box-shadow:none; background:var(--surface); color:var(--text);
+}
+.schedule-card .schedule-card-actions .schedule-book-button {
+  background:color-mix(in srgb,var(--blue) 76%,#103258); color:white; border-color:transparent;
+}
+.schedule-card .schedule-card-actions button:hover { filter:brightness(.95); }
+.booking-estimate { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:10px; }
+.booking-estimate small:empty { display:none; }
+.booking-estimate small { color:var(--muted); font-size:var(--text-note); }
+#officialAssistantReview > .booking-estimate { margin:0 0 12px; }
+@media (min-width:841px) and (hover:hover) {
+  .schedule-card .no-published-rate { display:none; }
+  .schedule-card:not(.open) .schedule-card-actions .schedule-quote-button { display:none; }
+  .schedule-card:not(.open) .schedule-card-actions { grid-template-columns:1fr; }
+  .schedule-card:not(.open) .schedule-card-actions .schedule-book-button {
+    background:transparent; color:color-mix(in srgb,var(--blue) 80%,var(--text)); border:1px solid var(--line);
+  }
+}
+@media (max-width:840px), (pointer:coarse) and (hover:none) and (max-width:1180px) {
+  .rate-launch,.schedule-card .schedule-card-actions button { min-height:44px; }
+  .section-title:has(.rate-launch) strong { font-size:var(--text-body); }
+  .schedule-card .rate-trio strong { font-size:var(--text-label); }
+}

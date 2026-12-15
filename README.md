@@ -1,261 +1,77 @@
-# SITC One V2.0 Mobile First
+# SITC JIAXIANG
 
-SITC One V2.0 is a single responsive project for mobile and desktop. It keeps the V1.9.3 shipping functions and adds an app-style mobile interface plus PWA installation.
+面向海运客户和订舱业务人员的上海出口船期、运价与订舱工作台。客户可以查航线、试算运费、跟踪提单，业务人员可以核对托书、查询 SITC 官网舱位，并把已锁定的正式订舱及补料写入获授权的 iLog 组织。
 
-## V2.0 Mobile First
+**V18.1.0 · 2026-12-15**　[更新记录](CHANGELOG.md) · [在线查看船期](https://zbc123067.github.io/SITC-JIAXIANG-/) · [订舱助手操作指南](docs/assistant-parity.md) · [部署指南](docs/server-deployment.md)
 
-- One codebase for phone and PC
-- App-style mobile header and bottom tab bar
-- Full-screen interactive map mode
-- Schedule, freight, Agreement, CVM route, tracking, booking and customer account access
-- Chinese/English and light/dark modes
-- PWA manifest, icons and service-worker cache
-- Existing admin and cloud integration structure retained
+## 选择运行方式
 
-### Run locally
+| 使用场景 | 入口 | 可用范围 |
+| --- | --- | --- |
+| 浏览公开信息 | [GitHub Pages](https://zbc123067.github.io/SITC-JIAXIANG-/) | 加载随站船期、地图和前端页面。静态站点无法运行本项目的 Node.js 接口。 |
+| 在自己的电脑上操作 | `npm run preview` | 本机数据库、独立 e-booking 会话、订舱助手和 iLog 配置预览。仅监听本机回环地址。 |
+| 部署企业服务 | `npm start` | PostgreSQL 存储、Supabase 权限校验、企业授权的 SITC 查询和 iLog 读写。客户登录与官网操作需要独立的授权接入。 |
 
-Serve this directory with any static web server. Opening `index.html` directly works for basic preview, but PWA/service-worker features require HTTP or HTTPS.
+## 本机快速开始
 
-### Deploy
+安装 **Node.js 22.17 或更高版本**和 npm。Windows 本机助手默认调用 Microsoft Edge。已有源码时，在项目根目录直接执行最后两条命令。
 
-Upload the complete directory to GitHub Pages or another static host. Keep all relative paths unchanged. Configure `assets/config.js` when production Supabase services are ready.
-
-## V1.9.3 更新
-
-- 左侧功能区“航线”下方新增 **CVM 航线展示图**。
-- 航线顺序按要求显示：Kuching → Ho Chi Minh → Qinzhou → Nansha → Shekou → Ho Chi Minh → Batam → Kuching。
-- 已在系统开通的目的港支持点击后直接切换查询；其余港口保留为靠泊顺序展示。
-
-## V1.9.2 更新
-
-- “运价导出 Excel”无需输入协议号时导出公开表价；输入有效协议号时导出客户协议价。
-- 浅色地图与左右功能区已重新配色，地图海洋区域和功能区边界更明显。
-- 船期列表删除重复船名、价格和 FT，详细报价仍显示在右侧结果卡。
-- 页面中的小标题、说明文字和中转信息已统一放大。
-
-## V1.9.1 修复
-
-- 复制报价现在包含一程、二程及后续每一程船名航次。
-- 切换目的港后，地图船舶会立即切换到新航线并重新开始动态行驶。
-- 深色模式目的港选择列表已统一为深色。
-
-## V1.9 更新
-
-- 深色地图港口切换已改为复用线路图层和智能地图适配，降低闪屏与卡顿。
-- “船期表导出 Excel”采用按目的港分组模板，并附带中转航段明细工作表。
-- 所有客户 Excel 导出均固定显示中文和英文。
-
-
-## V1.8 单文件兼容
-
-V1.8 已将订舱和客户登录界面的样式内联到 `index.html`。即使只单独打开或上传
-`index.html`，订舱抽屉和客户登录弹窗也会保持完整排版，不再依赖外部 CSS 文件。
-云端登录和真实邮件发送仍需要正确配置 `assets/config.js`、Supabase 与邮件服务。
-
-## Previous project documentation V1.7 · Agreement, Export & Booking Fixes
-
-V1.6 builds on the V1.5 booking project and adds customer accounts, customer email routing, multiple carrier recipients and an automatically numbered temporary B/L.
-
-## Customer experience
-
-Public schedule and rate search remains available without signing in. A customer must sign in before submitting a booking.
-
-The customer account settings include:
-
-- customer company name;
-- customer code, used in the temporary B/L, for example `TGL`;
-- one booking Reply-To email;
-- multiple customer CC emails;
-- contact person and phone;
-- default shipper name.
-
-The booking form continues to support local browser templates. Templates are now separated by the signed-in customer account on the same device.
-
-## Booking email routing
-
-A submitted booking is sent to:
-
-- all carrier **To** recipients configured in the admin settings;
-- all carrier **CC** recipients configured in the admin settings;
-- the customer Reply-To email;
-- all customer CC emails;
-- the booking contact email when it is different.
-
-The email uses the customer Reply-To address, so the carrier can reply directly to the customer. Everyone can use **Reply All** to continue the booking discussion in the same email thread.
-
-### Important sender-domain rule
-
-The technical `From` address must use the domain verified in Resend. An arbitrary customer mailbox cannot safely be used as the real `From` address unless that customer's domain is separately verified and authorised.
-
-The project therefore sends as:
-
-```text
-Customer Name via SITC One <booking@your-verified-domain.com>
+```sh
+git clone https://github.com/ZBC123067/SITC-JIAXIANG-.git
+cd SITC-JIAXIANG-
+npm ci
+npm run preview
 ```
 
-and sets:
+打开 [客户首页](http://127.0.0.1:4173/)，选择目的港和开航日期查询。随附的 [上海出口船期](data/fallback-public.json) 来自 2026 年 12 月工作表，开航日期覆盖 2026 年 12 月 1 日至 2027 年 1 月 10 日。查不到结果时，先核对日期和当前加载的数据版本。后续船期和运价以业务人员发布的数据为准。
 
-```text
-Reply-To: customer-configured-email@example.com
-```
+- **Windows 启动**　安装依赖后也可双击 [启动网站.cmd](启动网站.cmd)。它会复用已运行的服务。升级后先关闭旧服务，再重新启动。直接双击 HTML 无法启动登录服务。
+- **本机存储**　预览无需配置 `.env`。数据库、密钥和账号会话默认放在 `.local-data/`。升级前备份整个目录。需要隔离测试时，可设置 `ILOG_PREVIEW_DIR` 和 `PORT`。
+- **只看页面**　设置 `SITC_LOCAL_ASSISTANT=0` 后用 `npm run preview` 启动，可关闭本机助手和 e-booking 登录。双击启动脚本需要登录服务开启。
 
-This avoids SPF/DKIM spoofing failures while preserving the customer as the reply destination.
+## 常用操作
 
-## Temporary B/L number
+### 查船期和运价
 
-Each successful booking gets a temporary B/L number before the carrier issues the official ocean B/L.
+首页按目的港和日期查看直达或中转航次。地图按挂靠顺序绘制航线，供查询时参考。公开市场价可免登录查询，有效协议号可匹配已发布的协议价。选择航次后可试算运费或导出报价。提单跟踪使用站内已有数据。
 
-Format:
+[管理后台](http://127.0.0.1:4173/admin.html) 可维护船期、运价和协议，处理已有的站内申请。默认测试模式将修改保存在当前浏览器。云端管理员需在云端模式核对草稿并发布，客户才能看到变更。
 
-```text
-CUSTOMER-ORIGIN-DESTINATION-0001
-```
+### 办理官网订舱
 
-Example:
+1. 在首页选择「网上订舱 → 新建订舱」或「一键订舱」。手机端从「更多」进入。首次使用已有 SITC 账号时，先确认订舱地区，再由本人完成官网验证。
+2. 粘贴客户资料或导入 Excel、Word、文字型 PDF、TXT。多票资料可按客户分票，逐票核对港口、开航日、箱型箱量和附件。
+3. 点击「查官网舱位」。首页公开船期仅用于展示。以官网同一行的舱位和普通订舱按钮为准，过滤 `No Space`。粘贴结果缺少按钮状态时，需返回官网核对后确认。
+4. 选航后复核官网必填项。结果不明时，先查「订舱回执与跟踪」或「我的订舱」，避免重复提交。
 
-```text
-TGLKCHSHA0001
-```
+> **本机预览能操作真实 SITC 官网。** 上传附件、保存官网草稿或正式提交前，请核实当前账号、航次和本票资料。开发验证请使用测试账号和模拟数据。
 
-The four-digit sequence increments independently for each:
+### 核对 iLog 回写
 
-- customer account;
-- origin;
-- destination.
+从首页「ILOG」进入 [回写工作台](http://127.0.0.1:4173/admin-writebacks.html)。用正式 SITC 订舱号或船东提单号读取同一票已锁定的订舱与补料。站内申请号和临时提单号不能用于回写。核对组织和委托人，完成预检并确认出运。系统重读补料、查重并回读结果，状态不明时先查回执。
 
-The sequence supports `0001` through `9999`. The temporary B/L appears in:
+本机可在 [系统设置](http://127.0.0.1:4173/admin.html#settings) 用示例账号保存和回读配置，不连接真实 iLog。请勿在预览中输入真实 iLog 密码。批量回写、补料差异、香港费用追加及货物限制见 [iLog 工作台说明](docs/assistant-parity.md#ilog-工作台)。
 
-- the booking success message;
-- the booking email subject;
-- the booking email body;
-- the admin booking list and detail;
-- CSV exports.
+## 服务器部署
 
-## Admin email settings
+静态展示请参阅 [GitHub Pages 发布与检查](GITHUB_PAGES_DEPLOY.md)。运行企业接口需另行部署 [Node.js 服务](server/index.mjs)。
 
-The admin **System Settings** page now supports:
+1. 准备 PostgreSQL 数据库和 Supabase 项目。按 [环境变量示例](.env.example) 在服务器设置数据库连接、加密密钥、HTTPS 来源和 Supabase 公开参数。
+2. 在 [前端配置](assets/config.js) 填写对应的 Supabase URL 和 publishable key。数据库连接、集成密钥、iLog 凭证及本机数据都应留在服务端。
+3. 依照 [服务器部署与企业接口](docs/server-deployment.md) 配置管理员权限、账号归属、SITC 上游及组织授权。在服务器执行 `npm ci --omit=dev`、`npm start`，通过同一 HTTPS 域名提供页面和 `/api/`。
 
-- multiple primary carrier recipient emails;
-- multiple carrier CC emails;
-- enable or disable booking email delivery.
+仓库提供 [应用数据库脚本](database/ilog.sql)。云端业务表、Supabase 业务函数和企业 SITC 授权服务需要部署方提供。生产环境不会启用本机浏览器助手。
 
-The default primary recipient is:
+## 测试与维护
 
-```text
-zhongbenchao@sitc.com
-```
+| 命令 | 用途 |
+| --- | --- |
+| `npm test` | 检查船期、地图、计价、订舱、权限、存储和 iLog 业务规则 |
+| `npm run test:browser` | 用隔离浏览器和模拟接口验证订舱、iLog、部署检查、离线缓存、官网查询和登录 |
+| `node scripts/sync-inline-styles.mjs` | 修改 `assets/booking.css` 或 `assets/customer-account.css` 后同步首页内联样式 |
 
-## Database upgrade
+浏览器测试在 Windows 默认使用 Edge，其他平台默认使用 Chrome，可通过 `SITC_TEST_BROWSER` 指定浏览器可执行文件。测试通过后，仍需在获授权的环境核对实际官网表单和组织权限。
 
-### Existing V1.5 project
-
-Run:
-
-```text
-sql/v1_6_customer_login_temp_bl.sql
-```
-
-### New project
-
-Run:
-
-1. `sql/schema.sql`
-2. `sql/seed.sql`
-3. `sql/create_admin.sql` after replacing the admin email
-
-The V1.6 migration creates:
-
-- `customer_profiles`;
-- `temporary_bl_sequences`;
-- new customer/email/temp-BL fields on `booking_requests`;
-- RLS policies for customers to manage their own profile and read their own bookings;
-- the `next_temporary_bl_no` database function;
-- multiple carrier To/CC settings.
-
-## Supabase Auth setup
-
-In Supabase Authentication settings:
-
-1. Enable email/password sign-up.
-2. Set the production Site URL.
-3. Add the GitHub Pages URL to Redirect URLs.
-4. Keep email confirmation enabled for production, or disable it temporarily during local testing.
-
-Customers can register directly from the customer account button in `index.html`.
-
-## Edge Function deployment
-
-V1.6 requires a valid customer JWT. Deploy without `--no-verify-jwt`:
-
-```bash
-supabase link --project-ref YOUR_PROJECT_REF
-supabase functions deploy submit-booking
-```
-
-The project `supabase/config.toml` contains:
-
-```toml
-[functions.submit-booking]
-verify_jwt = true
-```
-
-## Email secrets
-
-Set the Edge Function secrets:
-
-```bash
-supabase secrets set RESEND_API_KEY=re_xxxxxxxxx
-supabase secrets set BOOKING_FROM_EMAIL=booking@your-verified-domain.com
-supabase secrets set BOOKING_RECIPIENT_EMAIL=zhongbenchao@sitc.com
-```
-
-`BOOKING_RECIPIENT_EMAIL` is only a fallback. The admin settings control the actual carrier To and CC lists.
-
-If Resend is not configured, the booking and temporary B/L are still saved, and the customer receives a clear warning that email was not sent.
-
-## Front-end configuration
-
-Copy `assets/config.example.js` to `assets/config.js` and set:
-
-```js
-window.SITC_CLOUD_CONFIG = {
-  supabaseUrl: "https://YOUR_PROJECT.supabase.co",
-  supabasePublishableKey: "YOUR_PUBLISHABLE_KEY",
-  adminPath: "./admin.html",
-  bookingFunctionName: "submit-booking"
-};
-```
-
-Only use the publishable key in browser files. Never place the service-role key or Resend API key in the front end.
-
-## Test flow
-
-1. Apply the V1.6 SQL migration.
-2. Deploy the JWT-protected Edge Function.
-3. Configure Resend secrets.
-4. In admin settings, enter `zhongbenchao@sitc.com` as a carrier To recipient and add test carrier CC addresses.
-5. Register a customer account.
-6. Confirm the customer email, sign in and save company, customer code, Reply-To and customer CC addresses.
-7. Select a schedule and submit a booking.
-8. Confirm the success message contains both the booking request number and temporary B/L.
-9. Confirm every carrier and customer recipient receives the email.
-10. Use Reply All and confirm the customer Reply-To and all CC recipients remain in the conversation.
-
-## Main files
-
-- `index.html` — customer front end, login, settings and booking
-- `admin.html` — carrier admin dashboard
-- `assets/customer-account.css` — customer account UI
-- `sql/v1_6_customer_login_temp_bl.sql` — upgrade migration
-- `supabase/functions/submit-booking/index.ts` — authenticated booking and email function
-- `docs/CUSTOMER_LOGIN_EMAIL_FLOW.md` — detailed email and temporary B/L flow
-
-
-## V1.7 修复与新增
-
-- 临时 B/L 改为无连接符格式，例如 `TGLKCHTYO0001`。既有云端项目需执行 `sql/v1_7_temp_bl_format.sql`。
-- 云端未配置或协议 RPC 暂不可用时，网页可用本地测试协议 `DEMO-SH-001` 验证协议价和运价导出功能。正式生产仍建议由 Supabase 返回协议价。
-- 左侧新增“船期表导出 Excel”，包含船期总览和分段中转方案两个工作表。
-- “导出 Excel”更名为“运价导出 Excel”。
-- 左侧功能区增加对比度并放大航线、起始日期、协议号等小标题。
-- 一键订舱按钮修复：选中船期即可打开订舱抽屉并填写箱型箱量、发货人、品名、HS、重量和联系人。提交时才要求客户登录及完成邮箱设置。
+- [前端资源](assets/) 与 [公开数据](data/) 由首页、管理后台及工作台共用。新增港口或港口组合后，按 [航线生成脚本](scripts/build-sea-lanes.py) 的说明更新本地海上路径并运行测试。
+- [订舱助手指南](docs/assistant-parity.md) 介绍分票、回执、加密备份与迁移。[e-booking 设计](docs/ebooking-design.md) 和 [运价与超限箱设计](docs/pricing-oog-design.md) 说明业务规则。
+- [版本标识](VERSION.txt) 与 [更新记录](CHANGELOG.md) 记录对外版本。发布前核对 [静态资源检查页](http://127.0.0.1:4173/deploy-check.html) 及 [离线资源清单](service-worker.js)。

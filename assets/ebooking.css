@@ -1,0 +1,507 @@
+/* e-booking: bound SITC accounts, booking list and booking details. Builds on online-booking.css. */
+.ebooking-dialog {
+  width: min(1040px, calc(100% - 32px));
+}
+
+.ebooking-body {
+  padding: 20px 22px 24px;
+}
+
+.ebooking-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ebooking-launch span {
+  display: inline;
+}
+
+/* iLog write-back: the write-back workspace page shown inside the dialog. */
+.ilog-writeback-dialog {
+  width: min(1280px, calc(100% - 32px));
+}
+
+.ilog-writeback-frame {
+  display: block;
+  width: 100%;
+  height: 280px;
+  max-height: min(76vh, 900px);
+  border: 0;
+  background: var(--surface);
+  color-scheme: normal;
+}
+
+@media (max-width: 760px) {
+  .ilog-writeback-dialog {
+    width: calc(100% - 20px);
+  }
+
+  .ilog-writeback-frame {
+    max-height: 72vh;
+  }
+}
+
+.ebooking-notice,
+.ebooking-signin {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--blue) 6%, var(--surface));
+  font-size: var(--text-label);
+  line-height: var(--leading-body);
+}
+
+.ebooking-signin:empty {
+  display: none;
+}
+
+.ebooking-section {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.ebooking-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.ebooking-section-head h3 {
+  margin: 0;
+  font-size: var(--text-section);
+  line-height: var(--leading-title);
+}
+
+.ebooking-account-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.ebooking-account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.ebooking-account:has(input:checked) {
+  border-color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 7%, var(--surface));
+}
+
+.ebooking-account-choice {
+  display: flex;
+  flex: 1 1 260px;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.ebooking-account-choice input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--blue);
+}
+
+.ebooking-account-text {
+  display: grid;
+  min-width: 0;
+}
+
+.ebooking-account-text strong {
+  font-size: var(--text-ui);
+  overflow-wrap: anywhere;
+}
+
+.ebooking-account-text small {
+  color: var(--muted);
+  font-size: var(--text-note);
+  line-height: var(--leading-tight);
+}
+
+.ebooking-account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ebooking-remove-prompt {
+  flex-basis: 100%;
+  margin: 0;
+  color: color-mix(in srgb, var(--red) 72%, var(--text));
+  font-size: var(--text-note);
+}
+
+.ebooking-danger {
+  color: color-mix(in srgb, var(--red) 80%, var(--text));
+}
+
+.ebooking-account-form {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.ebooking-account-form h4 {
+  margin: 0 0 12px;
+  font-size: var(--text-body);
+}
+
+.ebooking-required {
+  color: var(--red);
+}
+
+.ebooking-region {
+  grid-column: 1 / -1;
+}
+
+.ebooking-region > p {
+  flex-basis: 100%;
+}
+
+.official-booking-dialog .ebooking-account-line {
+  margin: -10px 0 16px;
+}
+
+.ebooking-region[aria-invalid="true"] {
+  border-color: var(--red);
+}
+
+.ebooking-account-form input:disabled {
+  color: var(--muted);
+  background: color-mix(in srgb, var(--muted) 8%, var(--surface));
+}
+
+.ebooking-signin-actions {
+  margin: -4px 0 14px;
+}
+
+.ebooking-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.6fr) auto;
+  align-items: start;
+  gap: 12px;
+}
+
+.ebooking-range {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.ebooking-range legend {
+  margin-bottom: 5px;
+  padding: 0;
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+}
+
+.ebooking-range-inputs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ebooking-range-inputs input {
+  flex: 1 1 0;
+}
+
+.ebooking-filter-actions {
+  display: flex;
+  gap: 8px;
+  padding-top: 25px;
+}
+
+.ebooking-table-wrap {
+  margin-top: 12px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.ebooking-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-note);
+  line-height: var(--leading-tight);
+}
+
+.ebooking-table th,
+.ebooking-table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.ebooking-table th {
+  color: var(--muted);
+  background: color-mix(in srgb, var(--muted) 6%, var(--surface));
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.ebooking-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.ebooking-table td strong,
+.ebooking-table td small {
+  display: block;
+}
+
+.ebooking-table td small {
+  color: var(--muted);
+}
+
+.ebooking-status {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: var(--text-note);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.ebooking-status.is-pending { color: color-mix(in srgb, var(--blue) 80%, var(--text)); }
+.ebooking-status.is-accepted { color: color-mix(in srgb, #1f9d55 80%, var(--text)); }
+.ebooking-status.is-locked { color: var(--text); }
+.ebooking-status.is-cancelled { color: var(--muted); text-decoration: line-through; }
+
+.ebooking-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 12px;
+  font-size: var(--text-note);
+}
+
+.ebooking-detail-group {
+  margin-top: 16px;
+}
+
+.ebooking-detail-group h4 {
+  margin: 0 0 8px;
+  font-size: var(--text-ui);
+}
+
+.ebooking-party h5 {
+  margin: 10px 0 6px;
+  color: var(--muted);
+  font-size: var(--text-note);
+}
+
+.ebooking-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.ebooking-facts div {
+  min-width: 0;
+}
+
+.ebooking-facts dt {
+  color: var(--muted);
+  font-size: var(--text-note);
+}
+
+.ebooking-facts dd {
+  margin: 2px 0 0;
+  font-size: var(--text-label);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .ebooking-dialog {
+    width: calc(100% - 20px);
+  }
+
+  .ebooking-body {
+    padding: 14px 16px 20px;
+  }
+
+  .ebooking-filters {
+    grid-template-columns: 1fr;
+  }
+
+  .ebooking-filter-actions {
+    padding-top: 0;
+  }
+
+  .ebooking-filter-actions button {
+    flex: 1;
+  }
+
+  /* Each booking becomes a stacked card on narrow screens. */
+  .ebooking-table-wrap:not(.ebooking-detail .ebooking-table-wrap) {
+    border: 0;
+  }
+
+  #ebookingTableWrap thead {
+    display: none;
+  }
+
+  #ebookingTableWrap tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 12px;
+    margin-bottom: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+  }
+
+  #ebookingTableWrap td {
+    padding: 0;
+    border: 0;
+  }
+
+  #ebookingTableWrap td::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font-size: var(--text-caption);
+  }
+
+  #ebookingTableWrap td:last-child {
+    grid-column: 1 / -1;
+  }
+
+  #ebookingTableWrap td:last-child::before {
+    content: none;
+  }
+
+  #ebookingTableWrap td:last-child button {
+    width: 100%;
+  }
+}
+
+/* In-site SITC page */
+.ebooking-viewer-dialog {
+  width: min(1140px, calc(100% - 24px));
+}
+
+.ebooking-viewer-screen {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--muted) 10%, var(--surface));
+  aspect-ratio: 1280 / 800;
+}
+
+.ebooking-viewer-screen img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+.ebooking-viewer-screen img[hidden] {
+  display: none;
+}
+
+.ebooking-viewer-screen img:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: -3px;
+}
+
+.ebooking-viewer-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.ebooking-viewer-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 25px;
+}
+
+.ebooking-account-form textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 11px;
+  border: 1px solid color-mix(in srgb, var(--muted) 36%, var(--line));
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--surface);
+  font-size: var(--text-input);
+  resize: vertical;
+}
+
+@media (max-width: 760px) {
+  .ebooking-viewer-input {
+    grid-template-columns: 1fr;
+  }
+
+  .ebooking-viewer-keys {
+    padding-top: 0;
+  }
+}
+
+.ebooking-viewer-login {
+  display: grid;
+  grid-template-columns: minmax(140px, auto) minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  margin: 0 0 12px;
+}
+
+.ebooking-viewer-login .ebooking-viewer-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+}
+
+.ebooking-viewer-login strong {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.ebooking-viewer-login[hidden] {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .ebooking-viewer-login {
+    grid-template-columns: 1fr;
+  }
+}
