@@ -1,0 +1,78 @@
+{
+  "version": "p10-r3.1",
+  "groups": [
+    {
+      "id": "east-malaysia",
+      "name": "东马口岸",
+      "name_en": "East Malaysia Office",
+      "ports": ["MYKCH", "MYBTU", "MYBKI", "MYLAB", "MYMYY", "MYSAM", "MYSBW", "MYSDK", "MYTWU"],
+      "verified": true,
+      "note": "覆盖沙捞越、沙巴各港（民都鲁办事处统一对接报价与中转确认）",
+      "contacts": [
+        {
+          "name": "钟本超 / Charles.Zhong",
+          "role": "经理 / Manager",
+          "company": "海丰嘉祥物流马来西亚有限公司 / SITC JIAXIANG LOGISTICS MALAYSIA SDN. BHD.",
+          "reg_no": "202301022513 (1516436-T)",
+          "address_en": "Shoplot 4376, Lot 3804, Ground Floor, Jln Diwarta, Parkcity COMM. Square Phase 7, 97000 Bintulu Town District, Bintulu, Sarawak, Malaysia",
+          "address_cn": "砂拉越民都鲁，门牌4376，3804号，帝瓦达路，城市花园商业中心第七段，邮编 97000",
+          "phone": "+6086 351811",
+          "whatsapp": "+6011 5168 4520",
+          "whatsapp_digits": "601151684520",
+          "wechat_id": "+86132 1230 2691",
+          "card_image": "./assets/contacts/east-my-card-en.png",
+          "wechat_qr": "",
+          "email": "zhongbenchao@sitc.com",
+          "website": "www.sitc.com",
+          "hours": ""
+        }
+      ]
+    },
+    {
+      "id": "shanghai",
+      "name": "上海口岸",
+      "name_en": "Shanghai Office",
+      "ports": ["CNSHA"],
+      "verified": false,
+      "note": "上海口岸业务负责人信息待补充（当前为演示占位）",
+      "contacts": [
+        {
+          "name": "上海口岸业务代表（待补充）",
+          "role": "东南亚航线业务",
+          "company": "SITC 上海口岸",
+          "phone": "+00 000 0000",
+          "whatsapp": "+00 000 0000",
+          "whatsapp_digits": "",
+          "wechat_id": "待补充微信号",
+          "card_image": "",
+          "wechat_qr": "",
+          "email": "shanghai-demo@example.invalid",
+          "hours": ""
+        }
+      ]
+    },
+    {
+      "id": "default",
+      "name": "SITC 业务咨询",
+      "name_en": "SITC Business Desk",
+      "ports": [],
+      "verified": false,
+      "note": "其他口岸综合业务咨询（当前为演示占位）",
+      "contacts": [
+        {
+          "name": "SITC 东南亚航线客服（待补充）",
+          "role": "综合业务咨询",
+          "company": "SITC JIAXIANG",
+          "phone": "+00 000 0000",
+          "whatsapp": "+00 000 0000",
+          "whatsapp_digits": "",
+          "wechat_id": "待补充微信号",
+          "card_image": "",
+          "wechat_qr": "",
+          "email": "inquiry-demo@example.invalid",
+          "hours": ""
+        }
+      ]
+    }
+  ]
+}

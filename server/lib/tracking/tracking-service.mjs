@@ -48,7 +48,6 @@ function sleep(ms, signal = null) {
       reject(new Error("ABORTED"));
     };
     if (signal) signal.addEventListener("abort", onAbort, { once: true });
-    if (typeof timer.unref === "function") timer.unref();
   });
 }
 
