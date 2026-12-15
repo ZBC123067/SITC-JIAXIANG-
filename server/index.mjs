@@ -9,7 +9,11 @@ import { createEbusinessClient } from "./lib/ebusiness-client.mjs";
 import { buildScheduleExcelXml, buildBatchTrackingExcelXml } from "./lib/excel-export.mjs";
 import { createMaritimeRouter } from "./lib/maritime-router.mjs";
 import { createIntakeService } from "./lib/intake/intake-service.mjs";
-import { IntakeSecurityError } from "./lib/intake/file-security.mjs";
+import { IntakeSecurityError, verifyUploadedFileBuffer } from "./lib/intake/file-security.mjs";
+import { parseVerifiedDocument } from "./lib/intake/document-parser.mjs";
+import { createTrackingService } from "./lib/tracking/tracking-service.mjs";
+import { buildTrackingExportFilename, buildTrackingXlsxBuffer } from "./lib/tracking/xlsx-tracking-export.mjs";
+import { parseBatchBlInput } from "../assets/tracking-status.js";
 import {
   applySecurityAndCorsHeaders,
   createConcurrencyGate,
@@ -231,6 +235,7 @@ export function createAppServer({
   ebusinessClient = null,
   maritimeRouter = null,
   intakeService = null,
+  trackingService = null,
   allowedOrigins = null,
   rateLimits = null,
   ocrConcurrency = null,
@@ -274,6 +279,10 @@ export function createAppServer({
     getCoordRegistry: () => (typeof sitcSync.loadCoordRegistry === "function" ? sitcSync.loadCoordRegistry() : {})
   });
   const seaRouter = maritimeRouter || createMaritimeRouter({});
+  const trackingSvc = trackingService || createTrackingService({
+    ebusinessClient: ebusClient,
+    getCoordRegistry: () => (typeof sitcSync.loadCoordRegistry === "function" ? sitcSync.loadCoordRegistry() : Promise.resolve({}))
+  });
   const docIntake = intakeService || createIntakeService({
     rootDir,
     getPortsContext: async () => {
@@ -638,6 +647,223 @@ export function createAppServer({
           sendJson(res, data.ok ? 200 : 404, data);
         } catch (err) {
           sendJson(res, 502, { ok: false, code: "VESSEL_MOVEMENT_ERROR", message: err.message });
+        }
+        return;
+      }
+
+      if (pathname === "/api/tracking/query" && req.method === "POST") {
+        const reqStartedAt = Date.now();
+        const clientIp = getClientIp(req);
+        const ipRate = trackingIpLimiter.check(clientIp);
+        if (!ipRate.allowed) {
+          logApiMetadata("tracking_query", { status: 429, elapsed_ms: Date.now() - reqStartedAt, code: "RATE_LIMITED" }, { sink: logSink });
+          sendJson(res, 429, {
+            ok: false,
+            code: "RATE_LIMITED",
+            message: `提单查询请求过于频繁，请 ${ipRate.retryAfterSec} 秒后重试`
+          }, { "Retry-After": String(ipRate.retryAfterSec) });
+          return;
+        }
+
+        let body;
+        try {
+          body = await readJsonBody(req, 512 * 1024);
+        } catch (err) {
+          sendJson(res, 400, { ok: false, code: "INVALID_JSON", message: "请求格式无效，请检查后重试" });
+          return;
+        }
+
+        const wantStream = Boolean(body?.stream) || String(req.headers.accept || "").includes("application/x-ndjson");
+        const abortCtrl = new AbortController();
+        res.on("close", () => {
+          if (!res.writableEnded) abortCtrl.abort();
+        });
+
+        try {
+          if (wantStream) {
+            res.writeHead(200, {
+              "Content-Type": "application/x-ndjson; charset=utf-8",
+              "Cache-Control": "no-store",
+              "X-Accel-Buffering": "no",
+              "X-Content-Type-Options": "nosniff",
+              "Referrer-Policy": "strict-origin-when-cross-origin"
+            });
+            const summary = await trackingSvc.queryTracking({
+              blNumbers: Array.isArray(body?.blNumbers) ? body.blNumbers : [],
+              rawText: typeof body?.rawText === "string" ? body.rawText : (typeof body?.blNo === "string" ? body.blNo : ""),
+              includeDetails: body?.includeDetails ?? null,
+              signal: abortCtrl.signal,
+              onProgress: ({ index, completed, total, item }) => {
+                if (!res.writableEnded) {
+                  res.write(`${JSON.stringify({ type: "item", index, completed, total, item })}\n`);
+                }
+              }
+            });
+            logApiMetadata("tracking_query", {
+              status: 200,
+              elapsed_ms: Date.now() - reqStartedAt,
+              item_count: summary.total
+            }, { sink: logSink });
+            if (!res.writableEnded) {
+              res.write(`${JSON.stringify({ type: "done", summary })}\n`);
+              res.end();
+            }
+            return;
+          }
+
+          const summary = await trackingSvc.queryTracking({
+            blNumbers: Array.isArray(body?.blNumbers) ? body.blNumbers : [],
+            rawText: typeof body?.rawText === "string" ? body.rawText : (typeof body?.blNo === "string" ? body.blNo : ""),
+            includeDetails: body?.includeDetails ?? null,
+            signal: abortCtrl.signal
+          });
+          logApiMetadata("tracking_query", {
+            status: 200,
+            elapsed_ms: Date.now() - reqStartedAt,
+            item_count: summary.total
+          }, { sink: logSink });
+          sendJson(res, 200, summary);
+        } catch (err) {
+          const status = err?.statusCode || 400;
+          const code = err?.code || "TRACKING_QUERY_ERROR";
+          logApiMetadata("tracking_query", { status, elapsed_ms: Date.now() - reqStartedAt, code }, { sink: logSink });
+          if (res.headersSent) {
+            if (!res.writableEnded) {
+              res.write(`${JSON.stringify({ type: "error", code, message: err?.message || "提单查询失败" })}\n`);
+              res.end();
+            }
+          } else {
+            sendJson(res, status, {
+              ok: false,
+              code,
+              message: err?.message || "提单查询失败，请检查提单号后重试"
+            });
+          }
+        }
+        return;
+      }
+
+      if (pathname === "/api/tracking/detail" && req.method === "POST") {
+        const reqStartedAt = Date.now();
+        const clientIp = getClientIp(req);
+        const ipRate = trackingIpLimiter.check(clientIp);
+        if (!ipRate.allowed) {
+          sendJson(res, 429, {
+            ok: false,
+            code: "RATE_LIMITED",
+            message: `查询过于频繁，请 ${ipRate.retryAfterSec} 秒后重试`
+          }, { "Retry-After": String(ipRate.retryAfterSec) });
+          return;
+        }
+        try {
+          const body = await readJsonBody(req, 64 * 1024);
+          const data = await trackingSvc.getContainerDetail(body?.blNo, body?.containerNo);
+          logApiMetadata("tracking_detail", { status: 200, elapsed_ms: Date.now() - reqStartedAt, item_count: 1 }, { sink: logSink });
+          sendJson(res, 200, data);
+        } catch (err) {
+          const status = err?.statusCode || 502;
+          logApiMetadata("tracking_detail", { status, elapsed_ms: Date.now() - reqStartedAt, code: err?.code || "TRACKING_DETAIL_ERROR" }, { sink: logSink });
+          sendJson(res, status, {
+            ok: false,
+            code: err?.code || "TRACKING_DETAIL_ERROR",
+            message: status === 400 ? (err?.message || "参数无效") : "暂未能获取箱子流转节点，请稍后重试"
+          });
+        }
+        return;
+      }
+
+      if (pathname === "/api/tracking/parse-file" && req.method === "POST") {
+        const reqStartedAt = Date.now();
+        try {
+          const body = await readJsonBody(req, 6 * 1024 * 1024);
+          const filename = String(body?.filename || "bl-list.txt");
+          const base64 = String(body?.base64 || "").replace(/^data:[^;]+;base64,/, "");
+          if (!base64) {
+            sendJson(res, 400, { ok: false, code: "EMPTY_FILE", message: "上传文件内容为空" });
+            return;
+          }
+          const buf = Buffer.from(base64, "base64");
+          const verified = verifyUploadedFileBuffer(buf, filename, body?.mimeType || "");
+          if (!["xlsx", "csv", "text"].includes(verified.kind)) {
+            sendJson(res, 415, { ok: false, code: "UNSUPPORTED_TRACKING_FILE", message: "仅支持上传 .txt、.csv 或 .xlsx 文件导入提单号" });
+            return;
+          }
+          const parsedDoc = await parseVerifiedDocument(verified, buf, { cacheDir: path.join(rootDir, "server/.cache") });
+          // Extract candidate tokens from tables (preferring B/L column if header exists) or raw text
+          let rawTokensText = parsedDoc.text || "";
+          if (Array.isArray(parsedDoc.tables) && parsedDoc.tables.length) {
+            const extractedCells = [];
+            for (const tbl of parsedDoc.tables) {
+              const rows = Array.isArray(tbl.rows) ? tbl.rows : [];
+              if (!rows.length) continue;
+              const header = rows[0].map((c) => String(c || "").toLowerCase());
+              const blColIdx = header.findIndex((h) => /(?:^|\b)(?:b\/?l|bl\s*no|bill\s*of\s*lading|提单号?)(?:\b|$)/i.test(h));
+              const startRow = blColIdx >= 0 ? 1 : 0;
+              for (let r = startRow; r < rows.length; r += 1) {
+                if (blColIdx >= 0) {
+                  if (rows[r][blColIdx]) extractedCells.push(rows[r][blColIdx]);
+                } else {
+                  for (const cell of rows[r]) {
+                    if (cell) extractedCells.push(cell);
+                  }
+                }
+              }
+            }
+            if (extractedCells.length) rawTokensText = extractedCells.join("\n");
+          }
+          const parsed = parseBatchBlInput(rawTokensText);
+          logApiMetadata("tracking_parse_file", {
+            status: 200,
+            elapsed_ms: Date.now() - reqStartedAt,
+            total_bytes: buf.length,
+            item_count: parsed.valid.length,
+            kinds: [verified.kind]
+          }, { sink: logSink });
+          sendJson(res, 200, {
+            ok: true,
+            valid: parsed.valid,
+            duplicate_count: parsed.duplicateCount,
+            invalid_count: parsed.invalid.length
+          });
+        } catch (err) {
+          const status = err instanceof IntakeSecurityError ? (err.statusCode || 400) : 400;
+          sendJson(res, status, {
+            ok: false,
+            code: err?.code || "TRACKING_FILE_ERROR",
+            message: err?.message || "无法从该文件中读取提单号"
+          });
+        }
+        return;
+      }
+
+      if (pathname === "/api/export/tracking-xlsx" && req.method === "POST") {
+        const reqStartedAt = Date.now();
+        try {
+          const body = await readJsonBody(req, 5 * 1024 * 1024);
+          const items = Array.isArray(body?.items) ? body.items : [];
+          if (!items.length) {
+            sendJson(res, 400, { ok: false, code: "EMPTY_EXPORT", message: "没有可导出的提单查询结果" });
+            return;
+          }
+          const xlsxBuf = buildTrackingXlsxBuffer(items);
+          const filename = buildTrackingExportFilename();
+          const encodedName = encodeURIComponent(filename);
+          logApiMetadata("tracking_export_xlsx", {
+            status: 200,
+            elapsed_ms: Date.now() - reqStartedAt,
+            item_count: items.length,
+            total_bytes: xlsxBuf.length
+          }, { sink: logSink });
+          res.writeHead(200, {
+            "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "Content-Disposition": `attachment; filename="SITC_Tracking.xlsx"; filename*=UTF-8''${encodedName}`,
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "strict-origin-when-cross-origin"
+          });
+          res.end(xlsxBuf);
+        } catch (err) {
+          sendJson(res, 400, { ok: false, code: "EXPORT_ERROR", message: "导出 Excel 失败，请重试" });
         }
         return;
       }

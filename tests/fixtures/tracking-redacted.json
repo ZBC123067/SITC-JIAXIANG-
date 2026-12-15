@@ -1,0 +1,238 @@
+{
+  "_meta": {
+    "description": "Redacted fixtures captured from official SITC ebusiness cargoTrack API (searchTrack + movementDetail)",
+    "captured_at": "2026-12-15",
+    "redaction_note": "All B/L numbers, container numbers, and seal numbers are replaced with synthetic redacted tokens. NEVER referenced by frontend or production code."
+  },
+  "fixtures": {
+    "TESTBL00000001": {
+      "label": "Multi-leg 2-transshipment (50 containers, departed leg 1, movementCode=8 false-high edge case)",
+      "ok": true,
+      "found": true,
+      "blNo": "TESTBL00000001",
+      "pol": "MYBTU",
+      "polNameCn": "民都鲁",
+      "polNameEn": "BINTULU",
+      "final": "KRINC",
+      "finalNameCn": "仁川",
+      "finalNameEn": "INCHON",
+      "movementStage": 8,
+      "sailing": [
+        {
+          "legIndex": 1,
+          "vessel": "SITC CHANGMING",
+          "voyage": "2623N",
+          "pol": "MYBTU",
+          "polName": "BINTULU",
+          "polNameCn": "民都鲁",
+          "pod": "VNSGN",
+          "podName": "HO CHI MINH",
+          "podNameCn": "胡志明",
+          "scheduleETD": "2026-12-11 08:00",
+          "scheduleETA": "2026-12-15 06:00",
+          "atd": "2026-12-11 10:15",
+          "ata": null,
+          "atb": null,
+          "etb": "2026-12-15 08:00"
+        },
+        {
+          "legIndex": 2,
+          "vessel": "SITC SHENZHEN",
+          "voyage": "2624N",
+          "pol": "VNSGN",
+          "polName": "HO CHI MINH",
+          "polNameCn": "胡志明",
+          "pod": "CNSHK",
+          "podName": "SHEKOU",
+          "podNameCn": "蛇口",
+          "scheduleETD": "2026-12-18 14:00",
+          "scheduleETA": "2026-12-21 09:00",
+          "atd": null,
+          "ata": null,
+          "atb": null,
+          "etb": null
+        },
+        {
+          "legIndex": 3,
+          "vessel": "SITC INCHON",
+          "voyage": "2625N",
+          "pol": "CNSHK",
+          "polName": "SHEKOU",
+          "polNameCn": "蛇口",
+          "pod": "KRINC",
+          "podName": "INCHON",
+          "podNameCn": "仁川",
+          "scheduleETD": "2026-12-23 18:00",
+          "scheduleETA": "2026-12-27 07:00",
+          "atd": null,
+          "ata": null,
+          "atb": null,
+          "etb": null
+        }
+      ],
+      "containers": [
+        {
+          "rowNo": 1,
+          "no": "REDACT00001",
+          "seal": "SEAL000001",
+          "voyage": "2623N",
+          "type": "20GP",
+          "qty": 1,
+          "measurement": 28.5,
+          "gross": 21500,
+          "currentPort": "Bintulu",
+          "status": "重箱装船",
+          "statusEn": "Loaded Onto Vessel"
+        },
+        {
+          "rowNo": 2,
+          "no": "REDACT00002",
+          "seal": "SEAL000002",
+          "voyage": "2623N",
+          "type": "20GP",
+          "qty": 1,
+          "measurement": 28.5,
+          "gross": 21480,
+          "currentPort": "Bintulu",
+          "status": "重箱装船",
+          "statusEn": "Loaded Onto Vessel"
+        }
+      ],
+      "events": [
+        { "eventDate": "2026-12-06 09:10", "portName": "Bintulu", "movementCode": "OP", "movementName": "空箱提离", "movementNameEn": "Empty Equipment Dispatched" },
+        { "eventDate": "2026-12-09 15:40", "portName": "Bintulu", "movementCode": "OC", "movementName": "重箱进场", "movementNameEn": "Export Container Received" },
+        { "eventDate": "2026-12-11 09:20", "portName": "Bintulu", "movementCode": "VL", "movementName": "重箱装船", "movementNameEn": "Loaded Onto Vessel" }
+      ],
+      "fetched_at": "2026-12-15T01:00:00.000Z"
+    },
+    "TESTBL00000002": {
+      "label": "Direct completed (MYKCH -> CNSHK, empty returned)",
+      "ok": true,
+      "found": true,
+      "blNo": "TESTBL00000002",
+      "pol": "MYKCH",
+      "polNameCn": "古晋",
+      "polNameEn": "KUCHING",
+      "final": "CNSHK",
+      "finalNameCn": "蛇口",
+      "finalNameEn": "SHEKOU",
+      "movementStage": 8,
+      "sailing": [
+        {
+          "legIndex": 1,
+          "vessel": "SITC HOCHIMINH",
+          "voyage": "2618N",
+          "pol": "MYKCH",
+          "polName": "KUCHING",
+          "polNameCn": "古晋",
+          "pod": "CNSHK",
+          "podName": "SHEKOU",
+          "podNameCn": "蛇口",
+          "scheduleETD": "2026-11-20 12:00",
+          "scheduleETA": "2026-11-25 06:00",
+          "atd": "2026-11-20 14:00",
+          "ata": "2026-11-25 05:30",
+          "atb": "2026-11-25 07:10",
+          "etb": "2026-11-25 07:00"
+        }
+      ],
+      "containers": [
+        {
+          "rowNo": 1,
+          "no": "REDACT00003",
+          "seal": "SEAL000003",
+          "voyage": "2618N",
+          "type": "20GP",
+          "qty": 1,
+          "measurement": 24,
+          "gross": 18200,
+          "currentPort": "Shekou",
+          "status": "空箱返回",
+          "statusEn": "Empty Container Returned"
+        }
+      ],
+      "events": [
+        { "eventDate": "2026-11-15 10:00", "portName": "Kuching", "movementCode": "OP", "movementName": "空箱提离", "movementNameEn": "Empty Equipment Dispatched" },
+        { "eventDate": "2026-11-18 16:00", "portName": "Kuching", "movementCode": "OC", "movementName": "重箱进场", "movementNameEn": "Export Container Received" },
+        { "eventDate": "2026-11-20 11:00", "portName": "Kuching", "movementCode": "VL", "movementName": "重箱装船", "movementNameEn": "Loaded Onto Vessel" },
+        { "eventDate": "2026-11-25 14:20", "portName": "Shekou", "movementCode": "IC", "movementName": "重箱卸船", "movementNameEn": "Discharged From Vessel" },
+        { "eventDate": "2026-11-27 09:40", "portName": "Shekou", "movementCode": "ID", "movementName": "重箱提离", "movementNameEn": "Import Full Gate Out" },
+        { "eventDate": "2026-11-29 15:10", "portName": "Shekou", "movementCode": "MT", "movementName": "空箱返回", "movementNameEn": "Empty Container Returned" }
+      ],
+      "fetched_at": "2026-12-15T01:00:00.000Z"
+    },
+    "TESTBL00000003": {
+      "label": "1-transshipment discharged at intermediate hub (must NOT mark final POD discharged) + unknown code",
+      "ok": true,
+      "found": true,
+      "blNo": "TESTBL00000003",
+      "pol": "MYKCH",
+      "polNameCn": "古晋",
+      "polNameEn": "KUCHING",
+      "final": "JPOSA",
+      "finalNameCn": "大阪",
+      "finalNameEn": "OSAKA",
+      "movementStage": 5,
+      "sailing": [
+        {
+          "legIndex": 1,
+          "vessel": "SITC LIANYUNGANG",
+          "voyage": "2619N",
+          "pol": "MYKCH",
+          "polName": "KUCHING",
+          "polNameCn": "古晋",
+          "pod": "CNNSA",
+          "podName": "NANSHA",
+          "podNameCn": "南沙",
+          "scheduleETD": "2026-12-01 10:00",
+          "scheduleETA": "2026-12-05 08:00",
+          "atd": "2026-12-01 11:00",
+          "ata": "2026-12-05 07:45",
+          "atb": null,
+          "etb": null
+        },
+        {
+          "legIndex": 2,
+          "vessel": "SITC OSAKA",
+          "voyage": "2620N",
+          "pol": "CNNSA",
+          "polName": "NANSHA",
+          "polNameCn": "南沙",
+          "pod": "JPOSA",
+          "podName": "OSAKA",
+          "podNameCn": "大阪",
+          "scheduleETD": "2026-12-08 20:00",
+          "scheduleETA": "2026-12-13 08:00",
+          "atd": null,
+          "ata": null,
+          "atb": null,
+          "etb": null
+        }
+      ],
+      "containers": [
+        {
+          "rowNo": 1,
+          "no": "REDACT00004",
+          "seal": "SEAL000004",
+          "voyage": "2619N",
+          "type": "40HC",
+          "qty": 1,
+          "measurement": 58,
+          "gross": 22300,
+          "currentPort": "Nansha",
+          "status": "重箱卸船",
+          "statusEn": "Discharged From Vessel"
+        }
+      ],
+      "events": [
+        { "eventDate": "2026-11-28 08:00", "portName": "Kuching", "movementCode": "OP", "movementName": "空箱提离", "movementNameEn": "Empty Equipment Dispatched" },
+        { "eventDate": "2026-11-30 14:00", "portName": "Kuching", "movementCode": "OC", "movementName": "重箱进场", "movementNameEn": "Export Container Received" },
+        { "eventDate": "2026-12-01 09:00", "portName": "Kuching", "movementCode": "VL", "movementName": "重箱装船", "movementNameEn": "Loaded Onto Vessel" },
+        { "eventDate": "2026-12-05 16:00", "portName": "Nansha", "movementCode": "IC", "movementName": "重箱卸船", "movementNameEn": "Discharged From Vessel" },
+        { "eventDate": "2026-12-06 10:00", "portName": "Nansha", "movementCode": "TS", "movementName": "中转", "movementNameEn": "Transshipment" },
+        { "eventDate": "2026-12-07 09:00", "portName": "Nansha", "movementCode": "ZZ", "movementName": "海关查验暂扣", "movementNameEn": "Customs Inspection Hold" }
+      ],
+      "fetched_at": "2026-12-15T01:00:00.000Z"
+    }
+  }
+}
