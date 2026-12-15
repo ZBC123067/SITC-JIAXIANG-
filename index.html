@@ -2192,7 +2192,7 @@
       .workspace-body{padding-inline:10px!important}
     }
   </style>
-  <link rel="stylesheet" href="./assets/showcase-ui.css?v=33" />
+  <link rel="stylesheet" href="./assets/showcase-ui.css?v=34" />
 </head>
 <body data-active-view="schedule">
   <main class="app">
@@ -2903,14 +2903,19 @@
       <div class="modal-card sx-rate-admin-card">
         <div class="modal-head sx-rate-admin-head">
           <div>
-            <h2>市场运价维护后台</h2>
-            <p id="rateAdminSubtitle">支持按表格模板上传 .xlsx / .csv 运价表，或直接修改、新增、删除单个起运港至目的港运价（即时生效）。</p>
+            <h2>市场运价与协议价维护后台</h2>
+            <p id="rateAdminSubtitle">支持按表格模板上传 .xlsx / .csv 价格表或协议表，直接修改、新增、删除任意港口运价（即时生效）。</p>
+          </div>
+          <div class="sx-ra-mode-switch" role="tablist" aria-label="运价类型切换">
+            <button type="button" class="sx-ra-mode-btn active" id="raModePublicBtn" data-ra-mode="public">公开市场价</button>
+            <button type="button" class="sx-ra-mode-btn" id="raModeAgreementBtn" data-ra-mode="agreement">客户协议价</button>
           </div>
           <button class="close-btn" id="closeAdminButton" type="button" aria-label="关闭">
             <svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></svg>
           </button>
         </div>
 
+        <div id="publicRatesAdminSection" class="sx-ra-pane">
         <div class="sx-ra-toolbar">
           <div class="sx-ra-origins" id="rateAdminOriginTabs"></div>
           <div class="sx-ra-tools-right">
@@ -2967,13 +2972,78 @@
             <tbody id="baseRateBody"></tbody>
           </table>
         </div>
+        </div>
+
+        <div id="agreementAdminSection" class="sx-ra-pane hidden">
+          <div class="sx-ra-toolbar">
+            <div class="sx-ra-origins" id="agAdminCodeTabs"></div>
+            <div class="sx-ra-tools-right">
+              <input type="search" id="agAdminSearchInput" class="sx-ra-search" placeholder="搜索协议号 / 港口 / 中转 / 备注…" autocomplete="off" />
+              <input type="file" id="agAdminFileInput" class="hidden" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" />
+              <select id="agAdminImportMode" class="sx-ra-select" title="上传协议表更新方式">
+                <option value="replace_codes">按协议号覆盖更新</option>
+                <option value="merge">增量合并追加</option>
+                <option value="replace_all">全量替换协议表</option>
+              </select>
+              <button type="button" class="sx-act-btn primary" id="agAdminUploadBtn">上传协议表</button>
+              <button type="button" class="sx-act-btn" id="agAdminExportCurrentBtn">导出协议表 (.xlsx)</button>
+              <button type="button" class="sx-act-btn" id="agAdminDownloadTplBtn">下载模板</button>
+              <button type="button" class="sx-act-btn" id="agAdminToggleAddBtn">+ 新增协议价</button>
+            </div>
+          </div>
+
+          <div class="sx-ra-warnings hidden" id="agAdminWarningsBox"></div>
+
+          <form class="sx-ra-add-form hidden" id="agAdminAddForm">
+            <div class="sx-ra-add-grid">
+              <label><span>协议号 *</span><input id="agAddCode" placeholder="如 DEMO-SH-001" required /></label>
+              <label><span>起运港 (POL) *</span><input id="agAddOrigin" placeholder="如 KUCHING / BINTULU / KK / 文莱" required /></label>
+              <label><span>目的港 (POD) *</span><input id="agAddPod" placeholder="如 SHANGHAI / NANSHA / TOKYO" required /></label>
+              <label><span>中转港 (VIA, 选填)</span><input id="agAddVia" placeholder="如 QINZHOU/HAIPHONG" /></label>
+              <label><span>卖价 20'GP (USD)</span><input id="agAddRate20" type="number" min="0" step="1" placeholder="无则留空" /></label>
+              <label><span>卖价 40'HC (USD)</span><input id="agAddRate40" type="number" min="0" step="1" placeholder="无则留空" /></label>
+              <label><span>底价 20' (仅后台可见)</span><input id="agAddCost20" type="number" min="0" step="1" placeholder="选填" /></label>
+              <label><span>底价 40' (仅后台可见)</span><input id="agAddCost40" type="number" min="0" step="1" placeholder="选填" /></label>
+              <label><span>附加费包含 (INCL)</span><input id="agAddIncludes" placeholder="如 INCL LSS EBS" /></label>
+              <label><span>起运港免箱 (Origin D&D)</span><input id="agAddOriginDd" placeholder="如 14DET" /></label>
+              <label><span>目的港免箱 (Dest D&D)</span><input id="agAddDestDd" placeholder="如 21 DEM + 7 DET" /></label>
+              <label><span>标签 / 备注</span><input id="agAddLabel" placeholder="如 演示协议" value="演示协议" /></label>
+            </div>
+            <div class="sx-ra-add-actions">
+              <small>安全提示：「底价」仅限后台管理员查看与核算，前台客户输入协议号时绝不会向客户展示底价。</small>
+              <div style="display:flex;gap:8px">
+                <button type="button" class="sx-act-btn" id="agAddCancelBtn">取消</button>
+                <button type="submit" class="sx-act-btn primary">保存新增协议价</button>
+              </div>
+            </div>
+          </form>
+
+          <div class="table-wrap sx-ra-table-wrap">
+            <table class="agreement-table sx-ra-table">
+              <thead>
+                <tr>
+                  <th>协议号</th>
+                  <th>起运港</th>
+                  <th>目的港 (POD)</th>
+                  <th>中转港 VIA</th>
+                  <th>卖价 20'GP</th>
+                  <th>卖价 40'HC</th>
+                  <th>底价 20'/40'（仅后台）</th>
+                  <th>附加费 / D&D 免箱</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="agreementAdminBody"></tbody>
+            </table>
+          </div>
+        </div>
       </div>
     </section>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="./assets/sitc-live-app.js?v=33"></script>
-  <script type="module" src="./assets/showcase-ui.js?v=33"></script>
-  <script src="./assets/mobile-v2.js?v=33"></script>
+  <script src="./assets/sitc-live-app.js?v=34"></script>
+  <script type="module" src="./assets/showcase-ui.js?v=34"></script>
+  <script src="./assets/mobile-v2.js?v=34"></script>
 </body>
 </html>

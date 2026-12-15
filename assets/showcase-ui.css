@@ -3665,3 +3665,118 @@ body[data-active-view="vessel"] #sxMapStatusBadge {
 .sx-mini-copy-btn.danger:hover {
   background: var(--sx-err-bg);
 }
+
+/* Agreement Code Input & Styling inside Quotation Dock + Admin Mode Switcher */
+.sx-quote-bar.is-agreement {
+  background: transparent;
+}
+.sx-quote-badge.agreement {
+  background: #0f766e;
+  color: #ffffff;
+}
+.sx-quote-unit.is-na strong {
+  color: #94a3b8;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.sx-quote-tag.via {
+  background: #f5f3ff;
+  border: 1px solid #ddd6fe;
+  color: #6d28d9;
+}
+.sx-quote-tag.dd {
+  background: #ecfeff;
+  border: 1px solid #a5f3fc;
+  color: #0e7490;
+}
+.sx-qty-box.is-disabled {
+  opacity: 0.45;
+}
+.sx-qty-box.is-disabled .sx-qty-btn {
+  cursor: not-allowed;
+}
+
+.sx-quote-ag-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.sx-quote-ag-input {
+  height: 30px;
+  width: 158px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--sx-line-strong);
+  background: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sx-ink);
+  text-transform: uppercase;
+}
+.sx-quote-ag-input:focus {
+  outline: none;
+  border-color: #0f766e;
+  box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.14);
+}
+.sx-ag-status {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+.sx-ag-status.ok {
+  background: #ecfdf5;
+  color: #047857;
+}
+.sx-ag-status.warn {
+  background: #fffbeb;
+  color: #b45309;
+}
+.sx-ag-status.err {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.sx-ra-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  margin-left: auto;
+}
+.sx-ra-mode-btn {
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sx-ra-mode-btn.active {
+  background: #ffffff;
+  color: var(--sx-brand);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12);
+}
+.sx-ra-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.sx-ra-pane.hidden {
+  display: none !important;
+}
+.sx-ra-input.via {
+  width: 128px;
+}
+.sx-ra-input.cost {
+  width: 58px;
+  background: #f8fafc;
+}

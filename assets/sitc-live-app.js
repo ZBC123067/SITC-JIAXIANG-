@@ -1579,6 +1579,30 @@
   };
   let SERVER_RATES_STORE = { items: [], origins: [], warnings: [], updated_at: "", source_label: "" };
   let SERVER_RATES_INDEX = new Map();
+  let SERVER_ACTIVE_AGREEMENT = null; // { code, valid, matched, originCode, podCode, rate20, rate40, includes, via, originDd, destDd, ... }
+
+  async function lookupAgreementOnServer(code, originCode, destinationCode) {
+    const cleanCode = String(code || "").trim().toUpperCase();
+    const pol = String(originCode || state.selectedSchedule?.origin || $("originSelect")?.value || "").trim().toUpperCase();
+    const pod = String(destinationCode || state.selectedSchedule?.destination || $("destinationSelect")?.value || "").trim().toUpperCase();
+    if (!cleanCode) {
+      SERVER_ACTIVE_AGREEMENT = null;
+      if (state.selectedSchedule) renderFloatingSchedule(state.selectedSchedule);
+      return null;
+    }
+    try {
+      const qs = new URLSearchParams({ code: cleanCode, origin: pol, destination: pod });
+      const resp = await fetch(apiUrl(`api/agreements/lookup?${qs.toString()}`), { cache: "no-store" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      SERVER_ACTIVE_AGREEMENT = { ...data, code: cleanCode, queryOrigin: pol, queryPod: pod };
+      if (state.selectedSchedule) renderFloatingSchedule(state.selectedSchedule);
+      return SERVER_ACTIVE_AGREEMENT;
+    } catch (err) {
+      console.warn("[sitc-live] Agreement lookup error:", err.message);
+      return { ok: false, valid: false, matched: false, code: cleanCode, reason: "LOOKUP_ERROR" };
+    }
+  }
 
   function rebuildServerRatesIndex(payload) {
     SERVER_RATES_STORE = {
@@ -1693,39 +1717,31 @@
     return matched ? { ...baseRate, ...matched } : { ...baseRate };
   }
   function selectedRate(destination, etd = "", originOverride = "") {
-    const code = $("agreementInput")?.value?.trim().toUpperCase() || "";
     const pol = String(originOverride || state.selectedSchedule?.origin || $("originSelect")?.value || "").trim().toUpperCase();
-    const publicRate = lookupMaintainedRate(pol, destination);
+    const pod = String(destination || "").trim().toUpperCase();
+    const publicRate = lookupMaintainedRate(pol, pod);
     state.activeAgreement = null;
-    if (!code) {
-      return publicRate
-        ? { ...publicRate, hasRate: true, locked: false }
-        : { hasRate: false, originCode: pol, podCode: destination, rate20: null, rate40: null, includes: "", ft: "—", locked: false };
-    }
-    if (state.agreementLookupStatus === "loading") {
-      return { ...(publicRate || {}), hasRate: Boolean(publicRate), pending: true, locked: false };
-    }
-    const agreement = state.cloudAgreement;
-    const customerRate = agreement && agreement.code === code && agreement.rates && agreement.rates[destination];
-    if (state.agreementLookupStatus === "valid" && agreement && customerRate) {
-      state.activeAgreement = agreement;
+
+    if (
+      SERVER_ACTIVE_AGREEMENT &&
+      SERVER_ACTIVE_AGREEMENT.valid &&
+      SERVER_ACTIVE_AGREEMENT.matched &&
+      SERVER_ACTIVE_AGREEMENT.originCode === pol &&
+      (SERVER_ACTIVE_AGREEMENT.podCode === pod || SERVER_ACTIVE_AGREEMENT.queryPod === pod)
+    ) {
+      state.activeAgreement = SERVER_ACTIVE_AGREEMENT;
       return {
-        ...publicRate,
-        ...customerRate,
-        hasRate: true,
-        rate20: Number(customerRate.rate20),
-        rate40: Number(customerRate.rate40),
+        ...SERVER_ACTIVE_AGREEMENT,
+        hasRate: SERVER_ACTIVE_AGREEMENT.rate20 !== null || SERVER_ACTIVE_AGREEMENT.rate40 !== null,
         locked: true,
-        customer: agreement.customer,
-        code: agreement.code
+        isAgreement: true,
+        code: SERVER_ACTIVE_AGREEMENT.agreementCode || SERVER_ACTIVE_AGREEMENT.code
       };
     }
-    return {
-      ...(publicRate || { rate20: null, rate40: null, includes: "", ft: "—" }),
-      hasRate: Boolean(publicRate),
-      invalid: true,
-      locked: false
-    };
+
+    return publicRate
+      ? { ...publicRate, hasRate: true, locked: false, isAgreement: false }
+      : { hasRate: false, originCode: pol, podCode: pod, rate20: null, rate40: null, includes: "", ft: "—", locked: false, isAgreement: false };
   }
   function updateAgreementState(rate) {
     const box = $("agreementState");
@@ -5739,25 +5755,31 @@
       <div class="booking-summary-grid">
         <div><small>ETD</small><strong>${escapeHtml(formatDateTimeShort(s.etd))}</strong></div>
         <div><small>ETA</small><strong>${escapeHtml(formatDateTimeShort(s.eta))}</strong></div>
-        <div><small>${state.lang === "zh" ? "运价状态" : "Rate"}</small><strong>${rate.hasRate ? `20GP USD ${rate.rate20} · 40HQ USD ${rate.rate40}` : t("noRateYet")}</strong></div>
-        <div><small>${state.lang === "zh" ? "包含条款" : "Includes"}</small><strong>${escapeHtml(rate.hasRate ? (rate.includes || "INCL LSS") : "联系口岸确认")}</strong></div>
+        <div><small>${state.lang === "zh" ? "运价状态" : "Rate"}</small><strong>${rate.hasRate ? `${rate.isAgreement ? `[协议 ${escapeHtml(rate.code)}] ` : ""}20GP ${rate.rate20 !== null ? `USD ${rate.rate20}` : "未约定"} · 40HC ${rate.rate40 !== null ? `USD ${rate.rate40}` : "未约定"}` : t("noRateYet")}</strong></div>
+        <div><small>${state.lang === "zh" ? "包含/免箱条款" : "Terms"}</small><strong>${escapeHtml(rate.hasRate ? ([rate.includes, rate.originDd ? `起运港 ${rate.originDd}` : "", rate.destDd ? `目的港 ${rate.destDd}` : ""].filter(Boolean).join(" · ") || "INCL LSS") : "联系口岸确认")}</strong></div>
       </div>`;
   }
   const BOOKING_CONTAINER_OPTIONS = ["20GP", "40GP", "40HC", "45HC", "20RF", "40RH", "20OT", "40OT", "20FR", "40FR", "20TK"];
   function renderBookingContainers() {
     const s = state.selectedSchedule;
     const rate = s ? selectedRate(s.destination, s.etd, s.origin) : { hasRate: false };
+    const unitFor = (tp) => (tp === "20GP" ? rate.rate20 : rate.rate40);
     $("bookingContainerRows").innerHTML = bookingContainers.map((row, idx) => {
       const opts = BOOKING_CONTAINER_OPTIONS.includes(row.type) ? BOOKING_CONTAINER_OPTIONS : [row.type, ...BOOKING_CONTAINER_OPTIONS];
+      const u = unitFor(row.type);
       return `
       <div class="booking-container-row" data-container-index="${idx}">
         <select data-container-field="type">${opts.map((tp) => `<option value="${escapeHtml(tp)}" ${row.type === tp ? "selected" : ""}>${escapeHtml(tp)}</option>`).join("")}</select>
         <div class="booking-qty"><button type="button" data-qty-minus="${idx}">−</button><input data-container-field="quantity" type="number" min="1" max="999" value="${Number(row.quantity) || 1}"><button type="button" data-qty-plus="${idx}">＋</button></div>
-        <span class="booking-row-price">${rate.hasRate ? `USD ${(row.type === "20GP" ? rate.rate20 : rate.rate40)} × ${row.quantity}` : t("noRateYet")}</span>
+        <span class="booking-row-price">${rate.hasRate && u !== null && Number.isFinite(Number(u)) ? `USD ${u} × ${row.quantity}` : "未约定 / 联系口岸"}</span>
         <button type="button" class="booking-remove" data-remove-container="${idx}">×</button>
       </div>`;
     }).join("");
-    $("bookingEstimate").innerHTML = `<span>${t("bookingEstimate")}</span><strong>${rate.hasRate ? "USD " + bookingContainers.reduce((sum, r) => sum + (r.type === "20GP" ? rate.rate20 : rate.rate40) * r.quantity, 0).toLocaleString() : t("noRateYet")}</strong>`;
+    const totalUsd = bookingContainers.reduce((sum, r) => {
+      const u = unitFor(r.type);
+      return sum + (u !== null && Number.isFinite(Number(u)) ? Number(u) * r.quantity : 0);
+    }, 0);
+    $("bookingEstimate").innerHTML = `<span>${t("bookingEstimate")}</span><strong>${rate.hasRate && totalUsd > 0 ? "USD " + totalUsd.toLocaleString() : t("noRateYet")}</strong>`;
   }
   function prefillBookingFormFromDraft(draft) {
     if (!draft) return;
@@ -6742,6 +6764,12 @@
     getQuoteText: (sched) => quoteText(sched || state.selectedSchedule),
     getRatesStore: () => SERVER_RATES_STORE,
     lookupRouteRate: (pol, pod) => lookupMaintainedRate(pol, pod),
+    lookupAgreementCode: (code, pol, pod) => lookupAgreementOnServer(code, pol, pod),
+    getActiveAgreement: () => SERVER_ACTIVE_AGREEMENT,
+    clearActiveAgreement: () => {
+      SERVER_ACTIVE_AGREEMENT = null;
+      if (state.selectedSchedule) renderFloatingSchedule(state.selectedSchedule);
+    },
     reloadServerRates: () => loadServerRates(),
     applyServerRatesPayload: (payload) => {
       rebuildServerRatesIndex(payload);
