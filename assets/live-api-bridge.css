@@ -476,3 +476,13 @@
   opacity: 0 !important;
   pointer-events: none !important;
 }
+
+/* When an East Malaysia / Brunei live origin is chosen, cleanly hide Shanghai static sections so zero duplicate/conflicting UI appears */
+#scheduleView.lv-east-my-mode #scheduleList,
+#scheduleView.lv-east-my-mode > .section-title,
+#scheduleView.lv-east-my-mode #scheduleSource,
+#scheduleView.lv-east-my-mode #agreementState,
+#scheduleView.lv-east-my-mode .export-tools,
+#scheduleView.lv-east-my-mode .destination-field {
+  display: none !important;
+}
