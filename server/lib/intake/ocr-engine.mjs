@@ -5,14 +5,53 @@
  * Reconstructs 2D rows & columnar table grids from OCR/PDF bounding boxes.
  */
 
+import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { INTAKE_LIMITS, IntakeSecurityError } from "./file-security.mjs";
 
 const execFileAsync = promisify(execFile);
+
+export function resolveTessdataDir({ cacheDir = path.join(process.cwd(), "server/.cache"), env = process.env } = {}) {
+  const custom = String(env?.TESSDATA_DIR || "").trim();
+  return custom ? path.resolve(custom) : path.join(cacheDir, "tessdata");
+}
+
+export function detectLocalTessdata(langDir) {
+  try {
+    const hasPlain =
+      fs.existsSync(path.join(langDir, "eng.traineddata")) &&
+      fs.existsSync(path.join(langDir, "chi_sim.traineddata"));
+    if (hasPlain) return { localized: true, gzip: false, langDir };
+    const hasGz =
+      fs.existsSync(path.join(langDir, "eng.traineddata.gz")) &&
+      fs.existsSync(path.join(langDir, "chi_sim.traineddata.gz"));
+    if (hasGz) return { localized: true, gzip: true, langDir };
+  } catch {}
+  return { localized: false, gzip: true, langDir };
+}
+
+export function getOcrRuntimeStatus({ cacheDir = path.join(process.cwd(), "server/.cache"), env = process.env } = {}) {
+  const disabledFlag = String(env?.DISABLE_OCR || "").trim().toLowerCase();
+  if (disabledFlag === "1" || disabledFlag === "true" || disabledFlag === "yes") {
+    return {
+      available: false,
+      engine: "disabled",
+      localized_lang_data: false
+    };
+  }
+  const langDir = resolveTessdataDir({ cacheDir, env });
+  const local = detectLocalTessdata(langDir);
+  return {
+    available: true,
+    engine: process.platform === "darwin" ? "apple_vision_cpu+tesseract_wasm_v7" : "tesseract_wasm_v7",
+    localized_lang_data: local.localized
+  };
+}
 
 // Pure CoreGraphics PDF-to-PNG rasterizer + optional Vision OCR (with usesCPUOnly=true for sandbox safety)
 const MAC_OCR_AND_RASTER_SWIFT_SRC = `
@@ -290,13 +329,36 @@ export function reconstructLayoutFromBoxes(items = []) {
   };
 }
 
-async function runTesseractWasm(imageBuffer, { cacheDir } = {}) {
+async function runTesseractWasm(imageBuffer, {
+  cacheDir,
+  timeoutMs = INTAKE_LIMITS.OCR_TIMEOUT_MS,
+  env = process.env
+} = {}) {
   const { createWorker } = await import("tesseract.js");
-  const langCache = cacheDir ? path.join(cacheDir, "tessdata") : undefined;
-  if (langCache) await fsp.mkdir(langCache, { recursive: true }).catch(() => {});
-  const worker = await createWorker(["eng", "chi_sim"], 1, langCache ? { cachePath: langCache } : {});
+  const langDir = resolveTessdataDir({ cacheDir, env });
+  await fsp.mkdir(langDir, { recursive: true }).catch(() => {});
+  const local = detectLocalTessdata(langDir);
+
+  const workerOptions = local.localized
+    ? { langPath: langDir, cachePath: langDir, gzip: local.gzip }
+    : { cachePath: langDir };
+
+  const worker = await createWorker(["eng", "chi_sim"], 1, workerOptions);
+  let timer = null;
+  let timedOut = false;
+
   try {
-    const { data } = await worker.recognize(imageBuffer);
+    const recognizePromise = worker.recognize(imageBuffer);
+    const timeoutPromise = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        timedOut = true;
+        worker.terminate().catch(() => {});
+        reject(new IntakeSecurityError("OCR_TIMEOUT", "图片文字识别超时，请尝试上传更清晰的文档或直接复制粘贴文字", 504));
+      }, Math.max(1000, Number(timeoutMs) || INTAKE_LIMITS.OCR_TIMEOUT_MS));
+      if (typeof timer.unref === "function") timer.unref();
+    });
+
+    const { data } = await Promise.race([recognizePromise, timeoutPromise]);
     const items = [];
     const wordList = data?.words || [];
     if (wordList.length > 0) {
@@ -348,8 +410,44 @@ async function runTesseractWasm(imageBuffer, { cacheDir } = {}) {
       pageCount: 1,
       ...layout
     };
+  } catch (err) {
+    if (err instanceof IntakeSecurityError) throw err;
+    if (timedOut) {
+      throw new IntakeSecurityError("OCR_TIMEOUT", "图片文字识别超时，请尝试上传更清晰的文档或直接复制粘贴文字", 504);
+    }
+    throw err;
   } finally {
+    if (timer) clearTimeout(timer);
     await worker.terminate().catch(() => {});
+  }
+}
+
+async function rasterizePdfWithPdftoppm(buffer, { maxPages = INTAKE_LIMITS.MAX_PDF_OCR_PAGES, timeoutMs = 6_000 } = {}) {
+  const randId = crypto.randomBytes(12).toString("hex");
+  const workDir = path.join(os.tmpdir(), `sitc-pdftoppm-${randId}`);
+  const tmpPdf = path.join(workDir, "input.pdf");
+  const outPrefix = path.join(workDir, "page");
+  try {
+    await fsp.mkdir(workDir, { recursive: true, mode: 0o700 });
+    await fsp.writeFile(tmpPdf, buffer, { mode: 0o600 });
+    await execFileAsync(
+      "pdftoppm",
+      ["-png", "-r", "170", "-f", "1", "-l", String(Math.max(1, maxPages)), tmpPdf, outPrefix],
+      { timeout: timeoutMs, killSignal: "SIGKILL" }
+    );
+    const files = (await fsp.readdir(workDir))
+      .filter((f) => /^page-\d+\.png$/i.test(f))
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+      .slice(0, maxPages);
+    const buffers = [];
+    for (const f of files) {
+      buffers.push(await fsp.readFile(path.join(workDir, f)));
+    }
+    return buffers;
+  } catch {
+    return [];
+  } finally {
+    await fsp.rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
 }
 
@@ -360,8 +458,21 @@ async function runTesseractWasm(imageBuffer, { cacheDir } = {}) {
 export async function runLocalOcr(buffer, {
   mode = "image",
   ext = ".png",
-  cacheDir = path.join(process.cwd(), "server/.cache")
+  cacheDir = path.join(process.cwd(), "server/.cache"),
+  timeoutMs = INTAKE_LIMITS.OCR_TIMEOUT_MS,
+  env = process.env
 } = {}) {
+  const runtime = getOcrRuntimeStatus({ cacheDir, env });
+  if (!runtime.available) {
+    throw new IntakeSecurityError(
+      "OCR_DISABLED",
+      "当前服务器暂未开启图片/扫描件识别，请上传 Excel (.xlsx)、Word (.docx)、文本 PDF 或直接粘贴文字",
+      503
+    );
+  }
+
+  const startedAt = Date.now();
+  const remainingTimeout = () => Math.max(1000, timeoutMs - (Date.now() - startedAt));
   const macBin = await ensureMacHelperBinary(cacheDir);
 
   if (macBin && !visionCircuitTripped) {
@@ -371,7 +482,7 @@ export async function runLocalOcr(buffer, {
     try {
       await fsp.writeFile(tmpFile, buffer, { mode: 0o600 });
       const { stdout } = await execFileAsync(macBin, [mode === "pdf" ? "pdf" : "image", tmpFile], {
-        timeout: 1_800,
+        timeout: Math.min(1_800, remainingTimeout()),
         killSignal: "SIGKILL",
         maxBuffer: 12 * 1024 * 1024
       });
@@ -392,7 +503,7 @@ export async function runLocalOcr(buffer, {
     }
   }
 
-  // Fallback for Scanned PDF: rasterize PDF page to PNG via pure CoreGraphics (zero XPC), then OCR with WASM Tesseract.js
+  // Fallback for Scanned PDF: rasterize up to MAX_PDF_OCR_PAGES pages, then OCR with WASM Tesseract.js
   if (mode === "pdf") {
     if (macBin) {
       const randId = crypto.randomBytes(12).toString("hex");
@@ -400,18 +511,51 @@ export async function runLocalOcr(buffer, {
       const tmpPng = path.join(os.tmpdir(), `sitc-scan-${randId}.png`);
       try {
         await fsp.writeFile(tmpPdf, buffer, { mode: 0o600 });
-        await execFileAsync(macBin, ["raster_pdf", tmpPdf, tmpPng], { timeout: 6_000 });
+        await execFileAsync(macBin, ["raster_pdf", tmpPdf, tmpPng], {
+          timeout: Math.min(6_000, remainingTimeout()),
+          killSignal: "SIGKILL"
+        });
         const pngBuf = await fsp.readFile(tmpPng);
-        return await runTesseractWasm(pngBuf, { cacheDir });
-      } catch {
+        return await runTesseractWasm(pngBuf, { cacheDir, timeoutMs: remainingTimeout(), env });
+      } catch (err) {
+        if (err instanceof IntakeSecurityError) throw err;
         return { engine: "pdf_scan_fallback_empty", pageCount: 0, text: "", rows: [], tables: [], averageConfidence: 0 };
       } finally {
         await fsp.unlink(tmpPdf).catch(() => {});
         await fsp.unlink(tmpPng).catch(() => {});
       }
     }
+
+    // Linux/cross-platform rasterizer via poppler-utils (pdftoppm)
+    const pagePngs = await rasterizePdfWithPdftoppm(buffer, {
+      maxPages: INTAKE_LIMITS.MAX_PDF_OCR_PAGES,
+      timeoutMs: Math.min(6_000, remainingTimeout())
+    });
+    if (pagePngs.length > 0) {
+      const textParts = [];
+      const rows = [];
+      const tables = [];
+      let confSum = 0;
+      for (const pageBuf of pagePngs) {
+        if (remainingTimeout() <= 1200) break;
+        const pageRes = await runTesseractWasm(pageBuf, { cacheDir, timeoutMs: remainingTimeout(), env });
+        if (pageRes.text) textParts.push(pageRes.text);
+        if (pageRes.rows?.length) rows.push(...pageRes.rows);
+        if (pageRes.tables?.length) tables.push(...pageRes.tables);
+        confSum += pageRes.averageConfidence || 0;
+      }
+      return {
+        engine: "pdftoppm+tesseract_wasm_v7",
+        pageCount: pagePngs.length,
+        text: textParts.join("\n\n").trim(),
+        rows,
+        tables,
+        averageConfidence: pagePngs.length ? Number((confSum / pagePngs.length).toFixed(3)) : 0
+      };
+    }
+
     return { engine: "pdf_scan_no_rasterizer", pageCount: 0, text: "", rows: [], tables: [], averageConfidence: 0 };
   }
 
-  return runTesseractWasm(buffer, { cacheDir });
+  return runTesseractWasm(buffer, { cacheDir, timeoutMs: remainingTimeout(), env });
 }

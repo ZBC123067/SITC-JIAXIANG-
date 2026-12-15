@@ -14,7 +14,13 @@ export const INTAKE_LIMITS = Object.freeze({
   MAX_TEXT_CHARS: 120_000,                   // 120K chars pasted text
   MAX_OOXML_UNCOMPRESSED_BYTES: 32 * 1024 * 1024, // 32 MB unzipped XML ceiling
   MAX_OOXML_EXPANSION_RATIO: 100,            // 100:1 max compression ratio against Zip Bombs
-  MAX_OOXML_ENTRIES: 400
+  MAX_OOXML_ENTRIES: 400,
+  MAX_IMAGE_PIXELS: 40_000_000,              // 40 megapixels ceiling against decompression pixel bombs
+  MAX_IMAGE_DIMENSION: 20_000,               // 20,000 px max width or height
+  MAX_PDF_PAGES: 10,                         // Max 10 pages per PDF
+  MAX_PDF_OCR_PAGES: 3,                      // OCR only first 3 pages for scanned PDFs
+  PARSE_TIMEOUT_MS: 20_000,                  // 20s total parse timeout
+  OCR_TIMEOUT_MS: 15_000                     // 15s OCR timeout
 });
 
 export class IntakeSecurityError extends Error {
@@ -50,6 +56,90 @@ function startsWithBytes(buf, bytes) {
     if (buf[i] !== bytes[i]) return false;
   }
   return true;
+}
+
+/**
+ * Inspect image dimensions from raw header bytes without decoding pixels into RAM.
+ * Supports PNG (IHDR), JPEG (SOF markers), and WebP (VP8X / VP8 / VP8L).
+ */
+export function readImageDimensions(buf, imageFormat = "") {
+  if (!Buffer.isBuffer(buf) || buf.length < 16) return null;
+
+  if (imageFormat === "png" && buf.length >= 24 && buf.subarray(12, 16).toString("ascii") === "IHDR") {
+    const width = buf.readUInt32BE(16);
+    const height = buf.readUInt32BE(20);
+    return { width, height };
+  }
+
+  if (imageFormat === "jpeg") {
+    let offset = 2;
+    const sofMarkers = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf]);
+    while (offset + 4 < buf.length) {
+      if (buf[offset] !== 0xff) {
+        offset += 1;
+        continue;
+      }
+      while (offset < buf.length && buf[offset] === 0xff) offset += 1;
+      if (offset >= buf.length) break;
+      const marker = buf[offset];
+      offset += 1;
+      if (marker === 0xd8 || marker === 0xd9 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+        continue;
+      }
+      if (offset + 2 > buf.length) break;
+      const segLen = buf.readUInt16BE(offset);
+      if (segLen < 2 || offset + segLen > buf.length) break;
+      if (sofMarkers.has(marker) && segLen >= 7) {
+        const height = buf.readUInt16BE(offset + 3);
+        const width = buf.readUInt16BE(offset + 5);
+        return { width, height };
+      }
+      offset += segLen;
+    }
+    return null;
+  }
+
+  if (imageFormat === "webp" && buf.length >= 30) {
+    const chunk = buf.subarray(12, 16).toString("ascii");
+    if (chunk === "VP8X" && buf.length >= 30) {
+      const width = 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16));
+      const height = 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16));
+      return { width, height };
+    }
+    if (chunk === "VP8 " && buf.length >= 30 && buf[23] === 0x9d && buf[24] === 0x01 && buf[25] === 0x2a) {
+      const width = buf.readUInt16LE(26) & 0x3fff;
+      const height = buf.readUInt16LE(28) & 0x3fff;
+      return { width, height };
+    }
+    if (chunk === "VP8L" && buf.length >= 25 && buf[20] === 0x2f) {
+      const bits = buf.readUInt32LE(21);
+      const width = (bits & 0x3fff) + 1;
+      const height = ((bits >> 14) & 0x3fff) + 1;
+      return { width, height };
+    }
+  }
+
+  return null;
+}
+
+export function assertSafeImageDimensions(buf, imageFormat) {
+  const dims = readImageDimensions(buf, imageFormat);
+  if (!dims) return null;
+  const pixels = dims.width * dims.height;
+  if (
+    dims.width <= 0 ||
+    dims.height <= 0 ||
+    dims.width > INTAKE_LIMITS.MAX_IMAGE_DIMENSION ||
+    dims.height > INTAKE_LIMITS.MAX_IMAGE_DIMENSION ||
+    pixels > INTAKE_LIMITS.MAX_IMAGE_PIXELS
+  ) {
+    throw new IntakeSecurityError(
+      "IMAGE_PIXEL_BOMB",
+      `图片分辨率异常 (${dims.width}×${dims.height}，超过 4000 万像素安全上限)，请压缩图片后再上传`,
+      413
+    );
+  }
+  return dims;
 }
 
 function isLikelyPrintableUtf8Text(buf) {
@@ -158,12 +248,14 @@ export function verifyUploadedFileBuffer(buffer, rawFilename = "", declaredMime 
 
   // 2. PNG (89 50 4E 47 0D 0A 1A 0A)
   if (startsWithBytes(buffer, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) {
-    return { kind: "image", imageFormat: "png", mime: "image/png", filename: safeName };
+    const dimensions = assertSafeImageDimensions(buffer, "png");
+    return { kind: "image", imageFormat: "png", mime: "image/png", filename: safeName, dimensions };
   }
 
   // 3. JPEG (FF D8 FF)
   if (startsWithBytes(buffer, [0xff, 0xd8, 0xff])) {
-    return { kind: "image", imageFormat: "jpeg", mime: "image/jpeg", filename: safeName };
+    const dimensions = assertSafeImageDimensions(buffer, "jpeg");
+    return { kind: "image", imageFormat: "jpeg", mime: "image/jpeg", filename: safeName, dimensions };
   }
 
   // 4. WebP (RIFF....WEBP)
@@ -172,7 +264,8 @@ export function verifyUploadedFileBuffer(buffer, rawFilename = "", declaredMime 
     startsWithBytes(buffer, [0x52, 0x49, 0x46, 0x46]) &&
     buffer.subarray(8, 12).toString("ascii") === "WEBP"
   ) {
-    return { kind: "image", imageFormat: "webp", mime: "image/webp", filename: safeName };
+    const dimensions = assertSafeImageDimensions(buffer, "webp");
+    return { kind: "image", imageFormat: "webp", mime: "image/webp", filename: safeName, dimensions };
   }
 
   // 5. Legacy OLE2 Compound Document (.xls / .doc: D0 CF 11 E0 A1 B1 1A E1) -> friendly security boundary

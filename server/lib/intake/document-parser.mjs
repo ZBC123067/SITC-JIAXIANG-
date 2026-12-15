@@ -9,6 +9,7 @@ import mammoth from "mammoth";
 import { getDocumentProxy, extractText, extractTextItems, extractFormFields } from "unpdf";
 import { parseXlsxBuffer, parseCsvText } from "./xlsx-safe-reader.mjs";
 import { reconstructLayoutFromBoxes, runLocalOcr } from "./ocr-engine.mjs";
+import { INTAKE_LIMITS, IntakeSecurityError } from "./file-security.mjs";
 
 function stripHtmlTags(html = "") {
   return String(html || "")
@@ -150,7 +151,12 @@ export function parseEmlText(rawEml = "") {
   };
 }
 
-async function parsePdfBuffer(buffer, { cacheDir } = {}) {
+async function parsePdfBuffer(buffer, {
+  cacheDir,
+  ocrTimeoutMs = INTAKE_LIMITS.OCR_TIMEOUT_MS,
+  env = process.env,
+  runOcrHook = null
+} = {}) {
   let rawText = "";
   let tables = [];
   let formLines = [];
@@ -160,14 +166,28 @@ async function parsePdfBuffer(buffer, { cacheDir } = {}) {
   try {
     pdfProxy = await getDocumentProxy(new Uint8Array(buffer));
     totalPages = pdfProxy?.numPages || 1;
+    if (totalPages > INTAKE_LIMITS.MAX_PDF_PAGES) {
+      throw new IntakeSecurityError(
+        "PDF_TOO_MANY_PAGES",
+        `PDF 页数 (${totalPages} 页) 超过安全上限（最多 ${INTAKE_LIMITS.MAX_PDF_PAGES} 页），请拆分后再上传`,
+        413
+      );
+    }
 
     try {
       const itemsRes = await extractTextItems(pdfProxy);
       totalPages = itemsRes?.totalPages || totalPages;
+      if (totalPages > INTAKE_LIMITS.MAX_PDF_PAGES) {
+        throw new IntakeSecurityError(
+          "PDF_TOO_MANY_PAGES",
+          `PDF 页数 (${totalPages} 页) 超过安全上限（最多 ${INTAKE_LIMITS.MAX_PDF_PAGES} 页），请拆分后再上传`,
+          413
+        );
+      }
       const boxes = [];
       const pagesArr = Array.isArray(itemsRes?.items) ? itemsRes.items : [];
 
-      pagesArr.slice(0, 10).forEach((pageItems, pIdx) => {
+      pagesArr.slice(0, INTAKE_LIMITS.MAX_PDF_PAGES).forEach((pageItems, pIdx) => {
         if (!Array.isArray(pageItems)) return;
         for (const it of pageItems) {
           const str = String(it?.str || "").trim();
@@ -195,7 +215,8 @@ async function parsePdfBuffer(buffer, { cacheDir } = {}) {
         rawText = layout.text;
         tables = layout.tables;
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof IntakeSecurityError) throw err;
       // Fallback to plain extractText on same proxy
     }
 
@@ -217,7 +238,8 @@ async function parsePdfBuffer(buffer, { cacheDir } = {}) {
         }
       }
     } catch {}
-  } catch {
+  } catch (err) {
+    if (err instanceof IntakeSecurityError) throw err;
     // Corrupted or non-standard PDF container; fall through to scan OCR check
   } finally {
     try { await pdfProxy?.cleanup?.(); } catch {}
@@ -229,7 +251,8 @@ async function parsePdfBuffer(buffer, { cacheDir } = {}) {
 
   // Detect scanned image-only PDF (< 25 characters of embedded digital text) -> route to visual OCR
   if (nonSpaceChars < 25) {
-    const ocrRes = await runLocalOcr(buffer, { mode: "pdf", ext: ".pdf", cacheDir });
+    const execOcr = () => runLocalOcr(buffer, { mode: "pdf", ext: ".pdf", cacheDir, timeoutMs: ocrTimeoutMs, env });
+    const ocrRes = typeof runOcrHook === "function" ? await runOcrHook(execOcr) : await execOcr();
     return {
       parser: `pdf_scanned_ocr(${ocrRes.engine})`,
       isScannedOrImage: true,
@@ -277,12 +300,15 @@ async function parseDocxBuffer(buffer) {
  * Parse a verified uploaded file or pasted text block into unified { text, tables, isScannedOrImage, averageConfidence }.
  */
 export async function parseVerifiedDocument(verifiedDoc, buffer, {
-  cacheDir = path.join(process.cwd(), "server/.cache")
+  cacheDir = path.join(process.cwd(), "server/.cache"),
+  ocrTimeoutMs = INTAKE_LIMITS.OCR_TIMEOUT_MS,
+  env = process.env,
+  runOcrHook = null
 } = {}) {
   const { kind, filename } = verifiedDoc;
 
   if (kind === "pdf") {
-    return parsePdfBuffer(buffer, { cacheDir });
+    return parsePdfBuffer(buffer, { cacheDir, ocrTimeoutMs, env, runOcrHook });
   }
 
   if (kind === "xlsx") {
@@ -324,7 +350,8 @@ export async function parseVerifiedDocument(verifiedDoc, buffer, {
 
   if (kind === "image") {
     const ext = filename && filename.includes(".") ? `.${filename.split(".").pop()}` : ".png";
-    const ocrRes = await runLocalOcr(buffer, { mode: "image", ext, cacheDir });
+    const execOcr = () => runLocalOcr(buffer, { mode: "image", ext, cacheDir, timeoutMs: ocrTimeoutMs, env });
+    const ocrRes = typeof runOcrHook === "function" ? await runOcrHook(execOcr) : await execOcr();
     return {
       parser: `image_ocr(${ocrRes.engine})`,
       isScannedOrImage: true,

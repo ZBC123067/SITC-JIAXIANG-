@@ -10,6 +10,14 @@ import { buildScheduleExcelXml, buildBatchTrackingExcelXml } from "./lib/excel-e
 import { createMaritimeRouter } from "./lib/maritime-router.mjs";
 import { createIntakeService } from "./lib/intake/intake-service.mjs";
 import { IntakeSecurityError } from "./lib/intake/file-security.mjs";
+import {
+  applySecurityAndCorsHeaders,
+  createConcurrencyGate,
+  createSlidingWindowLimiter,
+  getClientIp,
+  logApiMetadata,
+  parseAllowedOrigins
+} from "./lib/security-middleware.mjs";
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -47,14 +55,135 @@ export function loadDotEnv(rootDir = process.cwd()) {
   }
 }
 
-function sendJson(res, status, payload) {
+function sendJson(res, status, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
-    "X-Content-Type-Options": "nosniff"
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    ...extraHeaders
   });
   res.end(body);
+}
+
+/**
+ * Pure in-memory reachable destination statistics from the loaded snapshot (ZERO upstream calls).
+ * Computes direct & 1-transfer voyage counts for every reachable destination from a given POL.
+ */
+function computeReachablePortsFromSnapshot(snapshot, originCode) {
+  const pol = String(originCode || "").trim().toUpperCase();
+  const voyages = Array.isArray(snapshot?.voyages) ? snapshot.voyages : [];
+  if (!pol || !voyages.length) return [];
+
+  const nowDate = new Date().toISOString().slice(0, 10);
+  const directByDest = new Map();
+  const originLegsByHub = new Map(); // hubCode -> [{ etdMs, arrivalMs, voyageKey }]
+  const hubLegsByDest = new Map();   // hubCode -> Map<destCode, [{ depMs, voyageKey }]>
+
+  const parseRawMs = (iso) => {
+    const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+    if (!m) return NaN;
+    return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0));
+  };
+
+  for (const v of voyages) {
+    if (v?.is_sitc_operated === false) continue;
+    const calls = Array.isArray(v?.port_calls) ? v.port_calls : [];
+    if (calls.length < 2) continue;
+    const vKey = `${v.vessel_name || ""}|${v.voyage_number || ""}`;
+
+    // Index origin departures
+    for (let i = 0; i < calls.length - 1; i += 1) {
+      const c1 = calls[i];
+      const p1 = String(c1?.portCode || "").toUpperCase();
+      if (!p1) continue;
+      const etd1 = c1.etd || c1.eta || "";
+      if (etd1 && etd1.slice(0, 10) < nowDate) continue;
+      const depMs = parseRawMs(etd1);
+      if (!Number.isFinite(depMs)) continue;
+
+      if (p1 === pol) {
+        for (let j = i + 1; j < calls.length; j += 1) {
+          const c2 = calls[j];
+          const p2 = String(c2?.portCode || "").toUpperCase();
+          if (!p2 || p2 === pol) continue;
+          const eta2 = c2.eta || c2.etd || "";
+          const arrMs = parseRawMs(eta2);
+          if (!Number.isFinite(arrMs) || arrMs <= depMs) continue;
+          if (!directByDest.has(p2)) directByDest.set(p2, new Set());
+          directByDest.get(p2).add(`${vKey}|${etd1.slice(0, 10)}`);
+
+          if (!originLegsByHub.has(p2)) originLegsByHub.set(p2, []);
+          originLegsByHub.get(p2).push({ arrMs, vKey });
+        }
+      } else {
+        for (let j = i + 1; j < calls.length; j += 1) {
+          const c2 = calls[j];
+          const p2 = String(c2?.portCode || "").toUpperCase();
+          if (!p2 || p2 === p1 || p2 === pol) continue;
+          const eta2 = c2.eta || c2.etd || "";
+          const arrMs = parseRawMs(eta2);
+          if (!Number.isFinite(arrMs) || arrMs <= depMs) continue;
+          if (!hubLegsByDest.has(p1)) hubLegsByDest.set(p1, new Map());
+          const destMap = hubLegsByDest.get(p1);
+          if (!destMap.has(p2)) destMap.set(p2, []);
+          destMap.get(p2).push({ depMs, vKey });
+        }
+      }
+    }
+  }
+
+  const tsByDest = new Map();
+  const MIN_LAYOVER_MS = 6 * 3600 * 1000;
+  const MAX_LAYOVER_MS = 14 * 24 * 3600 * 1000;
+
+  for (const [hub, leg1List] of originLegsByHub.entries()) {
+    const destMap = hubLegsByDest.get(hub);
+    if (!destMap) continue;
+    for (const [dest, leg2List] of destMap.entries()) {
+      let pairs = 0;
+      for (const l1 of leg1List) {
+        for (const l2 of leg2List) {
+          if (l1.vKey === l2.vKey) continue;
+          const gap = l2.depMs - l1.arrMs;
+          if (gap >= MIN_LAYOVER_MS && gap <= MAX_LAYOVER_MS) {
+            pairs += 1;
+            if (pairs >= 20) break;
+          }
+        }
+        if (pairs >= 20) break;
+      }
+      if (pairs > 0) {
+        tsByDest.set(dest, Math.min(20, (tsByDest.get(dest) || 0) + pairs));
+      }
+    }
+  }
+
+  const allDests = new Set([...directByDest.keys(), ...tsByDest.keys()]);
+  const rows = [];
+  for (const code of allDests) {
+    const directCount = directByDest.get(code)?.size || 0;
+    const tsCount = tsByDest.get(code) || 0;
+    if (directCount === 0 && tsCount === 0) continue;
+    const portInfo = snapshot?.ports?.[code] || {};
+    rows.push({
+      port_code: code,
+      port_name: portInfo.port_name || code,
+      port_name_cn: portInfo.port_name_cn || portInfo.port_name || code,
+      country_code: portInfo.country_code || "",
+      direct_count: directCount,
+      transshipment_count: tsCount,
+      total_count: directCount + tsCount
+    });
+  }
+
+  rows.sort((a, b) =>
+    (b.direct_count - a.direct_count) ||
+    (b.transshipment_count - a.transshipment_count) ||
+    a.port_code.localeCompare(b.port_code)
+  );
+  return rows;
 }
 
 function sendExcel(res, filename, xml) {
@@ -101,8 +230,34 @@ export function createAppServer({
   portSearchService = null,
   ebusinessClient = null,
   maritimeRouter = null,
-  intakeService = null
+  intakeService = null,
+  allowedOrigins = null,
+  rateLimits = null,
+  ocrConcurrency = null,
+  logSink = null
 } = {}) {
+  const corsOrigins = allowedOrigins
+    ? new Set(allowedOrigins)
+    : parseAllowedOrigins(process.env.CORS_ALLOWED_ORIGINS || "");
+
+  const intakeIpLimiter = createSlidingWindowLimiter({
+    windowMs: 60_000,
+    maxRequests: Math.max(1, Number(rateLimits?.intakePerMin ?? process.env.INTAKE_RATE_LIMIT_PER_MIN ?? 10))
+  });
+  const ocrIpLimiter = createSlidingWindowLimiter({
+    windowMs: 60_000,
+    maxRequests: Math.max(1, Number(rateLimits?.ocrPerMin ?? process.env.OCR_RATE_LIMIT_PER_MIN ?? 3))
+  });
+  const trackingIpLimiter = createSlidingWindowLimiter({
+    windowMs: 60_000,
+    maxRequests: Math.max(1, Number(rateLimits?.trackingPerMin ?? process.env.TRACKING_RATE_LIMIT_PER_MIN ?? 30))
+  });
+  const ocrGate = createConcurrencyGate({
+    maxConcurrent: Math.max(1, Number(ocrConcurrency?.maxConcurrent ?? process.env.OCR_MAX_CONCURRENCY ?? 2)),
+    maxQueue: Math.max(0, Number(ocrConcurrency?.maxQueue ?? 4)),
+    queueTimeoutMs: Math.max(100, Number(ocrConcurrency?.queueTimeoutMs ?? 1500))
+  });
+  const reachableCache = new Map();
   const sitcClient = client || createSitcClient({
     cacheDir: path.join(rootDir, "server/.cache")
   });
@@ -144,6 +299,13 @@ export function createAppServer({
 
   const server = http.createServer(async (req, res) => {
     try {
+      applySecurityAndCorsHeaders(req, res, { allowedOrigins: corsOrigins });
+      if (req.method === "OPTIONS") {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+
       const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
       const pathname = decodeURIComponent(url.pathname);
 
@@ -201,6 +363,41 @@ export function createAppServer({
         const useApi = url.searchParams.get("api") !== "0";
         const result = await portSearch.search(q, { limit, useApi });
         sendJson(res, 200, result);
+        return;
+      }
+
+      if (pathname === "/api/sitc/ports/reachable" && req.method === "GET") {
+        const origin = String(url.searchParams.get("origin") || "").trim().toUpperCase();
+        if (!origin) {
+          sendJson(res, 400, { ok: false, code: "MISSING_ORIGIN", message: "请提供起运港代码 (origin)" });
+          return;
+        }
+        const { snapshot, meta } = await sitcSync.getNetworkSnapshot();
+        if (!snapshot) {
+          sendJson(res, 200, {
+            ok: true,
+            origin,
+            snapshot_fetched_at: null,
+            basis: "snapshot",
+            items: []
+          });
+          return;
+        }
+        const cacheKey = `${snapshot.fetched_at || "none"}|${origin}`;
+        let items = reachableCache.get(cacheKey);
+        if (!items) {
+          items = computeReachablePortsFromSnapshot(snapshot, origin);
+          if (reachableCache.size > 120) reachableCache.clear();
+          reachableCache.set(cacheKey, items);
+        }
+        sendJson(res, 200, {
+          ok: true,
+          origin,
+          snapshot_fetched_at: snapshot.fetched_at || meta?.last_success_at || null,
+          basis: "snapshot",
+          count: items.length,
+          items
+        });
         return;
       }
 
@@ -620,12 +817,63 @@ export function createAppServer({
       }
 
       if (pathname === "/api/intake/parse" && req.method === "POST") {
+        const reqStartedAt = Date.now();
+        const clientIp = getClientIp(req);
+        const ipRate = intakeIpLimiter.check(clientIp);
+        if (!ipRate.allowed) {
+          logApiMetadata("intake_parse", { status: 429, elapsed_ms: Date.now() - reqStartedAt, code: "RATE_LIMITED" }, { sink: logSink });
+          sendJson(res, 429, {
+            ok: false,
+            code: "RATE_LIMITED",
+            message: `资料解析请求过于频繁，请 ${ipRate.retryAfterSec} 秒后重试`
+          }, { "Retry-After": String(ipRate.retryAfterSec) });
+          return;
+        }
+
+        const runOcrHook = async (ocrFn) => {
+          const ocrRate = ocrIpLimiter.check(clientIp);
+          if (!ocrRate.allowed) {
+            throw new IntakeSecurityError(
+              "OCR_RATE_LIMITED",
+              `图片/扫描件识别频率较高，请 ${ocrRate.retryAfterSec} 秒后重试，或直接粘贴文字`,
+              429
+            );
+          }
+          const slot = await ocrGate.acquire();
+          if (!slot.acquired) {
+            throw new IntakeSecurityError(
+              "OCR_CONCURRENCY_BUSY",
+              "当前同时识别的图片较多，请稍候几秒再试",
+              429
+            );
+          }
+          try {
+            return await ocrFn();
+          } finally {
+            slot.release();
+          }
+        };
+
         try {
-          const payload = await docIntake.handleHttpParseRequest(req);
+          const payload = await docIntake.handleHttpParseRequest(req, { runOcrHook });
+          const auditMeta = payload?._audit_meta || {};
+          if (payload && "_audit_meta" in payload) delete payload._audit_meta;
+          logApiMetadata("intake_parse", {
+            status: 200,
+            elapsed_ms: Date.now() - reqStartedAt,
+            file_count: auditMeta.file_count,
+            total_bytes: auditMeta.total_bytes,
+            kinds: auditMeta.kinds
+          }, { sink: logSink });
           sendJson(res, 200, payload);
         } catch (err) {
           const status = err instanceof IntakeSecurityError ? (err.statusCode || 400) : 400;
           const code = err?.code || "INTAKE_PARSE_ERROR";
+          logApiMetadata("intake_parse", {
+            status,
+            elapsed_ms: Date.now() - reqStartedAt,
+            code
+          }, { sink: logSink });
           sendJson(res, status, {
             ok: false,
             code,
@@ -683,11 +931,12 @@ const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve
 if (isMain) {
   loadDotEnv(process.cwd());
   const port = Number(process.env.PORT || 3000);
+  const host = String(process.env.HOST || "127.0.0.1").trim() || "127.0.0.1";
   const syncIntervalMs = Number(process.env.SITC_SYNC_INTERVAL_MS || 30 * 60 * 1000);
   const { server, sitcSync } = createAppServer({ rootDir: process.cwd() });
 
-  server.listen(port, "127.0.0.1", async () => {
-    console.log(`[sitc-jiaxiang] Proxy & frontend server listening on http://127.0.0.1:${port}`);
+  server.listen(port, host, async () => {
+    console.log(`[sitc-jiaxiang] Proxy & frontend server listening on http://${host}:${port}`);
     const existing = await sitcSync.getNetworkSnapshot();
     if (!existing.snapshot || existing.meta.is_stale) {
       console.log("[sitc-jiaxiang] Starting initial SITC V21 sync in background...");
