@@ -1,4 +1,4 @@
-const CACHE_NAME = "sitc-jiaxiang-mobile-shell-v30";
+const CACHE_NAME = "sitc-jiaxiang-mobile-shell-v31";
 const CORE_ASSETS = [
   "./",
   "./index.html",

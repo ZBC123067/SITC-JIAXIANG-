@@ -7,6 +7,7 @@ import { createSitcSyncService } from "./lib/sitc-sync.mjs";
 import { createPortSearchService } from "./lib/port-search.mjs";
 import { createEbusinessClient } from "./lib/ebusiness-client.mjs";
 import { buildScheduleExcelXml, buildBatchTrackingExcelXml } from "./lib/excel-export.mjs";
+import { buildScheduleExportFilename, buildScheduleXlsxBuffer } from "./lib/xlsx-schedule-export.mjs";
 import { createMaritimeRouter } from "./lib/maritime-router.mjs";
 import { createIntakeService } from "./lib/intake/intake-service.mjs";
 import { IntakeSecurityError, verifyUploadedFileBuffer } from "./lib/intake/file-security.mjs";
@@ -263,6 +264,7 @@ export function createAppServer({
     queueTimeoutMs: Math.max(100, Number(ocrConcurrency?.queueTimeoutMs ?? 1500))
   });
   const reachableCache = new Map();
+  const scheduleRouteCache = new Map();
   const sitcClient = client || createSitcClient({
     cacheDir: path.join(rootDir, "server/.cache")
   });
@@ -422,7 +424,15 @@ export function createAppServer({
         const minTransferHours = url.searchParams.has("minTransferHours") ? Number(url.searchParams.get("minTransferHours")) : undefined;
         const maxTransferHours = url.searchParams.has("maxTransferHours") ? Number(url.searchParams.get("maxTransferHours")) : undefined;
 
-        const useExtended = url.searchParams.get("extended") !== "0" && typeof sitcSync.queryExtendedSchedules === "function";
+        const fastMode = url.searchParams.get("fast") === "1";
+        const useExtended = !fastMode && url.searchParams.get("extended") !== "0" && typeof sitcSync.queryExtendedSchedules === "function";
+        const cacheKey = `${origin.toUpperCase()}|${destination.toUpperCase()}|${dateFrom}|${dateTo}|${maxTransfers}|${limit}|${minTransferHours ?? ""}|${maxTransferHours ?? ""}|${fastMode ? "fast" : "live"}|${snapshot?.fetched_at || ""}`;
+        const cachedPayload = scheduleRouteCache.get(cacheKey);
+        if (cachedPayload && (Date.now() - cachedPayload.at) < 180_000) {
+          sendJson(res, 200, cachedPayload.payload);
+          return;
+        }
+
         if (!snapshot && (!useExtended || !origin || !destination)) {
           sendJson(res, 503, {
             ok: false,
@@ -514,9 +524,10 @@ export function createAppServer({
         enforceMapRouteEvidenceGuard(enriched.transshipment2);
         enforceMapRouteEvidenceGuard(enriched.transshipment);
 
-        sendJson(res, 200, {
+        const responsePayload = {
           ok: true,
           meta,
+          fast_snapshot: fastMode,
           origin: origin.toUpperCase(),
           destination: destination.toUpperCase(),
           date: dateFrom,
@@ -543,7 +554,12 @@ export function createAppServer({
             independent_land_audit: "natural_earth_10m_land",
             strict_land_avoidance: true
           }
-        });
+        };
+        if (origin && destination) {
+          if (scheduleRouteCache.size > 120) scheduleRouteCache.clear();
+          scheduleRouteCache.set(cacheKey, { at: Date.now(), payload: responsePayload });
+        }
+        sendJson(res, 200, responsePayload);
         return;
       }
 
@@ -904,6 +920,36 @@ export function createAppServer({
         const coords = typeof sitcSync.loadCoordRegistry === "function" ? await sitcSync.loadCoordRegistry() : {};
         const data = await ebusClient.batchTrackBills(blNumbers, { coordRegistry: coords, maxCount: 50 });
         sendJson(res, 200, data);
+        return;
+      }
+
+      if (pathname === "/api/export/schedules-xlsx" && req.method === "POST") {
+        const body = await readJsonBody(req);
+        const { snapshot } = await sitcSync.getNetworkSnapshot();
+        const originCode = String(body?.origin || "").trim().toUpperCase();
+        const destinationCode = String(body?.destination || "").trim().toUpperCase();
+        const schedules = Array.isArray(body?.schedules) ? body.schedules : [];
+        if (!schedules.length) {
+          sendJson(res, 400, { ok: false, code: "EMPTY_EXPORT", message: "没有可导出的船期方案" });
+          return;
+        }
+        const portsMap = { ...(snapshot?.ports || {}), ...(body?.portsMap || {}) };
+        const xlsxBuf = buildScheduleXlsxBuffer({
+          originCode,
+          destinationCode,
+          schedules,
+          portsMap,
+          dateFrom: body?.dateFrom || "",
+          dateTo: body?.dateTo || "",
+          fetchedAt: body?.fetchedAt || snapshot?.fetched_at || ""
+        });
+        const fileName = buildScheduleExportFilename(originCode, destinationCode);
+        res.writeHead(200, {
+          "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "Content-Disposition": `attachment; filename="${fileName}"`,
+          "Cache-Control": "no-store"
+        });
+        res.end(xlsxBuf);
         return;
       }
 

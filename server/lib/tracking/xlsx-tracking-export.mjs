@@ -1,6 +1,8 @@
-/* SITC JIAXIANG · Genuine OOXML (.xlsx) 3-Sheet B/L Tracking Exporter (P10-R3.1 Work Package H4)
- * Built with existing zero-CVE dependency `fflate` (zipSync):
- *   - Sheet 1: 汇总 (Summary per B/L, matching UI columns + source & query time)
+/* SITC JIAXIANG · Genuine OOXML (.xlsx) 3-Sheet B/L Tracking Exporter
+ * Upgraded to Owner's real customer tracking format (`TRACKING LIST - TGL` 13-column multi-leg layout):
+ *   - Sheet 1: Tracking List
+ *       B/L No | Vol (Unit) | VesselLeg | VesselName | Voyage | POL | Schedule ETD | ETD/ATD | POD | Schedule ETA | ETA/ATA | ETB/ATB | Remark
+ *       (1 row per vessel leg; B/L No & Vol (Unit) shown on 1st leg and blank on subsequent legs for visual grouping)
  *   - Sheet 2: 集装箱明细 (1 row per container with parent B/L No.)
  *   - Sheet 3: 未查到或失败 (Not-found & error items with explicit reason)
  *   - Frozen header row (ySplit=1), tuned column widths, 100% text cells (inlineStr)
@@ -20,7 +22,7 @@ export function buildTrackingExportFilename(date = new Date()) {
   const day = pad2(d.getDate());
   const hh = pad2(d.getHours());
   const mm = pad2(d.getMinutes());
-  return `SITC提单跟踪_${y}${m}${day}_${hh}${mm}.xlsx`;
+  return `TRACKING_LIST_SITC_${day}.${m}.${y}_${hh}${mm}.xlsx`;
 }
 
 function escapeXml(str = "") {
@@ -33,12 +35,12 @@ function escapeXml(str = "") {
 }
 
 /**
- * Neutralize spreadsheet formula injection while keeping single "-" placeholder intact.
+ * Neutralize spreadsheet formula injection while allowing blank cells ("") and single "-".
  */
-export function sanitizeSpreadsheetText(raw) {
-  if (raw === null || raw === undefined) return "-";
+export function sanitizeSpreadsheetText(raw, { allowEmpty = false } = {}) {
+  if (raw === null || raw === undefined) return allowEmpty ? "" : "-";
   const s = String(raw).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, "");
-  if (!s.trim()) return "-";
+  if (!s.trim()) return allowEmpty ? "" : "-";
   if (s === "-") return "-";
   const first = s[0];
   if (first === "=" || first === "+" || first === "@" || first === "\t" || first === "\r" || (first === "-" && s.length > 1)) {
@@ -58,7 +60,37 @@ function colIndexToLetter(idx) {
   return out;
 }
 
-function buildWorksheetXml({ headers = [], rows = [], colWidths = [] }) {
+function fmtDateOnly(raw) {
+  const s = String(raw || "").trim();
+  if (!s || s === "-") return "";
+  const m = s.match(/(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : s;
+}
+
+function ordinalLeg(index) {
+  const n = index + 1;
+  if (n === 1) return "1st";
+  if (n === 2) return "2nd";
+  if (n === 3) return "3rd";
+  return `${n}th`;
+}
+
+function summarizeContainerVolume(item) {
+  const cntrs = Array.isArray(item?.containers) ? item.containers : [];
+  if (!cntrs.length) {
+    return item?.containerCount ? `${item.containerCount} UNIT` : "";
+  }
+  const counts = new Map();
+  for (const c of cntrs) {
+    const rawType = String(c.type || c.cntrSizeType || c.sizeType || "").trim().toUpperCase();
+    // Normalize 20GP -> 20'GP, 40HC -> 40'HC, 40HQ -> 40'HQ to match TGL format
+    const normalized = rawType.replace(/^(\d{2})([A-Z]{2,3})$/, "$1'$2") || "UNIT";
+    counts.set(normalized, (counts.get(normalized) || 0) + 1);
+  }
+  return [...counts.entries()].map(([type, count]) => `${count}X${type}`).join("+");
+}
+
+function buildWorksheetXml({ headers = [], rows = [], colWidths = [], allowEmpty = false }) {
   const colsXml = colWidths.length
     ? `<cols>${colWidths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>`
     : "";
@@ -69,7 +101,7 @@ function buildWorksheetXml({ headers = [], rows = [], colWidths = [] }) {
     const styleAttr = rIdx === 0 ? ` s="1"` : ` s="2"`;
     const cellsXml = cells.map((val, cIdx) => {
       const ref = `${colIndexToLetter(cIdx)}${rowNum}`;
-      const text = rIdx === 0 ? String(val ?? "") : sanitizeSpreadsheetText(val);
+      const text = rIdx === 0 ? String(val ?? "") : sanitizeSpreadsheetText(val, { allowEmpty });
       return `<c r="${ref}" t="inlineStr"${styleAttr}><is><t xml:space="preserve">${escapeXml(text)}</t></is></c>`;
     }).join("");
     return `<row r="${rowNum}"${rIdx === 0 ? ' ht="24" customHeight="1"' : ' ht="20" customHeight="1"'}>${cellsXml}</row>`;
@@ -91,8 +123,8 @@ function buildWorksheetXml({ headers = [], rows = [], colWidths = [] }) {
 const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <fonts count="2">
-    <font><sz val="11"/><name val="Arial"/></font>
-    <font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font>
+    <font><sz val="10"/><name val="Arial"/></font>
+    <font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font>
   </fonts>
   <fills count="3">
     <fill><patternFill patternType="none"/></fill>
@@ -127,36 +159,83 @@ function statusDisplayLabel(status) {
 }
 
 /**
- * Build a genuine .xlsx Buffer with 3 sheets: 汇总, 集装箱明细, 未查到或失败.
+ * Build a genuine .xlsx Buffer with 3 sheets:
+ *   1. Tracking List (Owner's 13-col TGL multi-leg format)
+ *   2. 集装箱明细 (Container details)
+ *   3. 未查到或失败 (Not-found & errors)
  */
 export function buildTrackingXlsxBuffer(items = []) {
   const list = Array.isArray(items) ? items : [];
 
-  // Sheet 1: 汇总
-  const summaryHeaders = [
-    "提单号",
-    "当前进度节点",
-    "船名航次",
-    "起运港 → 目的港",
-    "ETD / ATD",
-    "ETA / ATA",
-    "箱数",
-    "查询结果",
-    "数据来源",
-    "查询时间"
+  // Sheet 1: Tracking List (Owner's TRACKING LIST - TGL format)
+  const trackingHeaders = [
+    "B/L No",
+    "Vol (Unit)",
+    "VesselLeg",
+    "VesselName",
+    "Voyage",
+    "POL",
+    "Schedule ETD",
+    "ETD/ATD",
+    "POD",
+    "Schedule ETA",
+    "ETA/ATA",
+    "ETB/ATB",
+    "Remark"
   ];
-  const summaryRows = list.map((it) => [
-    it.blNo || "-",
-    it.status === "found" ? (it.currentStepLabel || "-") : statusDisplayLabel(it.status),
-    it.vesselVoyage || "-",
-    it.routeLabel || "-",
-    it.etdAtd || "-",
-    it.etaAta || "-",
-    it.status === "found" ? String(it.containerCount ?? 0) : "-",
-    statusDisplayLabel(it.status),
-    it.sourceLabel || "SITC 官方",
-    it.queriedAt || "-"
-  ]);
+  const trackingRows = [];
+  for (const it of list) {
+    if (it.status !== "found") {
+      trackingRows.push([
+        it.blNo || "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        `${statusDisplayLabel(it.status)}${it.error ? `: ${it.error}` : ""}`
+      ]);
+      continue;
+    }
+
+    const volText = summarizeContainerVolume(it);
+    const legs = Array.isArray(it.legs) && it.legs.length ? it.legs : [{}];
+    const baseRemarkParts = [];
+    if (it.currentStepLabel && it.currentStepLabel !== "-") baseRemarkParts.push(it.currentStepLabel);
+    if (it.remark) baseRemarkParts.push(it.remark);
+    const firstLegRemark = baseRemarkParts.join(" · ");
+
+    legs.forEach((leg, lIdx) => {
+      const schedEtd = fmtDateOnly(leg.etd);
+      const actualOrEstEtd = fmtDateOnly(leg.atd || leg.etd);
+      const schedEta = fmtDateOnly(leg.eta);
+      const actualOrEstEta = fmtDateOnly(leg.ata || leg.eta);
+      const etbAtb = fmtDateOnly(leg.atb || leg.etb || leg.ata);
+      const polLabel = String(leg.polEn || leg.pol || leg.polName || "").toUpperCase();
+      const podLabel = String(leg.podEn || leg.pod || leg.podName || "").toUpperCase();
+      trackingRows.push([
+        lIdx === 0 ? (it.blNo || "") : "",
+        lIdx === 0 ? volText : "",
+        ordinalLeg(lIdx),
+        leg.vesselName || leg.vessel || "-",
+        leg.voyage || "",
+        polLabel,
+        schedEtd,
+        actualOrEstEtd,
+        podLabel,
+        schedEta,
+        actualOrEstEta,
+        etbAtb,
+        lIdx === 0 ? firstLegRemark : (leg.remark || "")
+      ]);
+    });
+  }
 
   // Sheet 2: 集装箱明细
   const containerHeaders = [
@@ -208,9 +287,10 @@ export function buildTrackingXlsxBuffer(items = []) {
     ]);
 
   const sheet1Xml = buildWorksheetXml({
-    headers: summaryHeaders,
-    rows: summaryRows,
-    colWidths: [20, 14, 24, 24, 22, 22, 8, 12, 14, 18]
+    headers: trackingHeaders,
+    rows: trackingRows,
+    colWidths: [18, 13, 10, 20, 10, 20, 13, 13, 18, 13, 13, 13, 24],
+    allowEmpty: true
   });
   const sheet2Xml = buildWorksheetXml({
     headers: containerHeaders,
@@ -242,7 +322,7 @@ export function buildTrackingXlsxBuffer(items = []) {
   const workbookXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <sheets>
-    <sheet name="汇总" sheetId="1" r:id="rId1"/>
+    <sheet name="Tracking List" sheetId="1" r:id="rId1"/>
     <sheet name="集装箱明细" sheetId="2" r:id="rId2"/>
     <sheet name="未查到或失败" sheetId="3" r:id="rId3"/>
   </sheets>

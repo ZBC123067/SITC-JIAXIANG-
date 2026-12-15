@@ -14,6 +14,7 @@ import {
   buildTrackingXlsxBuffer,
   sanitizeSpreadsheetText
 } from "../server/lib/tracking/xlsx-tracking-export.mjs";
+import { buildScheduleExportFilename, buildScheduleXlsxBuffer } from "../server/lib/xlsx-schedule-export.mjs";
 import { parseXlsxBuffer } from "../server/lib/intake/xlsx-safe-reader.mjs";
 import { createAppServer } from "../server/index.mjs";
 
@@ -152,9 +153,9 @@ test("P10-R3.1 Work Package H: Batch queue isolates found/not_found/error, retri
   );
 });
 
-test("P10-R3.1 Work Package H4: Genuine 3-sheet .xlsx export reads back cell-by-cell and neutralizes formula injection", async () => {
+test("P10-R3.1 Work Package H4: Genuine 3-sheet .xlsx export matches TRACKING LIST - TGL 13-col multi-leg format and neutralizes formula injection", async () => {
   const filename = buildTrackingExportFilename(new Date("2026-12-15T09:30:00"));
-  assert.equal(filename, "SITC提单跟踪_20261215_0930.xlsx");
+  assert.equal(filename, "TRACKING_LIST_SITC_15.12.2026_0930.xlsx");
 
   assert.equal(sanitizeSpreadsheetText("=SUM(A1:A2)"), "'=SUM(A1:A2)");
   assert.equal(sanitizeSpreadsheetText("+1234"), "'+1234");
@@ -174,6 +175,28 @@ test("P10-R3.1 Work Package H4: Genuine 3-sheet .xlsx export reads back cell-by-
       etaAta: "ETA 2026-12-27 07:00",
       containerCount: 2,
       currentStepLabel: "开船",
+      legs: [
+        {
+          vesselName: "SITC CHANGMING",
+          voyage: "2623N",
+          polEn: "BINTULU",
+          etd: "2026-12-11 08:00",
+          atd: "2026-12-11 10:15",
+          podEn: "HO CHI MINH",
+          eta: "2026-12-15 07:00",
+          ata: "2026-12-15 06:30",
+          etb: "2026-12-15 07:30"
+        },
+        {
+          vesselName: "SITC SHANDONG",
+          voyage: "2627N",
+          polEn: "HO CHI MINH",
+          etd: "2026-12-19 16:00",
+          podEn: "INCHEON",
+          eta: "2026-12-27 07:00",
+          etb: "2026-12-27 08:00"
+        }
+      ],
       containers: [
         {
           seq: 1,
@@ -216,31 +239,38 @@ test("P10-R3.1 Work Package H4: Genuine 3-sheet .xlsx export reads back cell-by-
   ];
 
   const xlsxBuf = buildTrackingXlsxBuffer(sampleItems);
-  // PK zip header
   assert.equal(xlsxBuf[0], 0x50);
   assert.equal(xlsxBuf[1], 0x4b);
 
-  // Read back with safe OOXML reader and verify all 3 sheets cell-by-cell
   const parsed = parseXlsxBuffer(xlsxBuf);
   assert.equal(parsed.tables.length, 3);
   assert.deepEqual(
     parsed.tables.map((t) => t.sheetName),
-    ["汇总", "集装箱明细", "未查到或失败"]
+    ["Tracking List", "集装箱明细", "未查到或失败"]
   );
 
-  // Sheet 1: 汇总
+  // Sheet 1: Tracking List (13 columns, 1 row per leg, B/L & Vol blank on 2nd leg)
   const s1 = parsed.tables[0].rows;
-  assert.equal(s1.length, 3); // header + 2 items
+  assert.equal(s1[0].length, 13);
+  assert.equal(s1[0][0], "B/L No");
+  assert.equal(s1[0][1], "Vol (Unit)");
+  assert.equal(s1[0][2], "VesselLeg");
+  assert.equal(s1.length, 4); // header + 2 legs for TESTBL + 1 row for NOTFOUND
   assert.equal(s1[1][0], "TESTBL00000001");
-  assert.equal(s1[1][1], "开船");
-  assert.equal(s1[1][4], "ATD 2026-12-11 10:15");
-  assert.equal(s1[1][7], "成功");
-  assert.equal(s1[2][0], "NOTFOUND000001");
-  assert.equal(s1[2][7], "未找到");
+  assert.equal(s1[1][1], "2X20'GP");
+  assert.equal(s1[1][2], "1st");
+  assert.equal(s1[1][3], "SITC CHANGMING");
+  assert.equal(s1[1][6], "2026-12-11");
+  assert.equal(s1[2][0], ""); // 2nd leg groups visually under 1st leg
+  assert.equal(s1[2][1], "");
+  assert.equal(s1[2][2], "2nd");
+  assert.equal(s1[2][3], "SITC SHANDONG");
+  assert.equal(s1[3][0], "NOTFOUND000001");
+  assert.ok(s1[3][12].includes("未找到"));
 
   // Sheet 2: 集装箱明细 (leading-zero seal preserved as text, formula neutralized)
   const s2 = parsed.tables[1].rows;
-  assert.equal(s2.length, 3); // header + 2 containers
+  assert.equal(s2.length, 3);
   assert.equal(s2[1][0], "TESTBL00000001");
   assert.equal(s2[1][2], "REDACT00001");
   assert.equal(s2[1][3], "000123456");
@@ -248,9 +278,75 @@ test("P10-R3.1 Work Package H4: Genuine 3-sheet .xlsx export reads back cell-by-
 
   // Sheet 3: 未查到或失败
   const s3 = parsed.tables[2].rows;
-  assert.equal(s3.length, 2); // header + 1 issue
+  assert.equal(s3.length, 2);
   assert.equal(s3[1][0], "NOTFOUND000001");
   assert.equal(s3[1][1], "未找到");
+});
+
+test("P10-R3.2 Customer Schedule .xlsx Exporter matches samsung Direct/1-TS/2-TS grouped template", async () => {
+  const fname = buildScheduleExportFilename("MYKCH", "CNSHA", new Date("2026-12-15T12:00:00"));
+  assert.equal(fname, "SITC_Schedule_MYKCH_CNSHA_20261215.xlsx");
+
+  const buf = buildScheduleXlsxBuffer({
+    originCode: "MYKCH",
+    destinationCode: "CNSHA",
+    dateFrom: "2026-12-15",
+    dateTo: "2026-12-29",
+    portsMap: {
+      MYKCH: { port_name: "Kuching" },
+      VNSGN: { port_name: "Ho Chi Minh" },
+      CNSHA: { port_name: "Shanghai" }
+    },
+    schedules: [
+      {
+        origin: "MYKCH",
+        destination: "CNSHA",
+        transfers: 1,
+        transshipment_ports: ["VNSGN"],
+        days: 12,
+        total_wait_hours: 48,
+        etd: "2026-12-24T14:00:00",
+        eta: "2027-01-05T08:00:00",
+        legs: [
+          {
+            vessel: "SITC HAKATA",
+            voyage: "2633N",
+            from: "MYKCH",
+            to: "VNSGN",
+            depart: "2026-12-24T14:00:00",
+            arrive: "2026-12-26T08:00:00",
+            portCalls: [{ portCode: "MYKCH", eta: "2026-12-22T10:00:00", etd: "2026-12-24T14:00:00" }]
+          },
+          {
+            vessel: "SITC MACAO",
+            voyage: "2701N",
+            from: "VNSGN",
+            to: "CNSHA",
+            depart: "2026-12-28T16:00:00",
+            arrive: "2027-01-05T08:00:00"
+          }
+        ]
+      }
+    ]
+  });
+
+  const parsed = parseXlsxBuffer(buf);
+  assert.deepEqual(parsed.tables.map((t) => t.sheetName), ["Schedule", "Full Details"]);
+  const rows = parsed.tables[0].rows;
+  const routeBanner = rows.find((r) => String(r[0]).includes("KUCHING - SHANGHAI T/S HO CHI MINH"));
+  assert.ok(routeBanner, "Should emit Samsung-style route banner");
+  const headerRow = rows.find((r) => r[0] === "Vessel" && r[6] === "Mother Vessel");
+  assert.ok(headerRow, "Should emit Samsung-style 1-T/S headers with Mother Vessel and T/S Time");
+  assert.equal(headerRow[2], "ETA KCH");
+  assert.equal(headerRow[3], "ETD KCH");
+  assert.equal(headerRow[4], "ETA HCM");
+  assert.equal(headerRow[8], "T/S Time");
+  const dataRow = rows.find((r) => r[0] === "SITC HAKATA 2633N");
+  assert.ok(dataRow);
+  assert.equal(dataRow[2], "2026-12-22");
+  assert.equal(dataRow[3], "2026-12-24");
+  assert.equal(dataRow[6], "SITC MACAO 2701N");
+  assert.equal(dataRow[8], "12");
 });
 
 test("P10-R3.1 Work Package H5: HTTP /api/tracking/query (NDJSON stream), /api/export/tracking-xlsx, and privacy logs", async () => {
