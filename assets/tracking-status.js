@@ -109,7 +109,7 @@ export function classifyOfficialMovement(code = "", nameCn = "", nameEn = "") {
   if (lower.includes("空箱提离") || lower.includes("放箱") || lower.includes("empty equipment dispatched") || lower.includes("empty release") || lower.includes("empty pick")) {
     return { stepKey: "empty_release", matched: true, isTransshipment: false, rawText: combined };
   }
-  if (lower.includes("重箱进场") || lower.includes("进场") || lower.includes("gate in") || lower.includes("export container received") || lower.includes("full in")) {
+  if (lower.includes("重箱进场") || lower.includes("出口重箱入场") || lower.includes("进场") || lower.includes("gate in") || lower.includes("export container received") || lower.includes("full in")) {
     return { stepKey: "gate_in", matched: true, isTransshipment: false, rawText: combined };
   }
   if (lower.includes("重箱装船") || lower.includes("装船") || lower.includes("loaded onto vessel") || lower.includes("loaded on vessel")) {
@@ -118,7 +118,7 @@ export function classifyOfficialMovement(code = "", nameCn = "", nameEn = "") {
   if (lower.includes("中转") || lower.includes("transship")) {
     return { stepKey: null, matched: true, isTransshipment: true, rawText: combined };
   }
-  if (lower.includes("重箱卸船") || lower.includes("卸船") || lower.includes("discharged from vessel") || lower.includes("unloaded")) {
+  if (lower.includes("重箱卸船") || lower.includes("进口重箱入场") || lower.includes("卸船") || lower.includes("discharged from vessel") || lower.includes("unloaded")) {
     return { stepKey: "discharged", matched: true, isTransshipment: false, rawText: combined };
   }
   if (lower.includes("换单") || lower.includes("delivery order") || /\bd\/o\b/.test(lower)) {
@@ -127,7 +127,7 @@ export function classifyOfficialMovement(code = "", nameCn = "", nameEn = "") {
   if (lower.includes("重箱提离") || lower.includes("提货") || lower.includes("gate out") || lower.includes("import delivery") || lower.includes("full out")) {
     return { stepKey: "pickup", matched: true, isTransshipment: false, rawText: combined };
   }
-  if (lower.includes("空箱返回") || lower.includes("还箱") || lower.includes("empty container returned") || lower.includes("empty return")) {
+  if (lower.includes("空箱返回") || lower.includes("空箱入场") || lower.includes("还箱") || lower.includes("empty container returned") || lower.includes("empty return")) {
     return { stepKey: "empty_return", matched: true, isTransshipment: false, rawText: combined };
   }
 

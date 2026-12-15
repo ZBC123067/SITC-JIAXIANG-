@@ -150,12 +150,15 @@ export function buildVoyageTrack(schedule, portsMap = {}) {
     const leg = legs[legIdx];
     const legSeaPoints = Array.isArray(leg.sea_points) ? leg.sea_points : [];
     const legSeaSegments = Array.isArray(leg.sea_segments) ? leg.sea_segments : [];
-    const vesselName = leg.vessel_name || schedule?.vessel_name || "";
-    const voyageNumber = leg.voyage_number || schedule?.voyage_number || "";
+    const vesselName = leg.vessel_name || leg.vessel || schedule?.vessel_name || schedule?.vessel || "";
+    const voyageNumber = leg.voyage_number || leg.voyage || schedule?.voyage_number || schedule?.voyage || "";
+    const rawCalls = Array.isArray(leg.port_calls) && leg.port_calls.length >= 2
+      ? leg.port_calls
+      : (Array.isArray(leg.portCalls) && leg.portCalls.length >= 2 ? leg.portCalls : null);
 
     // Build stop sequence for this leg
-    let stops = Array.isArray(leg.port_calls) && leg.port_calls.length >= 2
-      ? leg.port_calls.map((pc, idx, arr) => ({
+    let stops = rawCalls
+      ? rawCalls.map((pc, idx, arr) => ({
           portCode: String(pc.portCode || pc.port_code || "").toUpperCase(),
           portName: pc.portNameCn || pc.portName || pc.port_name_cn || pc.portCode || "",
           etaMs: parseOfficialCalendarMs(pc.eta),
@@ -170,12 +173,12 @@ export function buildVoyageTrack(schedule, portsMap = {}) {
         }))
       : [
           {
-            portCode: String(leg.origin || schedule?.origin || "").toUpperCase(),
-            portName: leg.origin_name_cn || leg.origin_name || leg.origin || "",
+            portCode: String(leg.origin || leg.from || schedule?.origin || "").toUpperCase(),
+            portName: leg.origin_name_cn || leg.origin_name || leg.origin || leg.from || "",
             etaMs: NaN,
-            etdMs: parseOfficialCalendarMs(leg.etd || schedule?.etd),
+            etdMs: parseOfficialCalendarMs(leg.etd || leg.depart || schedule?.etd),
             eta: null,
-            etd: leg.etd || schedule?.etd || null,
+            etd: leg.etd || leg.depart || schedule?.etd || null,
             isLegOrigin: true,
             isLegDest: false,
             legIndex: legIdx,
@@ -183,11 +186,11 @@ export function buildVoyageTrack(schedule, portsMap = {}) {
             voyageNumber
           },
           {
-            portCode: String(leg.destination || schedule?.destination || "").toUpperCase(),
-            portName: leg.destination_name_cn || leg.destination_name || leg.destination || "",
-            etaMs: parseOfficialCalendarMs(leg.eta || schedule?.eta),
+            portCode: String(leg.destination || leg.to || schedule?.destination || "").toUpperCase(),
+            portName: leg.destination_name_cn || leg.destination_name || leg.destination || leg.to || "",
+            etaMs: parseOfficialCalendarMs(leg.eta || leg.arrive || schedule?.eta),
             etdMs: NaN,
-            eta: leg.eta || schedule?.eta || null,
+            eta: leg.eta || leg.arrive || schedule?.eta || null,
             etd: null,
             isLegOrigin: false,
             isLegDest: true,

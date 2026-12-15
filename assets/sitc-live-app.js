@@ -4,15 +4,21 @@
 
   const $ = (id) => document.getElementById(id);
 
+  function apiUrl(relPath) {
+    const base = String(window.SITC_API_BASE_URL || "").trim().replace(/\/+$/, "");
+    const clean = String(relPath || "").replace(/^\.\//, "").replace(/^\/+/, "");
+    return base ? `${base}/${clean}` : `./${clean}`;
+  }
+
   let intentEngine = null;
   let draftEngine = null;
   try {
-    intentEngine = await import(new URL("./assets/intent-search.js?v=25", document.baseURI).href);
+    intentEngine = await import(new URL("./assets/intent-search.js?v=30", document.baseURI).href);
   } catch (err) {
     console.warn("[sitc-live] Intent search module load failed:", err);
   }
   try {
-    draftEngine = await import(new URL("./assets/shipment-draft.js?v=25", document.baseURI).href);
+    draftEngine = await import(new URL("./assets/shipment-draft.js?v=30", document.baseURI).href);
   } catch (err) {
     console.warn("[sitc-live] Shipment draft module load failed:", err);
   }
@@ -36,64 +42,64 @@
 
   const TEXT = {
     zh: {
-      scheduleTab: "船期与运价",
+      scheduleTab: "船期",
       vesselTab: "船舶动态",
       trackingTab: "提单跟踪",
       smart: "SITC 官方船期、船舶动态与港口网络",
       route: "航线",
-      scheduleTitle: "真实船期、多段中转与港口网络。",
-      scheduleIntro: "接入 SITC iLog V21 官方数据：直达优先、按开船时间排序（最多显示 8 条近期船期）。",
-      vesselTitle: "官网船舶实时动态与推算方位。",
-      vesselIntro: "直连 SITC 官网 Vessel Movement 接口，区分实际 ATA/ATB/ATD 与代理预报/计划 ETA/ETD。",
+      scheduleTitle: "东南亚航线船期与港口网络",
+      scheduleIntro: "选择起运港与目的港，即刻查看 SITC 东南亚航线船期。",
+      vesselTitle: "官网船舶动态与推算方位",
+      vesselIntro: "直连 SITC 官网 Vessel Movement 接口，区分实际 ATA/ATB/ATD 与计划预报。",
       vesselQueryLabel: "船名查询 Vessel Movement",
       vesselMovementIntro: "直连 SITC 官网 Vessel Movement 接口，区分实际 ATA/ATB/ATD 与计划预报，并在地图标注推算动态方位。",
-      trackingTitle: "提单与集装箱实时跟踪。",
-      trackingIntro: "直连 SITC 官网 Cargo Tracking 接口，支持单票/批量 B/L 与箱号查询，并恢复原版 19 列 Excel 导出。",
+      trackingTitle: "提单与集装箱实时跟踪",
+      trackingIntro: "全部数据来自 SITC 官方接口，支持单票或批量查询并导出 Excel 跟踪表。",
       origin: "起运港",
       destination: "目的港",
       departureDate: "起始日期",
       departureDateTo: "截止日期",
       agreementNo: "协议号（选填）",
-      exportAgreementExcel: "运价导出 Excel",
-      exportAgreementExcelShort: "运价导出 Excel",
+      exportAgreementExcel: "导出",
+      exportAgreementExcelShort: "导出",
       dataExport: "资料导出",
-      rateExportHint: "云端或 P3 报价接入后支持导出",
+      rateExportHint: "联系口岸获取报价",
       exportScheduleExcel: "船期表导出 Excel",
       exportScheduleExcelShort: "导出 Excel",
       scheduleExportHint: "按当前查询结果与挂靠明细导出",
       scheduleExcelDownloaded: "船期表 Excel 已下载",
-      agreementExportInvalid: "协议号无效或尚未配置云端协议库",
-      agreementExcelDownloaded: "协议价 Excel 已下载",
-      publicTariffExcelDownloaded: "市场价 Excel 已下载",
-      exportPublicTariff: "导出市场价 Excel",
-      rateNotConfigured: "当前阶段保留报价接口结构，公开运价表将在后续商业模块接入。",
-      viewAgreementExamples: "协议价与报价说明",
-      agreementHelp: "当前优先展示 SITC 官方真实船期、船舶动态与提单跟踪；正式运价与商务报价将在后续阶段接入。",
+      agreementExportInvalid: "请联系口岸业务负责人",
+      agreementExcelDownloaded: "已导出",
+      publicTariffExcelDownloaded: "已导出",
+      exportPublicTariff: "导出",
+      rateNotConfigured: "如需获取报价，请联系对应口岸负责人。",
+      viewAgreementExamples: "业务说明",
+      agreementHelp: "如需获取报价或确认中转，请联系对应口岸负责人。",
       availableSchedules: "可用船期",
       mapReady: "SITC 港口网络已就绪，点击港口可查看实时船期与动态",
       searching: "正在显示真实航次路线…",
       routeShown: "已显示真实航次挂靠顺序",
-      cvmRouteTitle: "真实航次挂靠顺序",
+      cvmRouteTitle: "航线到港顺序",
       blNo: "提单号 B/L No.",
       track: "查询",
-      blExamples: "直连 SITC 官网 Cargo Tracking 接口，返回真实船期节点、实际 ATD/ATA、箱动态与地图事件路线。",
-      batchBlTitle: "批量提单查询与导出",
-      batchBlHint: "每行一个提单号，支持空格/逗号/分号分隔；自动去重并限流并发查询（最多 50 票）。",
-      batchBlPlaceholder: "例如：\nSITBBNGG261003",
-      batchBlQueryBtn: "批量查询结果",
-      batchBlExport: "导出批量 Excel",
-      batchBlExportHint: "沿用 19 列合并表与集装箱明细",
+      blExamples: "输入提单号查询箱子动态，支持一次粘贴多个提单号。",
+      batchBlTitle: "提单跟踪与导出",
+      batchBlHint: "每行一个提单号，支持空格/逗号/分号分隔；自动去重并限流并发查询（最多 100 票）。",
+      batchBlPlaceholder: "输入提单号查询箱子动态，支持一次粘贴多个提单号",
+      batchBlQueryBtn: "查询提单",
+      batchBlExport: "导出 Excel",
+      batchBlExportHint: "导出汇总、集装箱明细及异常清单",
       batchBlEmpty: "请先输入至少一个提单号",
-      batchBlTooMany: "最多只能批量查询 50 个提单号",
-      batchBlPendingApi: "正在调用 SITC 官网提单接口…",
+      batchBlTooMany: "单次最多查询 100 个提单号，请分批查询",
+      batchBlPendingApi: "正在调用 SITC 官方提单接口…",
       cargoProgress: "货物进度",
       routeNodes: "运输节点",
-      rateTerms: "运价包含与条款",
+      rateTerms: "运输条款",
       schedulePlan: "船期与挂靠顺序",
       vesselDynamicsTitle: "船舶动态与数据源",
       sailingInfo: "船期信息",
       containerInfo: "集装箱信息",
-      copyQuote: "复制船期摘要",
+      copyQuote: "复制船期信息",
       fitRoute: "查看完整航线",
       customerLogin: "客户登录",
       customerAccount: "客户账户",
@@ -195,8 +201,8 @@
       simBanner: "计划航线模拟 · 数据来自 SITC V21 计划船期 · 非实时船位",
       routeUnavailable: "路线暂不可绘制（海上路径不可达或缺乏核验港口坐标，已禁止直线穿越陆地）",
       capPlanned: "计划船期 ETA/ETD · 官网原历时间",
-      noRateYet: "待报价 (P3)",
-      ratePendingNote: "当前聚焦 SITC 真实船期路由与计划航线模拟；正式报价将在后续阶段接入",
+      noRateYet: "联系口岸询价",
+      ratePendingNote: "数据来源：SITC 官方船期；如需报价或中转确认，请联系对应口岸负责人",
       intakeEntryLabel: "上传订舱资料，或直接粘贴货物信息",
       intakeUploadBtn: "上传资料",
       intakeCameraBtn: "拍照",
@@ -247,7 +253,7 @@
       blExamples: "Connected to SITC official Cargo Tracking API for sailing legs, ATD/ATA, container events & map nodes.",
       batchBlTitle: "Batch B/L tracking & export",
       batchBlHint: "One B/L per line or separated by spaces/commas/semicolons; deduplicated with bounded concurrency (max 50).",
-      batchBlPlaceholder: "Example:\nSITBBNGG261003",
+      batchBlPlaceholder: "Enter one or multiple B/L numbers",
       batchBlQueryBtn: "Run Batch Query",
       batchBlExport: "Export Batch Excel",
       batchBlExportHint: "Legacy 19-column merged layout + container milestones",
@@ -387,6 +393,14 @@
     routeSignature: "",
     voyageRouteSeq: 0,
     scheduleSearchSequence: 0,
+    activeTierTab: "direct",
+    lastAutoSwitchedToTransfer: false,
+    reachableByOrigin: {},
+    debounceSearchTimer: null,
+    inFlightScheduleKey: "",
+    inFlightSchedulePromise: null,
+    scheduleAbortCtrl: null,
+    loadingPhaseTimer: null,
     schedulesList: [],
     directSchedules: [],
     trans1Schedules: [],
@@ -507,7 +521,7 @@
   }
   function portRecord(code) {
     const k = String(code || "").trim().toUpperCase();
-    return PORTS[k] || { port_code: k, port_name: k, port_name_cn: k, country_code: k.slice(0, 2), region: "OTHER", coordinate_verified: false };
+    return PORTS[k] || window.__SITC_QUICK_PORT_NAMES__?.[k] || { port_code: k, port_name: k, port_name_cn: k, country_code: k.slice(0, 2), region: "OTHER", coordinate_verified: false };
   }
   function portName(code) {
     const p = portRecord(code);
@@ -598,6 +612,24 @@
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (<a href="https://opendatacommons.org/licenses/odbl/" target="_blank" rel="noopener">ODbL</a>)'
   });
+  let osmTileErrors = 0;
+  let osmTileLoaded = false;
+  osmTiles.on("tileload", () => {
+    osmTileLoaded = true;
+    osmTileErrors = 0;
+    $("map")?.classList.remove("sx-basemap-fallback");
+  });
+  osmTiles.on("tileerror", () => {
+    osmTileErrors += 1;
+    if (osmTileErrors >= 4 && !osmTileLoaded) {
+      $("map")?.classList.add("sx-basemap-fallback");
+    }
+  });
+  setTimeout(() => {
+    if (!osmTileLoaded && mapVisible()) {
+      $("map")?.classList.add("sx-basemap-fallback");
+    }
+  }, 6000);
 
   let cartoLayers = null;
   function ensureCartoLayers(key) {
@@ -870,29 +902,92 @@
       ).join("")}</optgroup>`;
     }).join("");
 
-    originSel.innerHTML = optionsHtml || '<option value="">—</option>';
-    destSel.innerHTML = optionsHtml || '<option value="">—</option>';
+    originSel.innerHTML = `<option value=""></option>${optionsHtml}`;
+    destSel.innerHTML = `<option value=""></option>${optionsHtml}`;
 
-    const lastPref = loadLastQueryPref();
-    const allCodes = destinationKeys();
-    if (prevOrigin && PORTS[prevOrigin]) originSel.value = prevOrigin;
-    else if (lastPref?.origin && PORTS[lastPref.origin]) originSel.value = lastPref.origin;
-    else if (PORTS.MYKCH) originSel.value = "MYKCH";
-    else if (allCodes.length) originSel.value = allCodes[0];
+    const urlParams = new URLSearchParams(window.location.search || "");
+    const urlPol = String(urlParams.get("pol") || "").trim().toUpperCase();
+    const urlPod = String(urlParams.get("pod") || "").trim().toUpperCase();
+    const urlFrom = String(urlParams.get("from") || "").trim();
+    const urlTo = String(urlParams.get("to") || "").trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(urlFrom) && $("departureDate")) $("departureDate").value = urlFrom;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(urlTo) && $("departureDateTo")) $("departureDateTo").value = urlTo;
 
-    if (prevDest && PORTS[prevDest] && prevDest !== originSel.value) destSel.value = prevDest;
-    else if (lastPref?.destination && PORTS[lastPref.destination] && lastPref.destination !== originSel.value) destSel.value = lastPref.destination;
-    else if (PORTS.CNSHK && originSel.value !== "CNSHK") destSel.value = "CNSHK";
-    else if (PORTS.CNSHA && originSel.value !== "CNSHA") destSel.value = "CNSHA";
-    else {
-      const alt = allCodes.find((c) => c !== originSel.value);
-      if (alt) destSel.value = alt;
+    if (prevOrigin) {
+      ensureSelectHasPortOption("origin", PORTS[prevOrigin] || prevOrigin);
+      originSel.value = prevOrigin;
+    } else if (urlPol) {
+      ensureSelectHasPortOption("origin", PORTS[urlPol] || urlPol);
+      originSel.value = urlPol;
+    } else {
+      originSel.value = "";
+    }
+
+    if (prevDest && prevDest !== originSel.value) {
+      ensureSelectHasPortOption("destination", PORTS[prevDest] || prevDest);
+      destSel.value = prevDest;
+    } else if (urlPod && urlPod !== originSel.value) {
+      ensureSelectHasPortOption("destination", PORTS[urlPod] || urlPod);
+      destSel.value = urlPod;
+    } else {
+      destSel.value = "";
     }
 
     syncPortInputDisplay("origin");
     syncPortInputDisplay("destination");
+    if (originSel.value) prefetchReachableDestinations(originSel.value);
     renderQuickLaneStrip();
     renderRotationWidget();
+  }
+
+  async function prefetchReachableDestinations(originCode) {
+    const pol = String(originCode || "").trim().toUpperCase();
+    if (!pol) return null;
+    if (state.reachableByOrigin[pol]) return state.reachableByOrigin[pol];
+    try {
+      const resp = await fetch(apiUrl(`api/sitc/ports/reachable?origin=${encodeURIComponent(pol)}`), { cache: "no-store" });
+      if (!resp.ok) return null;
+      const data = await resp.json();
+      if (data?.ok && Array.isArray(data.items)) {
+        const map = {};
+        for (const it of data.items) {
+          map[String(it.port_code || "").toUpperCase()] = it;
+        }
+        state.reachableByOrigin[pol] = {
+          items: data.items,
+          map,
+          snapshot_fetched_at: data.snapshot_fetched_at || null
+        };
+        return state.reachableByOrigin[pol];
+      }
+    } catch {}
+    return null;
+  }
+
+  function syncUrlQueryParams(origin, destination, dateFrom, dateTo) {
+    try {
+      const url = new URL(window.location.href);
+      if (origin) url.searchParams.set("pol", origin);
+      else url.searchParams.delete("pol");
+      if (destination) url.searchParams.set("pod", destination);
+      else url.searchParams.delete("pod");
+      if (dateFrom) url.searchParams.set("from", dateFrom);
+      else url.searchParams.delete("from");
+      if (dateTo) url.searchParams.set("to", dateTo);
+      else url.searchParams.delete("to");
+      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    } catch {}
+  }
+
+  function scheduleDebouncedSearch({ immediate = false } = {}) {
+    clearTimeout(state.debounceSearchTimer);
+    if (immediate) {
+      searchSchedules();
+      return;
+    }
+    state.debounceSearchTimer = setTimeout(() => {
+      searchSchedules();
+    }, 400);
   }
 
   function ensureSelectHasPortOption(role, candidate) {
@@ -974,9 +1069,30 @@
     }
     renderQuickLaneStrip();
     sel.dispatchEvent(new Event("change", { bubbles: true }));
-    if (triggerSearch) {
+    if (role === "origin") {
+      prefetchReachableDestinations(code).then(() => {
+        // Refresh destination picker if it is currently open
+        const destList = $("destinationSuggestList");
+        if (destList && !destList.classList.contains("hidden")) {
+          queryPortSuggestions("destination", $("destinationSearchInput")?.value?.trim() || "", { showAllIfEmpty: true });
+        }
+      });
+      // B4: Auto-focus destination after choosing origin when destination is not yet selected
+      if (!otherSel?.value) {
+        const destInput = $("destinationSearchInput");
+        if (destInput) {
+          setTimeout(() => {
+            destInput.focus();
+            queryPortSuggestions("destination", "", { showAllIfEmpty: true });
+          }, 40);
+        }
+      }
+    }
+    if (triggerSearch && $("originSelect")?.value && $("destinationSelect")?.value) {
       state.selectedSchedule = null;
-      searchSchedules();
+      scheduleDebouncedSearch();
+    } else if (triggerSearch) {
+      renderSchedules();
     }
   }
 
@@ -1006,7 +1122,7 @@
     }
     renderQuickLaneStrip();
     state.selectedSchedule = null;
-    searchSchedules();
+    scheduleDebouncedSearch();
   }
 
   function searchLocalPortsFallback(query, limit = 15) {
@@ -1069,8 +1185,42 @@
     if (!field || !listEl || !input) return;
 
     const isBrowseEmpty = !String(meta.query || "").trim();
+    const selectedOrigin = $("originSelect")?.value || "";
+    const reachInfo = role === "destination" && selectedOrigin ? state.reachableByOrigin[selectedOrigin] : null;
     let mergedItems = Array.isArray(items) ? [...items] : [];
-    if (isBrowseEmpty) {
+
+    // B3: Smart destination sorting based on in-memory snapshot reachability (ZERO upstream calls)
+    if (role === "destination" && reachInfo && Object.keys(reachInfo.map || {}).length) {
+      const seenCodes = new Set(mergedItems.map((p) => String(p.port_code || "").toUpperCase()));
+      if (isBrowseEmpty) {
+        // Ensure all reachable snapshot ports are included at top
+        for (const rItem of reachInfo.items) {
+          const rCode = String(rItem.port_code || "").toUpperCase();
+          if (!seenCodes.has(rCode)) {
+            seenCodes.add(rCode);
+            mergedItems.push(PORTS[rCode] || {
+              port_code: rCode,
+              port_name: rItem.port_name,
+              port_name_cn: rItem.port_name_cn,
+              country_code: rItem.country_code,
+              has_schedule: true
+            });
+          }
+        }
+      }
+      mergedItems = mergedItems.filter((p) => String(p.port_code || "").toUpperCase() !== selectedOrigin);
+      mergedItems.sort((a, b) => {
+        const ra = reachInfo.map[String(a.port_code || "").toUpperCase()];
+        const rb = reachInfo.map[String(b.port_code || "").toUpperCase()];
+        const aHas = ra && ra.total_count > 0 ? 1 : 0;
+        const bHas = rb && rb.total_count > 0 ? 1 : 0;
+        if (aHas !== bHas) return bHas - aHas;
+        if (aHas && bHas) {
+          return (rb.direct_count - ra.direct_count) || (rb.transshipment_count - ra.transshipment_count);
+        }
+        return 0;
+      });
+    } else if (isBrowseEmpty) {
       const quickPorts = collectRecentPortsForRole(role);
       if (quickPorts.length) {
         const quickSet = new Set(quickPorts.map((p) => p.port_code));
@@ -1086,26 +1236,41 @@
     if (!mergedItems.length) {
       listEl.innerHTML = `<div class="port-suggest-empty">${escapeHtml(state.lang === "zh" ? "未找到匹配的 SITC 港口" : "No matching SITC port found")}</div>`;
     } else {
+      const basisBarHtml = (role === "destination" && reachInfo)
+        ? `<div class="sx-suggest-basis-bar"><span>已按可达班次排序（基于当前船期快照）</span><span>${escapeHtml(selectedOrigin)} 出发</span></div>`
+        : "";
       const rowsHtml = mergedItems.map((p, idx) => {
+        const code = String(p.port_code || "").toUpperCase();
         const cn = p.port_name_cn && p.port_name_cn !== p.port_name ? p.port_name_cn : p.port_name;
-        const en = p.port_name || p.port_code;
-        const liveLabel = p._quickTag || (p.has_schedule ? (state.lang === "zh" ? "有航次" : "Active") : (p.country_code || ""));
+        const en = p.port_name || code;
+        let reachHtml = "";
+        if (role === "destination" && reachInfo) {
+          const stat = reachInfo.map[code];
+          if (stat && stat.total_count > 0) {
+            reachHtml = `<span class="sx-port-reach-tag">直达 ${stat.direct_count} · 中转 ${stat.transshipment_count}</span>`;
+          } else {
+            reachHtml = `<span class="sx-port-reach-tag muted">暂无班期</span>`;
+          }
+        } else if (p._quickTag || p.has_schedule) {
+          const liveLabel = p._quickTag || (state.lang === "zh" ? "有航次" : "Active");
+          reachHtml = `<span class="port-suggest-live">${escapeHtml(liveLabel)}</span>`;
+        }
         return `
-          <button type="button" class="port-suggest-item ${idx === 0 ? "active" : ""} ${p.port_code === currentCode ? "selected" : ""}" role="option" data-role="${role}" data-port-idx="${idx}">
+          <button type="button" class="port-suggest-item ${idx === 0 ? "active" : ""} ${code === currentCode ? "selected" : ""}" role="option" data-role="${role}" data-port-idx="${idx}">
             <span class="port-suggest-names">
               <strong>${escapeHtml(cn)} · ${escapeHtml(p.country_code || "")}</strong>
               <small>${escapeHtml(en)}</small>
             </span>
             <span class="port-suggest-meta">
-              ${(p.has_schedule || p._quickTag) ? `<span class="port-suggest-live">${escapeHtml(liveLabel)}</span>` : ""}
-              <span class="port-suggest-code">${escapeHtml(p.port_code)}</span>
+              ${reachHtml}
+              <span class="port-suggest-code">${escapeHtml(code)}</span>
             </span>
           </button>`;
       }).join("");
       const sourceText = meta.api_status === "error_fallback"
-        ? (state.lang === "zh" ? "API 异常·使用本地真实港口索引" : "API err · Local real port index")
-        : (state.lang === "zh" ? "SITC 真实港口库 · ↑↓ 选择 · Enter 确认 · Esc 关闭" : "SITC Port Index · ↑↓ Enter · Esc");
-      listEl.innerHTML = `${rowsHtml}<div class="port-suggest-foot"><span>${escapeHtml(sourceText)}</span><span>${mergedItems.length}</span></div>`;
+        ? (state.lang === "zh" ? "本地真实港口索引" : "Local port index")
+        : (state.lang === "zh" ? "SITC 港口库 · 支持代码/中文/英文 · ↑↓ Enter" : "SITC Port Index · ↑↓ Enter");
+      listEl.innerHTML = `${basisBarHtml}${rowsHtml}<div class="port-suggest-foot"><span>${escapeHtml(sourceText)}</span><span>${mergedItems.length}</span></div>`;
     }
 
     field.classList.add("is-open");
@@ -1136,7 +1301,7 @@
 
     try {
       const limit = q ? 15 : 28;
-      const resp = await fetch(`./api/sitc/ports/search?q=${encodeURIComponent(q)}&limit=${limit}`, {
+      const resp = await fetch(apiUrl(`api/sitc/ports/search?q=${encodeURIComponent(q)}&limit=${limit}`), {
         cache: "no-store",
         signal: abort.signal
       });
@@ -1251,7 +1416,7 @@
     state.syncMeta = { ...state.syncMeta, data_status: "loading" };
     updateSyncStatusUi();
     try {
-      const resp = await fetch("./api/sitc/network", { cache: "no-store" });
+      const resp = await fetch(apiUrl("api/sitc/network"), { cache: "no-store" });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const payload = await resp.json();
 
@@ -1301,7 +1466,7 @@
       btn.textContent = t("syncing");
     }
     try {
-      const resp = await fetch("./api/sitc/sync?force=1", { method: "POST" });
+      const resp = await fetch(apiUrl("api/sitc/sync?force=1"), { method: "POST" });
       const data = await resp.json();
       if (!data.ok && data.error) {
         showToast(data.error);
@@ -1550,6 +1715,12 @@
       icon: portIcon(call.portCode, role),
       zIndexOffset: role === "destination" ? 560 : role === "transfer-hub" ? 540 : role === "origin" ? 520 : 420
     }).addTo(map);
+    marker.on("mouseover", () => {
+      window.dispatchEvent(new CustomEvent("sitc:map-port-hover", { detail: { portCode: call.portCode } }));
+    });
+    marker.on("mouseout", () => {
+      window.dispatchEvent(new CustomEvent("sitc:map-port-hover", { detail: { portCode: null } }));
+    });
     marker.bindPopup(`
       <div class="port-popup-box">
         <div class="port-popup-head"><strong>${escapeHtml(portBilingual(call.portCode))}</strong><span class="port-popup-code">#${escapeHtml(call.itemNo)} · ${escapeHtml(call.portCode)}</span></div>
@@ -1566,13 +1737,13 @@
     if (!state.routePoints.length) return;
     const bounds = L.latLngBounds(state.routePoints);
     if (!force && map.getBounds().isValid() && map.getBounds().pad(-0.06).contains(bounds)) return;
-    const isMobile = window.innerWidth < 840;
+    const isMobile = window.innerWidth < 1100;
     const options = {
-      paddingTopLeft: isMobile ? [20, 110] : [490, 175],
-      paddingBottomRight: isMobile ? [20, 140] : [440, 100],
+      paddingTopLeft: isMobile ? [20, 48] : [48, 52],
+      paddingBottomRight: isMobile ? [20, 48] : [48, 72],
       maxZoom: 6.5,
       animate: animated,
-      duration: animated ? 0.45 : 0
+      duration: animated ? 0.35 : 0
     };
     if (animated && typeof map.flyToBounds === "function") map.flyToBounds(bounds, options);
     else map.fitBounds(bounds, options);
@@ -2103,7 +2274,7 @@
     marker.bindPopup(loadingHtml, { maxWidth: 340 }).openPopup();
 
     try {
-      const resp = await fetch(`./api/sitc/ports/${encodeURIComponent(portCode)}`, { cache: "no-store" });
+      const resp = await fetch(apiUrl(`api/sitc/ports/${encodeURIComponent(portCode)}`), { cache: "no-store" });
       const data = await resp.json();
       const calls = Array.isArray(data.calls) ? data.calls : [];
       const callsHtml = calls.slice(0, 10).map((c) => `
@@ -2154,7 +2325,7 @@
     setStatus(state.lang === "zh" ? "正在计算海上航线几何…" : "Computing maritime sea path…", "ok");
 
     try {
-      const resp = await fetch("./api/sitc/maritime-route", {
+      const resp = await fetch(apiUrl("api/sitc/maritime-route"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ portCalls: allCalls })
@@ -2306,7 +2477,7 @@
     drawMultiLegPaths(legSegments);
     state.routeSignature = signature;
     if (fit) fitRoute(true, true);
-    initAndPlaySimulation(schedule, { autoPlay: true });
+    stopSimulation({ clearMarker: true });
     if (schedule.sea_land_audit?.status === "WARNING" && Array.isArray(schedule.sea_land_audit.warnings) && schedule.sea_land_audit.warnings.length) {
       const uiState = deriveQueryCompletenessUiState();
       setStatus(`${portName(schedule.origin)} → ${portName(schedule.destination)} · ${state.lang === "zh" ? "独立岸线复核提示" : "Shoreline audit notice"} (${schedule.sea_land_audit.warnings[0]})`, uiState.level !== "ok" ? "warn" : "ok");
@@ -2586,12 +2757,13 @@
     if ($("floatEtdValue")) $("floatEtdValue").textContent = formatDateTimeShort(schedule.etd);
     if ($("floatEtaValue")) $("floatEtaValue").textContent = formatDateTimeShort(schedule.eta);
     if ($("floatTransitDays")) {
-      const dur = schedule.total_transit_hours ? `${schedule.days ?? "—"}天 (${schedule.total_transit_hours}h)` : `${schedule.days ?? "—"} ${zh ? "天" : "d"}`;
+      const dur = `${schedule.days ?? "—"} ${zh ? "天" : "d"}`;
       $("floatTransitDays").textContent = dur;
     }
     if ($("floatTransferTag")) {
+      const waitDays = schedule.total_wait_hours > 0 ? Math.max(1, Math.round(schedule.total_wait_hours / 24)) : 0;
       $("floatTransferTag").textContent = schedule.transfers > 0
-        ? `${schedule.transfers}${zh ? "转" : " T/S"}${schedule.total_wait_hours > 0 ? ` · 等${schedule.total_wait_hours}h` : ""}`
+        ? `${schedule.transfers}${zh ? "转" : " T/S"}${waitDays > 0 ? (zh ? ` · 等待 ${waitDays} 天` : ` · Wait ${waitDays}d`) : ""}`
         : t("direct");
     }
     $("floatRate20").textContent = rate.hasRate ? `USD ${rate.rate20}` : t("noRateYet");
@@ -2639,10 +2811,9 @@
   }
 
   function updateSelectedScheduleCard(id) {
-    document.querySelectorAll(".schedule-card").forEach((card) => {
+    document.querySelectorAll(".schedule-card, .sx-sched-card").forEach((card) => {
       const selected = card.dataset.id === id;
       card.classList.toggle("active", selected);
-      card.classList.toggle("open", state.expandedDetailIds.has(card.dataset.id));
     });
   }
 
@@ -2660,7 +2831,10 @@
     updateSelectedScheduleCard(schedule.id);
     renderFloatingSchedule(schedule);
     if (state.draftIntake?.draft) renderShipmentDraftCard();
-    if (showCard && state.view === "schedule") setFloatingCardVisible(true);
+    if (showCard && state.view === "schedule" && !desktopMapEnabled()) setFloatingCardVisible(true);
+    window.dispatchEvent(new CustomEvent("sitc:schedule-selected", {
+      detail: { schedule, portsMap: PORTS }
+    }));
     const uiState = deriveQueryCompletenessUiState();
     const zh = state.lang === "zh";
     if (schedule.map_full_route_allowed === false || schedule.sea_route_status === "blocked_incomplete_rotation" || schedule.evidence_level === "QUERY_PAIR_EVIDENCE_ONLY") {
@@ -2888,215 +3062,269 @@
     return sortSchedulesList(filtered, state.scheduleSort);
   }
 
-  function renderSchedules() {
-    const destination = $("destinationSelect")?.value || "";
-    const allList = activeTierSchedules();
-    const list = filteredSchedulesList();
-    const rate = destination ? selectedRate(destination) : { hasRate: false };
-    const zh = state.lang === "zh";
-    $("scheduleCount").textContent = state.scheduleError
-      ? (zh ? "请求失败" : "API Error")
-      : `${list.length} ${t("options")}`;
-    updateAgreementState(rate);
-    renderScheduleFilterBar();
+  function matchesRequestedVesselSchedule(schedule, reqVessel, reqVoyage) {
+    const vQuery = String(reqVessel || "").trim().toUpperCase();
+    const voyQuery = String(reqVoyage || "").trim().toUpperCase();
+    if (!vQuery && !voyQuery) return false;
+    return (schedule?.legs || []).some((l) => {
+      const vName = String(l.vessel || l.vessel_name || "").toUpperCase();
+      const voy = String(l.voyage || l.voyage_number || "").toUpperCase();
+      const vOk = !vQuery || vName.includes(vQuery);
+      const voyOk = !voyQuery || voy.includes(voyQuery);
+      return vOk && voyOk;
+    });
+  }
 
-    if (state.scheduleError) {
-      const errCode = state.scheduleError.code || "";
-      const errMsg = state.scheduleError.message || t("apiUnavailableHint");
-      const title = errCode === "TIMEOUT"
-        ? t("scheduleApiErrorTimeout")
-        : (errCode === "AUTH_COOLDOWN" || errCode === "AUTH_FAILED" || state.scheduleError.status === 401 || state.scheduleError.status === 403)
-          ? t("scheduleApiErrorAuth")
-          : t("scheduleApiErrorTitle");
-      $("scheduleList").innerHTML = `
-        <div class="empty-schedule-card" data-error-card="api-failure" style="border-color:rgba(220,38,38,.42);background:rgba(220,38,38,.06);">
-          <strong style="color:var(--red);">⚠️ ${escapeHtml(title)}</strong>
-          <p>${escapeHtml(errCode ? `[${errCode}] ${errMsg}` : errMsg)}</p>
-          <div style="margin-top:8px">
-            <button type="button" class="schedule-map-btn" id="retryScheduleQueryBtn">↻ ${escapeHtml(t("retryQuery"))}</button>
-          </div>
-        </div>`;
-      $("retryScheduleQueryBtn")?.addEventListener("click", () => searchSchedules());
+  function updateSegmentedControlUi() {
+    const directCount = state.directSchedules.length;
+    const transferCount = state.trans1Schedules.length + state.trans2Schedules.length;
+    const directBtn = $("segDirectBtn");
+    const transferBtn = $("segTransferBtn");
+    if (directBtn) {
+      directBtn.textContent = `直达 ${directCount}`;
+      directBtn.classList.toggle("active", state.activeTierTab === "direct");
+      directBtn.setAttribute("aria-selected", state.activeTierTab === "direct" ? "true" : "false");
+    }
+    if (transferBtn) {
+      transferBtn.textContent = `中转 ${transferCount}`;
+      transferBtn.classList.toggle("active", state.activeTierTab === "transshipment");
+      transferBtn.setAttribute("aria-selected", state.activeTierTab === "transshipment" ? "true" : "false");
+    }
+  }
+
+  function updateSnapshotFooterUi() {
+    const foot = $("snapshotUpdatedFoot");
+    if (!foot) return;
+    const fetchedAt = state.syncMeta?.fetched_at || state.syncMeta?.last_success_at || "";
+    if (!fetchedAt) {
+      foot.classList.add("hidden");
       return;
     }
+    foot.textContent = `船期数据更新于 ${formatSyncTimestamp(fetchedAt)} · 数据来源：SITC 官方`;
+    foot.classList.remove("hidden");
+  }
+
+  function formatShortDateHm(iso) {
+    const s = formatDateTimeShort(iso);
+    if (!s || s === "—") return "—";
+    // "2026-12-18 14:00" -> "12-18 14:00"
+    return s.length >= 16 ? s.slice(5, 16) : s.slice(5);
+  }
+
+  function isScheduleCurrentlyUnderway(s) {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    const nowKey = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    const etd = String(s?.etd || "").replace(" ", "T").slice(0, 16);
+    const eta = String(s?.eta || "").replace(" ", "T").slice(0, 16);
+    return Boolean(etd && eta && etd <= nowKey && nowKey < eta);
+  }
+
+  function renderSchedules() {
+    const origin = $("originSelect")?.value || "";
+    const destination = $("destinationSelect")?.value || "";
+    const zh = state.lang === "zh";
+    updateSegmentedControlUi();
+    updateSnapshotFooterUi();
+
+    const bannerEl = $("scheduleStatusBanner");
+    if (bannerEl) bannerEl.innerHTML = "";
 
     if (!Object.keys(PORTS).length) {
       $("scheduleList").innerHTML = `
-        <div class="empty-schedule-card" data-error-card="api-unavailable">
-          <strong>${escapeHtml(t("apiUnavailableTitle"))}</strong>
-          <p>${escapeHtml(state.syncMeta.last_error || t("apiUnavailableHint"))}</p>
+        <div class="sx-empty-result-box">
+          <div class="sx-empty-result-head">
+            <strong>正在连接 SITC 官方船期服务</strong>
+            <p>若稍候仍未加载，请检查网络连接或稍后重试。</p>
+          </div>
         </div>`;
       return;
     }
 
-    const uiState = deriveQueryCompletenessUiState();
-    const partialWarnings = uiState.warningItems;
-    const warningBannerHtml = partialWarnings.length
-      ? `<div class="empty-schedule-card" data-warning-card="incomplete-data" style="border-color:rgba(245,158,11,.45);background:rgba(245,158,11,.08);margin-bottom:8px;text-align:left;padding:8px 10px;"><strong style="color:#b45309;font-size:11px;">⚠️ ${escapeHtml(zh ? "数据完整性与承运人筛选提示" : "Data Completeness & Carrier Filter")}</strong><p style="margin:3px 0 0;font-size:11px;">${escapeHtml(partialWarnings.join(" "))}</p></div>`
-      : "";
+    // C5: Home Empty State when origin or destination is not selected yet
+    if (!origin || !destination || origin === destination) {
+      if ($("scheduleCount")) $("scheduleCount").textContent = "0 个方案";
+      window.dispatchEvent(new CustomEvent("sitc:render-home-empty", {
+        detail: {
+          container: $("scheduleList"),
+          origin,
+          destination,
+          recentQueries: state.recentQueries || [],
+          portsMap: PORTS
+        }
+      }));
+      return;
+    }
 
-    if (!allList.length) {
-      if (state.queryWindow?.budget_exhausted) {
-        const scopesHint = (state.queryWindow.unfetched_scopes || []).slice(0, 4).join("、");
-        $("scheduleList").innerHTML = `
-          ${warningBannerHtml}
-          <div class="empty-schedule-card" data-warning-card="budget-exhausted-empty" style="border-color:rgba(245,158,11,.45);background:rgba(245,158,11,.08);text-align:left;">
-            <strong style="color:#b45309;">⚠️ ${escapeHtml(portName($("originSelect").value))} → ${escapeHtml(portName(destination))} · ${escapeHtml(zh ? "补拉请求预算已耗尽，未能完成全量查询" : "Live Query Budget Exhausted")}</strong>
-            <p>${escapeHtml(zh ? `本次扩展查询已消耗全部 ${state.queryWindow.budget_used}/${state.queryWindow.budget_max} 次实时请求预算（未拉取范围：${scopesHint || "后续窗口/航次"}），当前返回为空不代表官方无船期，请缩小查询日期范围后重试。` : `Exhausted ${state.queryWindow.budget_used}/${state.queryWindow.budget_max} request budget; empty result does not confirm zero sailings.`)}</p>
-          </div>`;
-        return;
-      }
-      if (state.carrierFilter?.hidden_by_carrier_filter_only) {
-        const carriersHint = (state.carrierFilter.excluded_carriers_sample || []).slice(0, 5).join("、");
-        $("scheduleList").innerHTML = `
-          <div class="empty-schedule-card" data-warning-card="carrier-filtered-empty" style="border-color:rgba(245,158,11,.45);background:rgba(245,158,11,.08);text-align:left;">
-            <strong style="color:#b45309;">⚠️ ${escapeHtml(portName($("originSelect").value))} → ${escapeHtml(portName(destination))} · ${escapeHtml(zh ? "已过滤非 SITC 自营/未核验承运人航次" : "Filtered unverified / third-party carriers")}</strong>
-            <p>${escapeHtml(zh ? `当前区间存在 ${state.carrierFilter.excluded_total} 条第三方外订舱或未核验承运人记录${carriersHint ? `（含 ${carriersHint}）` : ""}，因不符合 SITC 自营核验标准已予隔离；目前无已核验 SITC 自营直航/中转方案。` : `${state.carrierFilter.excluded_total} unverified/third-party carrier entries (${carriersHint || "—"}) were excluded; no verified SITC-operated schedule matched.`)}</p>
-          </div>`;
-        return;
-      }
+    if (state.scheduleError) {
+      if ($("scheduleCount")) $("scheduleCount").textContent = "查询异常";
       $("scheduleList").innerHTML = `
-        ${warningBannerHtml}
-        <div class="empty-schedule-card">
-          <strong>${escapeHtml(portName($("originSelect").value))} → ${escapeHtml(portName(destination))} · ${escapeHtml(t("noScheduleData"))}</strong>
-          <p>${escapeHtml(t("noScheduleAfterDateHint"))}</p>
+        <div class="sx-empty-result-box" data-error-card="api-failure">
+          <div class="sx-empty-result-head">
+            <strong>暂时未能获取 SITC 官方船期</strong>
+            <p>官方接口响应较慢或网络波动，请稍后重试，或直接联系口岸确认最新班期。</p>
+            <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="sx-act-btn primary" id="retryScheduleQueryBtn" style="min-height:38px">重新查询</button>
+              <button type="button" class="sx-act-btn" id="errorContactPortBtn" style="min-height:38px">联系口岸</button>
+            </div>
+          </div>
         </div>`;
+      $("retryScheduleQueryBtn")?.addEventListener("click", () => searchSchedules());
+      $("errorContactPortBtn")?.addEventListener("click", () => window.dispatchEvent(new CustomEvent("sitc:open-contact-port")));
       return;
     }
+
+    const directList = state.directSchedules || [];
+    const transferList = [...(state.trans1Schedules || []), ...(state.trans2Schedules || [])];
+    const totalAll = directList.length + transferList.length;
+
+    // B5: Both direct & transshipment empty -> friendly empty state + embedded Contact Port card
+    if (totalAll === 0) {
+      if ($("scheduleCount")) $("scheduleCount").textContent = "0 个方案";
+      $("scheduleList").innerHTML = `
+        <div class="sx-empty-result-box" data-empty-schedules="1">
+          <div class="sx-empty-result-head">
+            <strong>暂未查到该航线班期</strong>
+            <p>当前日期区间内未查到 ${escapeHtml(portName(origin))} → ${escapeHtml(portName(destination))} 的公开班期；部分中转班期需口岸人工确认，您可直接联系口岸负责人核实。</p>
+          </div>
+          <div id="sxInlineEmptyContactHost"></div>
+        </div>`;
+      window.dispatchEvent(new CustomEvent("sitc:render-empty-contact", {
+        detail: {
+          host: $("sxInlineEmptyContactHost"),
+          origin,
+          destination
+        }
+      }));
+      return;
+    }
+
+    const tierRaw = state.activeTierTab === "transshipment" ? transferList : directList;
+    let list = sortSchedulesList(tierRaw, state.scheduleSort);
+
+    // B8: Pin customer-requested vessel/voyage from ShipmentDraft to top, or show explicit notice if absent
+    const activeDraft = state.draftIntake?.draft;
+    const reqVessel = activeDraft?.routing?.requested_vessel?.value || "";
+    const reqVoyage = activeDraft?.routing?.requested_voyage?.value || "";
+    const reqCombined = [reqVessel, reqVoyage].filter(Boolean).join(" ").trim();
+    let anyMatchInAll = false;
+    if (reqCombined) {
+      anyMatchInAll = [...directList, ...transferList].some((s) => matchesRequestedVesselSchedule(s, reqVessel, reqVoyage));
+      const matched = [];
+      const others = [];
+      for (const s of list) {
+        if (matchesRequestedVesselSchedule(s, reqVessel, reqVoyage)) matched.push(s);
+        else others.push(s);
+      }
+      list = [...matched, ...others];
+    }
+
+    if (bannerEl) {
+      const banners = [];
+      if (state.lastAutoSwitchedToTransfer && state.activeTierTab === "transshipment" && directList.length === 0 && transferList.length > 0) {
+        banners.push(`<div class="sx-auto-tier-banner" data-auto-transfer-notice="1">该航线暂无直达，以下为 SITC 官方数据中的中转方案</div>`);
+      }
+      if (reqCombined && !anyMatchInAll) {
+        banners.push(`<div class="sx-vessel-match-banner" data-vessel-missing-notice="1">指定船次 ${escapeHtml(reqCombined)} 不在当前查询范围内</div>`);
+      }
+      bannerEl.innerHTML = banners.join("");
+    }
+
+    if ($("scheduleCount")) $("scheduleCount").textContent = `${list.length} 个方案`;
 
     if (!list.length) {
+      const otherTab = state.activeTierTab === "direct" ? "transshipment" : "direct";
+      const otherLabel = otherTab === "transshipment" ? `查看中转方案 (${transferList.length})` : `查看直达方案 (${directList.length})`;
       $("scheduleList").innerHTML = `
-        ${warningBannerHtml}
-        <div class="empty-schedule-card" data-empty-filter="1">
-          <strong>${escapeHtml(
-            (state.activeRoutePreference === "direct_only" && (state.trans1Schedules.length || state.trans2Schedules.length))
-              ? (zh ? `当前筛选“只看直达”在已返回真实航次中暂无直达方案（但存在 ${state.trans1Schedules.length + state.trans2Schedules.length} 个中转方案）` : `No direct sailings found under "Direct only" (${state.trans1Schedules.length + state.trans2Schedules.length} transshipment options available)`)
-              : (zh ? "该中转层级暂无可用方案，请切换“全部”查看" : "No options in this transfer tier")
-          )}</strong>
-          ${(state.trans1Schedules.length || state.trans2Schedules.length)
-            ? `<div style="margin-top:8px"><button type="button" class="schedule-map-btn" id="switchToAllTiersBtn">${escapeHtml(zh ? "查看中转备选方案" : "Show transshipment options")}</button></div>`
-            : ""}
+        <div class="sx-empty-result-box">
+          <div class="sx-empty-result-head">
+            <strong>${state.activeTierTab === "direct" ? "当前区间暂无直达班期" : "当前区间暂无中转班期"}</strong>
+            <p>${otherTab === "transshipment" ? "该航线已有中转方案可供选择。" : "该航线已有直达方案可供选择。"}</p>
+            <div style="margin-top:10px">
+              <button type="button" class="sx-act-btn primary" id="switchOtherTierBtn" style="min-height:38px">${escapeHtml(otherLabel)}</button>
+            </div>
+          </div>
         </div>`;
-      $("switchToAllTiersBtn")?.addEventListener("click", () => {
-        state.activeRoutePreference = null;
-        state.showAltTiers = true;
-        state.scheduleFilter = "all";
-        state.schedulesList = activeTierSchedules();
-        renderIntentTokens();
+      $("switchOtherTierBtn")?.addEventListener("click", () => {
+        state.activeTierTab = otherTab;
         renderSchedules();
+        const nextList = otherTab === "transshipment" ? transferList : directList;
+        if (nextList.length) selectSchedule(nextList[0].id, true, { fit: true });
       });
       return;
     }
 
-    $("scheduleList").innerHTML = warningBannerHtml + list.map((s) => {
-      const stopsHtml = buildScheduleTimelineHtml(s);
-      const vesselsTag = (s.legs || []).map((l) => `${l.vessel} ${l.voyage}`).join(" → ");
+    const draftCntrSummary = activeDraft?.flat_fields?.container_summary || "";
+    const draftCntrHtml = draftCntrSummary
+      ? `<span class="sx-card-cargo-tag" data-draft-cntr-tag="1">📦 ${escapeHtml(draftCntrSummary.replace(/\*/g, "×"))}</span>`
+      : "";
+
+    // C2: Compact 3-line schedule cards (84-88px desktop -> >=7 cards visible above fold on 1440x900)
+    $("scheduleList").innerHTML = list.map((s) => {
+      const firstLeg = (s.legs || [])[0] || {};
+      const isTransfer = (s.transfers || 0) > 0;
+      const vesselTitle = isTransfer
+        ? (s.legs || []).map((l) => `${l.vessel || ""} ${l.voyage || ""}`.trim()).join(" / ")
+        : `${firstLeg.vessel || s.vessel || ""} ${firstLeg.voyage || s.voyage || ""}`.trim();
       const hubs = s.transshipment_ports || (s.via ? [s.via] : []);
-      const transferClass = `transfer-${Math.min(2, s.transfers || 0)}`;
-      const transferBadge = s.transfers === 0 ? t("direct") : `${s.transfers}${zh ? "转" : " T/S"}`;
-      const hoursLabel = s.total_transit_hours ? `${s.total_transit_hours}h` : "";
-      const durDisplay = `${s.days ?? "—"}${zh ? "天" : "d"}${hoursLabel ? ` · ${hoursLabel}` : ""}`;
-      const waitChip = s.transfers > 0 && hubs.length
-        ? `<span class="schedule-hub-wait">${escapeHtml(`${zh ? "经" : "Via"} ${hubs.map(portName).join("/")}${s.total_wait_hours > 0 ? ` · ${zh ? "等" : "wait "}${s.total_wait_hours}h` : ""}`)}</span>`
-        : "";
-      const legPorts = [s.origin, ...(s.legs || []).map((l) => l.to)];
-      const fullRotPorts = (s.legs?.length === 1 && Array.isArray(s.legs[0].fullRotation) && s.legs[0].fullRotation.length >= 2)
-        ? s.legs[0].fullRotation.map((c) => portName(c.portCode)).join(" → ")
-        : legPorts.map(portName).join(" → ");
-      const isQueryPairOnly = s.evidence_level === "QUERY_PAIR_EVIDENCE_ONLY" || s.map_full_route_allowed === false;
-      const isEbusVerified = s.evidence_level === "EBUS_VERIFIED";
-      const evidenceBadge = isQueryPairOnly
-        ? `<span class="tag" data-evidence-badge="query-pair-only" title="${escapeHtml(s.ambiguity_reason || "")}" style="background:rgba(220,38,38,.12);color:#b91c1c">${escapeHtml(zh ? "仅港对片段" : "Pair-Only")}</span>`
-        : (s.schedule_confidence === "AMBIGUOUS"
-          ? `<span class="tag" title="${escapeHtml(s.ambiguity_reason || "")}" style="background:rgba(245,158,11,.14);color:#b45309">${escapeHtml(zh ? "待核实" : "Ambiguous")}</span>`
-          : isEbusVerified
-            ? `<span class="tag evidence-ok">${escapeHtml(zh ? "EBUS核验" : "EBUS")}</span>`
-            : `<span class="tag evidence-plan">${escapeHtml(zh ? "V21计划" : "V21")}</span>`);
-      const routeWarnBadge = s.sea_route_status === "blocked_incomplete_rotation"
-        ? `<span class="tag" style="background:rgba(220,38,38,.12);color:#b91c1c">${escapeHtml(zh ? "禁绘轨迹" : "Blocked")}</span>`
-        : (s.sea_route_status === "unavailable"
-          ? `<span class="tag" style="background:rgba(245,158,11,.14);color:#b45309">${escapeHtml(zh ? "海路不可绘" : "No Sea Path")}</span>`
-          : "");
-      const isExpanded = state.expandedDetailIds.has(s.id);
+      const hubNames = hubs.map(portName).join("、");
+      const waitDays = s.total_wait_hours > 0 ? Math.max(1, Math.round(s.total_wait_hours / 24)) : null;
+      const daysText = s.days !== null && s.days !== undefined ? `${s.days}天` : "—";
       const isActive = state.selectedSchedule?.id === s.id;
-      const simLabel = (isQueryPairOnly || s.sea_route_status === "blocked_incomplete_rotation" || s.sea_route_status === "unavailable")
-        ? (zh ? "说明" : "Info")
-        : (zh ? "🗺️ 轨迹" : "🗺️ Map");
-      const activeDraft = state.draftIntake?.draft;
-      const draftCntrSummary = activeDraft?.flat_fields?.container_summary || "";
-      const draftCntrChip = draftCntrSummary
-        ? `<span class="tag price" data-draft-cntr-tag="1">📦 ${escapeHtml(draftCntrSummary.replace(/\*/g, "×"))}</span>`
-        : "";
-      const reqVessel = activeDraft?.routing?.requested_vessel?.value || "";
-      const matchesRequestedVessel = reqVessel && (s.legs || []).some((l) => String(l.vessel || "").toUpperCase().includes(reqVessel));
-      const reqVesselChip = matchesRequestedVessel
-        ? `<span class="tag evidence-ok">★ ${escapeHtml(zh ? "匹配意向船名" : "Requested Vessel")}</span>`
-        : "";
+      const isUnderway = isScheduleCurrentlyUnderway(s);
+      const isRequested = reqCombined && matchesRequestedVesselSchedule(s, reqVessel, reqVoyage);
+
+      const tierBadge = isTransfer
+        ? `<span class="sx-pill transfer">中转 ${s.transfers} 次</span>`
+        : `<span class="sx-pill direct">直达</span>`;
+      const underwayBadge = isUnderway ? `<span class="sx-pill underway">航行中</span>` : "";
+      const reqBadge = isRequested ? `<span class="sx-pill requested">客户指定船次</span>` : "";
+
+      const row3Text = isTransfer
+        ? `中转 · 在 ${hubNames || "中转港"} 换船${waitDays ? ` · 等待 ${waitDays} 天` : ""}`
+        : `${portName(s.origin)} → ${portName(s.destination)}`;
 
       return `
-        <article class="schedule-card ${isActive ? "active" : ""} ${isExpanded ? "open" : ""}" data-id="${escapeHtml(s.id)}">
-          <div class="schedule-top">
-            <div class="schedule-times">
-              <strong>${escapeHtml(formatDateTimeShort(s.etd).slice(5))}</strong>
-              <span class="time-arrow">→</span>
-              <strong>${escapeHtml(formatDateTimeShort(s.eta).slice(5))}</strong>
+        <article class="sx-sched-card schedule-card ${isTransfer ? "is-transfer" : ""} ${isActive ? "active" : ""}" data-id="${escapeHtml(s.id)}" tabindex="0" role="button">
+          <div class="sx-card-r1">
+            <span class="sx-card-vessel" title="${escapeHtml(vesselTitle)}">${escapeHtml(vesselTitle || "SITC 航次")}</span>
+            <span class="sx-card-badges">${reqBadge}${underwayBadge}${tierBadge}</span>
+          </div>
+          <div class="sx-card-r2">
+            <div class="sx-card-end">
+              <span class="sx-card-code">${escapeHtml(s.origin)}</span>
+              <span class="sx-card-etd">${escapeHtml(formatShortDateHm(s.etd))}</span>
             </div>
-            <span class="schedule-dur-pill ${transferClass}">${escapeHtml(transferBadge)} · ${escapeHtml(durDisplay)}</span>
-            <span class="schedule-tier-right">${escapeHtml(s.days ?? "—")}${zh ? "天" : "d"}</span>
-          </div>
-          <div class="schedule-row-2">
-            <span class="schedule-vessel-label">🚢 ${escapeHtml(vesselsTag)}</span>
-            ${waitChip}
-            ${draftCntrChip}
-            ${reqVesselChip}
-            ${evidenceBadge}
-            ${routeWarnBadge}
-          </div>
-          <div class="schedule-row-3">
-            <span class="schedule-rotation-brief" title="${escapeHtml(fullRotPorts)}">${escapeHtml(fullRotPorts)}</span>
-            <div class="schedule-card-tools">
-              <button type="button" class="card-mini-btn" data-detail-schedule="${escapeHtml(s.id)}">${escapeHtml(zh ? (isExpanded ? "收起" : "详情") : (isExpanded ? "Less" : "Details"))}</button>
-              <button type="button" class="card-mini-btn" data-copy-schedule="${escapeHtml(s.id)}">${escapeHtml(zh ? "复制" : "Copy")}</button>
-              <button type="button" class="card-mini-btn primary" data-sim-schedule="${escapeHtml(s.id)}">${escapeHtml(simLabel)}</button>
+            <div class="sx-card-mid">
+              <span class="sx-card-days">${escapeHtml(daysText)}</span>
+              <span class="sx-card-line"></span>
+            </div>
+            <div class="sx-card-end right">
+              <span class="sx-card-eta">${escapeHtml(formatShortDateHm(s.eta))}</span>
+              <span class="sx-card-code">${escapeHtml(s.destination)}</span>
             </div>
           </div>
-          <div class="route-detail"><div class="timeline">${stopsHtml}</div></div>
+          <div class="sx-card-r3">
+            <span class="sx-card-sub" title="${escapeHtml(row3Text)}">${escapeHtml(row3Text)}</span>
+            ${draftCntrHtml}
+          </div>
         </article>`;
     }).join("");
 
-    document.querySelectorAll(".schedule-card").forEach((card) => {
-      card.addEventListener("click", () => selectSchedule(card.dataset.id, true));
-      const detailBtn = card.querySelector("[data-detail-schedule]");
-      detailBtn?.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const id = detailBtn.dataset.detailSchedule;
-        if (desktopMapEnabled()) {
-          if (state.expandedDetailIds.has(id)) state.expandedDetailIds.delete(id);
-          else state.expandedDetailIds.add(id);
-          selectSchedule(id, true, { fit: false });
-        } else {
-          selectSchedule(id, true, { fit: true });
-        }
-      });
-      const copyBtn = card.querySelector("[data-copy-schedule]");
-      copyBtn?.addEventListener("click", async (e) => {
-        e.stopPropagation();
-        const sched = findSchedule(copyBtn.dataset.copySchedule);
-        if (sched) await copyQuote(sched);
-      });
-      const simBtn = card.querySelector("[data-sim-schedule]");
-      simBtn?.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const id = simBtn.dataset.simSchedule;
-        selectSchedule(id, !desktopMapEnabled() ? false : true, { fit: true });
-        if (!desktopMapEnabled()) {
-          window.dispatchEvent(new CustomEvent("sitc:open-mobile-map"));
-        } else {
-          const sched = findSchedule(id);
-          if (sched) initAndPlaySimulation(sched, { autoPlay: true });
+    document.querySelectorAll(".sx-sched-card").forEach((card) => {
+      const activate = () => selectSchedule(card.dataset.id, true, { fit: true });
+      card.addEventListener("click", activate);
+      card.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          activate();
         }
       });
     });
+
+    window.dispatchEvent(new CustomEvent("sitc:schedules-updated", {
+      detail: { origin, destination, directCount: directList.length, transferCount: transferList.length, visible: list }
+    }));
   }
 
   function activeSchedulePortSet() {
@@ -3653,6 +3881,7 @@
     if (!draft) {
       card.classList.add("hidden");
       card.innerHTML = "";
+      window.dispatchEvent(new CustomEvent("sitc:draft-updated", { detail: { draft: null, phase: "IDLE" } }));
       return;
     }
 
@@ -3668,8 +3897,8 @@
       : (zh ? `已识别 ${recCount} 项资料 · 请确认 ${prompts.filter((p) => p.blocking_schedule).length || prompts.length} 项待定条件` : `Recognized ${recCount} fields · Confirm pending items`);
 
     const coreBadgeText = qr.core_fields_ready
-      ? (zh ? "报价必填 5/5 齐全" : "Quote Core 5/5")
-      : (zh ? `报价必填 ${(qr.core_present || []).length}/5` : `Quote Core ${(qr.core_present || []).length}/5`);
+      ? (zh ? "关键资料已齐全" : "Key Info Complete")
+      : (zh ? `关键资料 ${(qr.core_present || []).length}/5` : `Key Info ${(qr.core_present || []).length}/5`);
 
     const confirmHtml = prompts.map((p) => {
       if (p.kind === "port_candidates") {
@@ -3823,7 +4052,7 @@
 
       <div class="draft-quote-strip ${qr.core_fields_ready ? "ready" : ""}">
         <span>${escapeHtml(qr.message || "")}${vvlNote ? ` · ${zh ? "客户原单船次" : "Requested VVL"}: ${vvlNote}` : ""}</span>
-        ${state.selectedSchedule ? `<button type="button" class="draft-tool-btn" data-draft-action="open-booking" style="color:var(--blue);border-color:color-mix(in srgb,var(--blue) 35%,var(--line))">${escapeHtml(zh ? "预填到订舱单 →" : "Pre-fill Booking →")}</button>` : ""}
+        ${state.selectedSchedule ? `<button type="button" class="draft-tool-btn" data-draft-action="open-booking" style="color:var(--blue);border-color:color-mix(in srgb,var(--blue) 35%,var(--line))">${escapeHtml(zh ? "用这些资料预填订舱单 →" : "Pre-fill Booking →")}</button>` : ""}
       </div>
 
       <div class="draft-details-panel ${di.detailsOpen ? "" : "hidden"}" id="draftDetailsPanel">
@@ -3832,6 +4061,7 @@
         </div>
         ${sourcesHtml}
       </div>`;
+    window.dispatchEvent(new CustomEvent("sitc:draft-updated", { detail: { draft, phase: "READY" } }));
   }
 
   async function syncDraftToScheduleControlsAndSearch(draft, { forceSearch = false } = {}) {
@@ -3908,9 +4138,9 @@
         fd.append("todayIso", todayIso);
         if (cleanText) fd.append("text", cleanText);
         for (const f of fileArr) fd.append("files", f, f.name || "upload");
-        resp = await fetch("./api/intake/parse", { method: "POST", body: fd });
+        resp = await fetch(apiUrl("api/intake/parse"), { method: "POST", body: fd });
       } else {
-        resp = await fetch("./api/intake/parse", {
+        resp = await fetch(apiUrl("api/intake/parse"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text: cleanText, todayIso })
@@ -3968,202 +4198,264 @@
   }
 
   async function searchSchedules() {
-    const seq = ++state.scheduleSearchSequence;
-    await resolveAgreementCode();
-    if (seq !== state.scheduleSearchSequence) return;
+    clearTimeout(state.debounceSearchTimer);
+    clearTimeout(state.loadingPhaseTimer);
 
     const origin = $("originSelect")?.value || "";
     const destination = $("destinationSelect")?.value || "";
     const dateFrom = $("departureDate")?.value || localTodayIso();
     const dateTo = $("departureDateTo")?.value || addIsoDaysLocal(dateFrom, 45);
     updateDateRangePresetsUi(dateFrom, dateTo);
+    syncUrlQueryParams(origin, destination, dateFrom, dateTo);
 
-      state.scheduleError = null;
-      state.incompleteVoyagesCount = 0;
-      clearTimeout(state.dateChangeTimer);
+    state.scheduleError = null;
+    state.incompleteVoyagesCount = 0;
+    state.lastAutoSwitchedToTransfer = false;
+    clearTimeout(state.dateChangeTimer);
 
-      if (!origin || !destination || origin === destination) {
-        state.schedulesList = [];
-        state.directSchedules = [];
-        state.trans1Schedules = [];
-        state.trans2Schedules = [];
-        state.autoTier = "none";
-        state.queryWindow = null;
-        state.selectedSchedule = null;
-        state.routingRules = null;
-        updateQueryWindowBadge();
-        setBookingButtonState();
-        renderSchedules();
-        clearMapRoute();
-        renderAllPortMarkers();
-        setFloatingCardVisible(false);
-        return;
+    if (!origin || !destination || origin === destination) {
+      if (state.scheduleAbortCtrl) {
+        try { state.scheduleAbortCtrl.abort(); } catch {}
+        state.scheduleAbortCtrl = null;
       }
-
-      const reqSig = `${origin}|${destination}|${dateFrom}|${dateTo}`;
-      state.intent.phase = "SEARCHING";
-      updateIntentStateBadge();
-      recordRecentQuery({ origin, destination, dateFrom, dateTo, presetKey: state.activeDatePresetKey });
-
-      try {
-      const zh = state.lang === "zh";
-      if ($("scheduleCount")) $("scheduleCount").textContent = zh ? "查询中…" : "Searching…";
-      if ($("scheduleList")) {
-        $("scheduleList").innerHTML = `<div class="empty-schedule-card"><strong>${escapeHtml(zh ? `正在查询 ${portName(origin)} → ${portName(destination)} 真实船期…` : `Searching ${origin} → ${destination} live schedules…`)}</strong><p>${escapeHtml(zh ? "已按直达优先原则自动筛选直达、一次及二次中转方案" : "Applying direct-first waterfall across synced and live V21 windows")}</p></div>`;
-      }
-      const qs = new URLSearchParams({ origin, destination, date: dateFrom, dateFrom, dateTo, maxTransfers: "2", limit: "8" });
-      const resp = await fetch(`./api/sitc/schedules?${qs.toString()}`, { cache: "no-store" });
-      if (seq !== state.scheduleSearchSequence) return;
-      const data = await resp.json().catch(() => null);
-      if (!resp.ok || !data || data.ok === false) {
-        const errCode = data?.code || `HTTP_${resp.status}`;
-        const errMsg = data?.message || `SITC API request failed (HTTP ${resp.status})`;
-        state.syncMeta = data?.meta || state.syncMeta;
-        state.scheduleError = { code: errCode, message: errMsg, status: resp.status };
-        state.schedulesList = [];
-        state.directSchedules = [];
-        state.trans1Schedules = [];
-        state.trans2Schedules = [];
-        state.autoTier = "none";
-        state.queryWindow = data?.query_window || null;
-        state.impreciseDateTransfersSkipped = 0;
-        state.carrierFilter = null;
-        state.selectedSchedule = null;
-        state.routingRules = null;
-        updateSyncStatusUi();
-        updateQueryWindowBadge();
-        setBookingButtonState();
-        renderRotationWidget([], errCode);
-        renderSchedules();
-        clearMapRoute();
-        setFloatingCardVisible(false);
-        if (state.intent.rawQuery || state.intent.parsed) {
-          state.intent.phase = "ERROR";
-          updateIntentStateBadge();
-          renderIntentTokens();
-        }
-        setStatus(`${t("scheduleApiErrorTitle")}: ${errMsg}`, "error");
-        return;
-      }
-      state.syncMeta = data.meta || state.syncMeta;
-      state.routingRules = data.routing_rules || null;
-      state.queryWindow = data.query_window || null;
-      state.incompleteVoyagesCount = Number(
-        data.incomplete_breakdown?.relevant_incomplete_voyages ??
-        data.incomplete_voyages_count ??
-        data.query_window?.incomplete_voyages_count ??
-        0
-      );
-      state.impreciseDateTransfersSkipped = Number(data.imprecise_date_transfers_skipped || data.query_window?.imprecise_date_transfers_skipped || 0);
-      state.carrierFilter = data.carrier_filter || null;
-      state.totalFound = data.total_found || null;
-      state.directSchedules = Array.isArray(data.direct) ? data.direct : [];
-      state.trans1Schedules = Array.isArray(data.transshipment1) ? data.transshipment1 : [];
-      state.trans2Schedules = Array.isArray(data.transshipment2) ? data.transshipment2 : [];
-      state.autoTier = data.auto_tier || (state.directSchedules.length ? "direct" : (state.trans1Schedules.length ? "transshipment1" : (state.trans2Schedules.length ? "transshipment2" : "none")));
-      if (state.activeRoutePreference === "direct_only") {
-        state.showAltTiers = true;
-        state.scheduleFilter = "0";
-      } else if (state.activeRoutePreference === "include_transshipment" && (state.trans1Schedules.length || state.trans2Schedules.length)) {
-        state.showAltTiers = true;
-        state.scheduleFilter = "all";
-      } else {
-        state.showAltTiers = false;
-        state.scheduleFilter = "all";
-      }
-      state.expandedDetailIds.clear();
-      updateSyncStatusUi();
-      updateQueryWindowBadge();
-
-      state.schedulesList = activeTierSchedules();
-      renderAllPortMarkers();
-      renderSchedules();
-
-      state.intent.lastExecutedSignature = reqSig;
-      if (state.intent.rawQuery || state.intent.parsed) {
-        const uiComp = deriveQueryCompletenessUiState();
-        state.intent.phase = uiComp.isGlobalPartial ? "PARTIAL" : "COMPLETE";
-        updateIntentStateBadge();
-        renderIntentTokens();
-      } else {
-        state.intent.phase = "EMPTY";
-        updateIntentStateBadge();
-      }
-
-      const visible = filteredSchedulesList();
-      if (visible.length) {
-        selectSchedule(visible[0].id, state.view === "schedule" && desktopMapEnabled(), { fit: true });
-      } else if (state.schedulesList.length) {
-        selectSchedule(state.schedulesList[0].id, state.view === "schedule" && desktopMapEnabled(), { fit: true });
-      } else {
-        state.selectedSchedule = null;
-        renderRotationWidget([], "0");
-        setBookingButtonState();
-        if (state.view === "schedule") {
-          clearMapRoute();
-          setFloatingCardVisible(false);
-        }
-        const uiState = deriveQueryCompletenessUiState();
-        if (uiState.budgetExhausted) {
-          setStatus(state.lang === "zh"
-            ? `${portName(origin)} → ${portName(destination)} · 补拉预算已耗尽 (${state.queryWindow.budget_used}/${state.queryWindow.budget_max})，不代表无船期`
-            : `${origin} → ${destination} · Query budget exhausted`, "warn");
-        } else if (uiState.queueCapReached || uiState.candidatesUnresolved > 0) {
-          setStatus(state.lang === "zh"
-            ? `${portName(origin)} → ${portName(destination)} · ${uiState.shortNotice}，当前空结果不代表无船期`
-            : `${origin} → ${destination} · ${uiState.shortNotice}`, "warn");
-        } else {
-          setStatus(`${portName(origin)} → ${portName(destination)} · ${t("noScheduleData")}`, "warn");
-        }
-      }
-    } catch (err) {
-      console.error("[sitc-live] Schedule query failed:", err);
-      state.scheduleError = { code: "NETWORK_OR_PARSE_ERROR", message: err?.message || "Network error", status: 0 };
+      state.inFlightScheduleKey = "";
+      state.inFlightSchedulePromise = null;
       state.schedulesList = [];
       state.directSchedules = [];
       state.trans1Schedules = [];
       state.trans2Schedules = [];
-      state.impreciseDateTransfersSkipped = 0;
-      state.carrierFilter = null;
+      state.autoTier = "none";
       state.queryWindow = null;
       state.selectedSchedule = null;
+      state.routingRules = null;
       updateQueryWindowBadge();
-      renderRotationWidget([], "ERR");
       setBookingButtonState();
       renderSchedules();
       clearMapRoute();
+      renderAllPortMarkers();
       setFloatingCardVisible(false);
-      if (state.intent.rawQuery || state.intent.parsed) {
-        state.intent.phase = "ERROR";
-        updateIntentStateBadge();
-        renderIntentTokens();
-      }
-      setStatus(`${t("scheduleApiErrorTitle")}: ${err.message}`, "error");
+      window.dispatchEvent(new CustomEvent("sitc:schedule-selected", { detail: { schedule: null, portsMap: PORTS } }));
+      return;
     }
+
+    const reqSig = `${origin}|${destination}|${dateFrom}|${dateTo}`;
+
+    // B1: Reuse in-flight request for identical parameters
+    if (state.inFlightScheduleKey === reqSig && state.inFlightSchedulePromise) {
+      return state.inFlightSchedulePromise;
+    }
+
+    // Cancel any previous superseded request
+    if (state.scheduleAbortCtrl) {
+      try { state.scheduleAbortCtrl.abort(); } catch {}
+    }
+
+    const seq = ++state.scheduleSearchSequence;
+    const abortCtrl = new AbortController();
+    state.scheduleAbortCtrl = abortCtrl;
+    const timeoutId = setTimeout(() => {
+      try { abortCtrl.abort(); } catch {}
+    }, 60_000);
+
+    state.intent.phase = "SEARCHING";
+    updateIntentStateBadge();
+    recordRecentQuery({ origin, destination, dateFrom, dateTo, presetKey: state.activeDatePresetKey });
+
+    // C6: Phased loading skeleton (0s -> 8s message upgrade + cancel button)
+    if ($("scheduleCount")) $("scheduleCount").textContent = "查询中…";
+    if ($("scheduleStatusBanner")) $("scheduleStatusBanner").innerHTML = "";
+    if ($("scheduleList")) {
+      $("scheduleList").innerHTML = `
+        <div class="sx-loading-box" id="sxScheduleLoadingBox">
+          <div class="sx-loading-head">
+            <span id="sxLoadingPhaseText">正在获取 SITC 官方船期…</span>
+            <button type="button" class="sx-mini-copy-btn" id="sxCancelSearchBtn">取消</button>
+          </div>
+          <div class="sx-skel-card"></div>
+          <div class="sx-skel-card"></div>
+          <div class="sx-skel-card"></div>
+          <div class="sx-skel-card"></div>
+        </div>`;
+      $("sxCancelSearchBtn")?.addEventListener("click", () => {
+        try { abortCtrl.abort(); } catch {}
+        state.scheduleSearchSequence += 1;
+        state.inFlightScheduleKey = "";
+        state.inFlightSchedulePromise = null;
+        clearTimeout(state.loadingPhaseTimer);
+        state.scheduleError = null;
+        if ($("scheduleList")) {
+          $("scheduleList").innerHTML = `
+            <div class="sx-empty-result-box">
+              <div class="sx-empty-result-head">
+                <strong>已取消本次船期查询</strong>
+                <p>您可以调整起运港、目的港或日期后重新查询。</p>
+                <div style="margin-top:10px"><button type="button" class="sx-act-btn primary" id="sxRestartSearchBtn" style="min-height:38px">重新查询</button></div>
+              </div>
+            </div>`;
+          $("sxRestartSearchBtn")?.addEventListener("click", () => searchSchedules());
+        }
+      });
+    }
+
+    state.loadingPhaseTimer = setTimeout(() => {
+      if (seq === state.scheduleSearchSequence && $("sxLoadingPhaseText")) {
+        $("sxLoadingPhaseText").textContent = "官方数据较多，请稍候…";
+      }
+    }, 8_000);
+
+    const runPromise = (async () => {
+      try {
+        const qs = new URLSearchParams({ origin, destination, date: dateFrom, dateFrom, dateTo, maxTransfers: "2", limit: "8" });
+        const resp = await fetch(apiUrl(`api/sitc/schedules?${qs.toString()}`), {
+          cache: "no-store",
+          signal: abortCtrl.signal
+        });
+        if (seq !== state.scheduleSearchSequence) return;
+        const data = await resp.json().catch(() => null);
+        if (!resp.ok || !data || data.ok === false) {
+          const errCode = data?.code || `HTTP_${resp.status}`;
+          const errMsg = data?.message || "官方船期接口暂时异常";
+          state.syncMeta = data?.meta || state.syncMeta;
+          state.scheduleError = { code: errCode, message: errMsg, status: resp.status };
+          state.schedulesList = [];
+          state.directSchedules = [];
+          state.trans1Schedules = [];
+          state.trans2Schedules = [];
+          state.autoTier = "none";
+          state.queryWindow = data?.query_window || null;
+          state.selectedSchedule = null;
+          state.routingRules = null;
+          updateSyncStatusUi();
+          updateQueryWindowBadge();
+          setBookingButtonState();
+          renderSchedules();
+          clearMapRoute();
+          setFloatingCardVisible(false);
+          window.dispatchEvent(new CustomEvent("sitc:schedule-selected", { detail: { schedule: null, portsMap: PORTS } }));
+          if (state.intent.rawQuery || state.intent.parsed) {
+            state.intent.phase = "ERROR";
+            updateIntentStateBadge();
+            renderIntentTokens();
+          }
+          return;
+        }
+
+        state.syncMeta = data.meta || state.syncMeta;
+        state.routingRules = data.routing_rules || null;
+        state.queryWindow = data.query_window || null;
+        state.incompleteVoyagesCount = Number(
+          data.incomplete_breakdown?.relevant_incomplete_voyages ??
+          data.incomplete_voyages_count ??
+          data.query_window?.incomplete_voyages_count ??
+          0
+        );
+        state.impreciseDateTransfersSkipped = Number(data.imprecise_date_transfers_skipped || data.query_window?.imprecise_date_transfers_skipped || 0);
+        state.carrierFilter = data.carrier_filter || null;
+        state.totalFound = data.total_found || null;
+        state.directSchedules = Array.isArray(data.direct) ? data.direct : [];
+        state.trans1Schedules = Array.isArray(data.transshipment1) ? data.transshipment1 : [];
+        state.trans2Schedules = Array.isArray(data.transshipment2) ? data.transshipment2 : [];
+        state.autoTier = data.auto_tier || (state.directSchedules.length ? "direct" : (state.trans1Schedules.length ? "transshipment1" : (state.trans2Schedules.length ? "transshipment2" : "none")));
+
+        // B5: Default to Direct; when Direct === 0 and Transshipment > 0, auto-switch to Transshipment
+        const transferTotal = state.trans1Schedules.length + state.trans2Schedules.length;
+        if (state.directSchedules.length > 0) {
+          state.activeTierTab = "direct";
+          state.lastAutoSwitchedToTransfer = false;
+        } else if (transferTotal > 0) {
+          state.activeTierTab = "transshipment";
+          state.lastAutoSwitchedToTransfer = true;
+        } else {
+          state.activeTierTab = "direct";
+          state.lastAutoSwitchedToTransfer = false;
+        }
+
+        state.showAltTiers = true;
+        state.scheduleFilter = "all";
+        state.expandedDetailIds.clear();
+        updateSyncStatusUi();
+        updateQueryWindowBadge();
+
+        state.schedulesList = [...state.directSchedules, ...state.trans1Schedules, ...state.trans2Schedules];
+        renderAllPortMarkers();
+        renderSchedules();
+
+        state.intent.lastExecutedSignature = reqSig;
+        if (state.intent.rawQuery || state.intent.parsed) {
+          const uiComp = deriveQueryCompletenessUiState();
+          state.intent.phase = uiComp.isGlobalPartial ? "PARTIAL" : "COMPLETE";
+          updateIntentStateBadge();
+          renderIntentTokens();
+        } else {
+          state.intent.phase = "EMPTY";
+          updateIntentStateBadge();
+        }
+
+        const activeList = state.activeTierTab === "transshipment"
+          ? [...state.trans1Schedules, ...state.trans2Schedules]
+          : state.directSchedules;
+        const sortedActive = sortSchedulesList(activeList, state.scheduleSort);
+        if (sortedActive.length) {
+          selectSchedule(sortedActive[0].id, false, { fit: true });
+        } else {
+          state.selectedSchedule = null;
+          setBookingButtonState();
+          if (state.view === "schedule") {
+            clearMapRoute();
+            setFloatingCardVisible(false);
+          }
+          window.dispatchEvent(new CustomEvent("sitc:schedule-selected", { detail: { schedule: null, portsMap: PORTS } }));
+        }
+      } catch (err) {
+        if (seq !== state.scheduleSearchSequence || err?.name === "AbortError") return;
+        console.error("[sitc-live] Schedule query failed:", err);
+        state.scheduleError = { code: "NETWORK_OR_TIMEOUT", message: "官方船期响应超时或连接异常", status: 0 };
+        state.schedulesList = [];
+        state.directSchedules = [];
+        state.trans1Schedules = [];
+        state.trans2Schedules = [];
+        state.selectedSchedule = null;
+        updateQueryWindowBadge();
+        setBookingButtonState();
+        renderSchedules();
+        clearMapRoute();
+        setFloatingCardVisible(false);
+        window.dispatchEvent(new CustomEvent("sitc:schedule-selected", { detail: { schedule: null, portsMap: PORTS } }));
+      } finally {
+        clearTimeout(timeoutId);
+        clearTimeout(state.loadingPhaseTimer);
+        if (state.inFlightScheduleKey === reqSig) {
+          state.inFlightScheduleKey = "";
+          state.inFlightSchedulePromise = null;
+        }
+      }
+    })();
+
+    state.inFlightScheduleKey = reqSig;
+    state.inFlightSchedulePromise = runPromise;
+    return runPromise;
   }
 
-  // Copy & Excel Exports (using real SITC schedule data; zero fake closing dates or tariff demo data)
+  // Copy & Excel Exports (clean bilingual schedule summary without prices or hours)
   function quoteText(targetSchedule = state.selectedSchedule) {
     const schedule = targetSchedule || state.selectedSchedule;
     if (!schedule) return "";
-    const rate = selectedRate(schedule.destination, schedule.etd);
-    const zh = state.lang === "zh";
     const legLines = (schedule.legs || []).map((leg, i) =>
-      `${zh ? `第${i + 1}程` : `Leg ${i + 1}`}: ${leg.vessel} ${leg.voyage} (${portName(leg.from)} ${leg.from} → ${portName(leg.to)} ${leg.to}) | ETD ${formatDateTimeShort(leg.depart)} | ETA ${formatDateTimeShort(leg.arrive)}`
+      `第${i + 1}程 / Leg ${i + 1}: ${leg.vessel} ${leg.voyage} (${portName(leg.from)} ${leg.from} → ${portName(leg.to)} ${leg.to}) | ETD ${formatDateTimeShort(leg.depart)} | ETA ${formatDateTimeShort(leg.arrive)}`
     ).join("\n");
     const hubs = schedule.transshipment_ports || (schedule.via ? [schedule.via] : []);
+    const waitDays = schedule.total_wait_hours > 0 ? Math.max(1, Math.round(schedule.total_wait_hours / 24)) : null;
     const transitSummary = schedule.transfers > 0 && hubs.length
-      ? `${schedule.transfers}${zh ? "程中转" : " T/S"} (${zh ? "经" : "via"} ${hubs.map(portName).join("/")}${schedule.total_wait_hours > 0 ? `, ${zh ? "等待" : "wait"} ${schedule.total_wait_hours}h` : ""})`
-      : t("direct");
+      ? `中转 ${schedule.transfers} 次（在 ${hubs.map(portName).join("/")} 换船${waitDays ? `，等待 ${waitDays} 天` : ""}）`
+      : "直达 Direct";
     const lines = [
       `SITC 船期方案 · ${portName(schedule.origin)}(${schedule.origin}) → ${portName(schedule.destination)}(${schedule.destination})`,
-      `ETD: ${formatDateTimeShort(schedule.etd)} | ETA: ${formatDateTimeShort(schedule.eta)} | ${schedule.days ?? "—"}${zh ? "天" : "d"}${schedule.total_transit_hours ? `(${schedule.total_transit_hours}h)` : ""} · ${transitSummary}`,
+      `ETD: ${formatDateTimeShort(schedule.etd)} | ETA: ${formatDateTimeShort(schedule.eta)} | 总航程 ${schedule.days ?? "—"} 天 · ${transitSummary}`,
       legLines
     ];
-    if (rate.hasRate) {
-      lines.push(`OF 20GP/40HC: USD ${rate.rate20} / ${rate.rate40}`);
-    }
-    lines.push(`(${zh ? "数据来源" : "Source"}: SITC iLog V21 · ${formatSyncTimestamp(state.syncMeta.fetched_at)})`);
+    const draftCntr = state.draftIntake?.draft?.flat_fields?.container_summary;
+    if (draftCntr) lines.push(`箱型箱量 / Equipment: ${draftCntr.replace(/\*/g, "×")}`);
+    lines.push(`(数据来源：SITC 官方计划船期 · 更新于 ${formatSyncTimestamp(state.syncMeta.fetched_at)})`);
     return lines.join("\n");
   }
   async function copyQuote(targetSchedule = null) {
@@ -4210,7 +4502,7 @@
     const dateFrom = $("departureDate")?.value || localTodayIso();
     const dateTo = $("departureDateTo")?.value || addIsoDaysLocal(dateFrom, 45);
     try {
-      const resp = await fetch("./api/export/schedules", {
+      const resp = await fetch(apiUrl("api/export/schedules"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -4310,7 +4602,7 @@
     const abort = new AbortController();
     ctrl.abort = abort;
     try {
-      const resp = await fetch(`./api/sitc/vessels/search?q=${encodeURIComponent(q)}`, { signal: abort.signal });
+      const resp = await fetch(apiUrl(`api/sitc/vessels/search?q=${encodeURIComponent(q)}`), { signal: abort.signal });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = await resp.json();
       if (seq !== ctrl.seq) return;
@@ -4425,7 +4717,7 @@
     if (raw) qs.set("vesselName", raw);
 
     try {
-      const resp = await fetch(`./api/sitc/vessel-movement?${qs.toString()}`, { cache: "no-store" });
+      const resp = await fetch(apiUrl(`api/sitc/vessel-movement?${qs.toString()}`), { cache: "no-store" });
       const data = await resp.json().catch(() => null);
       if (!resp.ok || !data?.ok) {
         const isApiErr = resp.status >= 500 || !data;
@@ -4640,8 +4932,8 @@
     const input = $("blInput");
     if (input) {
       input.placeholder = state.trackingMode === "container"
-        ? (state.lang === "zh" ? "输入集装箱号 (如 TRHU8782271)" : "Enter Container No. (e.g. TRHU8782271)")
-        : (state.lang === "zh" ? "输入提单号 (如 SITBBNGG261003)" : "Enter B/L No. (e.g. SITBBNGG261003)");
+        ? (state.lang === "zh" ? "输入集装箱号" : "Enter Container No.")
+        : (state.lang === "zh" ? "输入提单号查询箱子动态" : "Enter B/L No.");
     }
   }
 
@@ -4894,7 +5186,7 @@
     const qs = new URLSearchParams(isContainer ? { containerNo: q } : { blNo: q });
 
     try {
-      const resp = await fetch(`./api/sitc/tracking?${qs.toString()}`, { cache: "no-store" });
+      const resp = await fetch(apiUrl(`api/sitc/tracking?${qs.toString()}`), { cache: "no-store" });
       const data = await resp.json().catch(() => null);
       if (!resp.ok || !data?.found) {
         const isApiErr = resp.status >= 500 || !data;
@@ -4962,7 +5254,7 @@
     showToast(`正在批量查询 ${nums.length} 票提单…`);
 
     try {
-      const resp = await fetch("./api/sitc/tracking/batch", {
+      const resp = await fetch(apiUrl("api/sitc/tracking/batch"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ blNumbers: nums })
@@ -4992,7 +5284,7 @@
     const item = res?.items?.[idx];
     if (!item) return;
     try {
-      const resp = await fetch(`./api/sitc/tracking?blNo=${encodeURIComponent(item.blNo)}`, { cache: "no-store" });
+      const resp = await fetch(apiUrl(`api/sitc/tracking?blNo=${encodeURIComponent(item.blNo)}`), { cache: "no-store" });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.message || `HTTP ${resp.status}`);
       res.items[idx] = data.found
@@ -5023,7 +5315,7 @@
     if (!items || !items.length) return;
 
     try {
-      const resp = await fetch("./api/export/tracking-batch", {
+      const resp = await fetch(apiUrl("api/export/tracking-batch"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ items })
@@ -5187,12 +5479,16 @@
 
   function switchView(view) {
     state.view = ["vessel", "tracking"].includes(view) ? view : "schedule";
+    document.body.dataset.activeView = state.view;
     const workspaceEl = document.querySelector(".workspace");
     if (workspaceEl) workspaceEl.dataset.activeView = state.view;
     document.querySelectorAll(".nav-tab").forEach((b) => b.classList.toggle("active", b.dataset.view === state.view));
     $("scheduleView")?.classList.toggle("active", state.view === "schedule");
     $("vesselView")?.classList.toggle("active", state.view === "vessel");
     $("trackingView")?.classList.toggle("active", state.view === "tracking");
+    if (state.view !== "tracking" && mapVisible()) {
+      setTimeout(() => map.invalidateSize(), 60);
+    }
     if ($("workspaceTitle")) {
       $("workspaceTitle").textContent = state.view === "schedule"
         ? t("scheduleTitle")
@@ -5269,6 +5565,26 @@
   setupPortAutocomplete("destination");
   setupVesselAutocomplete();
   $("sitcRefreshButton")?.addEventListener("click", triggerManualSync);
+  $("scheduleSegmented")?.addEventListener("click", (e) => {
+    const btn = e.target.closest(".sx-seg-btn[data-tier]");
+    if (!btn) return;
+    const tier = btn.dataset.tier === "transshipment" ? "transshipment" : "direct";
+    if (state.activeTierTab === tier) return;
+    state.activeTierTab = tier;
+    state.lastAutoSwitchedToTransfer = false;
+    renderSchedules();
+    const pool = tier === "transshipment"
+      ? [...state.trans1Schedules, ...state.trans2Schedules]
+      : state.directSchedules;
+    const sorted = sortSchedulesList(pool, state.scheduleSort);
+    if (sorted.length) selectSchedule(sorted[0].id, false, { fit: true });
+    else {
+      state.selectedSchedule = null;
+      clearMapRoute();
+      window.dispatchEvent(new CustomEvent("sitc:schedule-selected", { detail: { schedule: null, portsMap: PORTS } }));
+    }
+  });
+
   $("scheduleFilterBar")?.addEventListener("click", (e) => {
     const toggleBtn = e.target.closest("[data-toggle-alt-tiers]");
     if (toggleBtn) {
@@ -6012,8 +6328,79 @@
   await initializeCustomerAuth();
   applyLanguage();
   renderQuickLaneStrip();
+  // Expose clean bridge for P10-R3.1 Showcase UI module (timeline, positionAt, contact port, tracking 2.0)
+  window.__SITC_APP_BRIDGE__ = {
+    apiUrl,
+    getState: () => ({
+      view: state.view,
+      origin: $("originSelect")?.value || "",
+      destination: $("destinationSelect")?.value || "",
+      dateFrom: $("departureDate")?.value || "",
+      dateTo: $("departureDateTo")?.value || "",
+      selectedSchedule: state.selectedSchedule,
+      directSchedules: state.directSchedules,
+      trans1Schedules: state.trans1Schedules,
+      trans2Schedules: state.trans2Schedules,
+      portsMap: PORTS,
+      syncMeta: state.syncMeta,
+      draft: state.draftIntake?.draft || null,
+      draftPhase: state.draftIntake?.phase || "IDLE",
+      recentQueries: state.recentQueries || []
+    }),
+    portName,
+    selectPort: (role, code, opts = {}) => setSelectedPortCode(role, PORTS[code] || code, opts),
+    applyLane: (origin, destination) => {
+      if (origin) setSelectedPortCode("origin", PORTS[origin] || origin, { triggerSearch: false });
+      if (destination) setSelectedPortCode("destination", PORTS[destination] || destination, { triggerSearch: false });
+      state.selectedSchedule = null;
+      searchSchedules();
+    },
+    searchSchedules: (immediate = false) => scheduleDebouncedSearch({ immediate }),
+    selectSchedule: (id, showCard = false, opts = { fit: true }) => selectSchedule(id, showCard, opts),
+    flyToPort: (portCode) => {
+      const p = PORTS[String(portCode || "").toUpperCase()];
+      if (p && Number.isFinite(p.latitude) && Number.isFinite(p.longitude) && mapVisible()) {
+        map.flyTo([p.latitude, p.longitude], Math.max(map.getZoom(), 6), { duration: 0.4 });
+      }
+    },
+    fitRoute: () => fitRoute(true, true),
+    getQuoteText: (sched) => quoteText(sched || state.selectedSchedule),
+    showToast,
+    switchView,
+    clearDraft: () => {
+      state.draftIntake.phase = "IDLE";
+      state.draftIntake.draft = null;
+      state.draftIntake.detailsOpen = false;
+      state.draftIntake.editingField = null;
+      renderShipmentDraftCard();
+      window.dispatchEvent(new CustomEvent("sitc:draft-updated", { detail: { draft: null, phase: "IDLE" } }));
+      renderSchedules();
+    },
+    drawMaritimeLegOnMap: async (polCode, podCode) => {
+      if (!polCode || !podCode || !mapVisible()) return;
+      try {
+        const resp = await fetch(apiUrl(`api/sitc/maritime-route?origin=${encodeURIComponent(polCode)}&destination=${encodeURIComponent(podCode)}`));
+        const data = await resp.json();
+        if (data?.ok && Array.isArray(data.sea_points) && data.sea_points.length >= 2) {
+          switchView("schedule");
+          clearMapRoute();
+          drawMultiLegPaths([{ points: data.sea_points }]);
+          addRouteStopMarker({ portCode: polCode, itemNo: 1 }, "origin");
+          addRouteStopMarker({ portCode: podCode, itemNo: 2 }, "destination");
+          fitRoute(true, true);
+        }
+      } catch {}
+    },
+    getMap: () => map,
+    isDesktopMap: desktopMapEnabled
+  };
+
   const loaded = await loadLiveNetwork();
-  if (loaded) await searchSchedules();
-  else renderSchedules();
+  window.dispatchEvent(new CustomEvent("sitc:network-loaded", { detail: { loaded, portsMap: PORTS, syncMeta: state.syncMeta } }));
+  if (loaded && $("originSelect")?.value && $("destinationSelect")?.value) {
+    await searchSchedules();
+  } else {
+    renderSchedules();
+  }
   setTimeout(() => map.invalidateSize(), 180);
 })();

@@ -1,0 +1,2369 @@
+/* ==========================================================================
+   SITC JIAXIANG · P10-R3.1 Showcase Design System (Desktop + Mobile + WeChat)
+   Strict adherence to C1–C6, D, E, H6 specifications:
+   - Brand blue #0071e3 preserved; Transfer orange #d97706
+   - Spacing scale: 4 / 8 / 12 / 16 / 24 px
+   - Radius: card 12px, button 10px, chip 999px
+   - Typography: system stack, tabular-nums for all dates/times, min 12px
+   - Contrast >= 4.5:1, transitions <= 200ms, respects prefers-reduced-motion
+   ========================================================================== */
+
+:root {
+  --sx-brand: #0071e3;
+  --sx-brand-strong: #005bb5;
+  --sx-brand-soft: rgba(0, 113, 227, 0.10);
+  --sx-brand-border: rgba(0, 113, 227, 0.28);
+  --sx-transfer: #c25e00;
+  --sx-transfer-bg: rgba(217, 119, 6, 0.12);
+  --sx-transfer-line: #d97706;
+  --sx-leg3: #0f766e;
+  --sx-ok: #15803d;
+  --sx-ok-bg: rgba(21, 128, 61, 0.11);
+  --sx-warn: #b45309;
+  --sx-warn-bg: rgba(180, 83, 9, 0.12);
+  --sx-err: #b91c1c;
+  --sx-err-bg: rgba(185, 28, 28, 0.10);
+
+  --sx-bg: #f5f6f8;
+  --sx-surface: #ffffff;
+  --sx-surface-subtle: #f8fafc;
+  --sx-ink: #0f172a;
+  --sx-ink-2: #334155;
+  --sx-muted: #526071; /* >= 6.1:1 on #fff */
+  --sx-line: #e2e8f0;
+  --sx-line-strong: #cbd5e1;
+
+  --sx-sp-1: 4px;
+  --sx-sp-2: 8px;
+  --sx-sp-3: 12px;
+  --sx-sp-4: 16px;
+  --sx-sp-6: 24px;
+
+  --sx-radius-card: 12px;
+  --sx-radius-btn: 10px;
+  --sx-radius-chip: 999px;
+  --sx-shadow-float: 0 12px 32px rgba(15, 23, 42, 0.14);
+  --sx-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --sx-topbar-h: 56px;
+  --sx-querybar-h: 76px;
+  --sx-dur: 160ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+html, body {
+  font-family: var(--sx-font);
+  color: var(--sx-ink);
+  background: var(--sx-bg);
+}
+
+.tabular,
+time,
+.sx-time,
+.sx-card-etd,
+.sx-card-eta,
+.sx-tl-time,
+.sx-trk-table td {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hide legacy rate/admin/price/auth clutter in Showcase edition (Zero prices policy) */
+.agreement-state,
+.advanced-query-panel,
+#toggleAdvancedQueryBtn,
+#customerAccountButton,
+#adminButton,
+#themeButton,
+#floatP3Collapse,
+#adminModal,
+.workspace-head,
+.route-status,
+.mobile-version-pill,
+#cvmRouteCard .cvm-route-badge {
+  display: none !important;
+}
+
+/* ==========================================================================
+   TOPBAR (Desktop 56px / Mobile 48px)
+   ========================================================================== */
+.topbar {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  height: var(--sx-topbar-h) !important;
+  min-height: var(--sx-topbar-h) !important;
+  padding: 0 var(--sx-sp-4) !important;
+  border-radius: 0 !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--sx-line) !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: none !important;
+  z-index: 2300 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: var(--sx-sp-4) !important;
+}
+
+.topbar .brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.topbar .brand-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+
+.topbar .brand strong {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--sx-ink);
+  line-height: 1.15;
+}
+
+.topbar .brand small {
+  font-size: 12px;
+  color: var(--sx-muted);
+  display: block;
+  line-height: 1.15;
+}
+
+.topbar .nav-tabs {
+  background: var(--sx-bg);
+  border: 1px solid var(--sx-line);
+  border-radius: var(--sx-radius-chip);
+  padding: 3px;
+  gap: 2px;
+}
+
+.topbar .nav-tab {
+  min-height: 34px;
+  padding: 0 16px;
+  border-radius: var(--sx-radius-chip);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--sx-ink-2);
+  transition: background var(--sx-dur), color var(--sx-dur);
+}
+
+.topbar .nav-tab:hover {
+  color: var(--sx-ink);
+  background: rgba(15, 23, 42, 0.04);
+}
+
+.topbar .nav-tab.active {
+  background: var(--sx-surface);
+  color: var(--sx-brand);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.topbar .top-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sx-sp-2);
+}
+
+.topbar::after,
+.topbar .top-actions::after {
+  display: none !important;
+  content: none !important;
+}
+
+.sx-contact-top-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: var(--sx-radius-btn);
+  border: 1px solid var(--sx-brand);
+  background: var(--sx-brand);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--sx-dur), transform var(--sx-dur);
+  white-space: nowrap;
+}
+
+.sx-contact-top-btn:hover {
+  background: var(--sx-brand-strong);
+}
+
+.sx-contact-top-btn:focus-visible {
+  outline: 2px solid var(--sx-brand);
+  outline-offset: 2px;
+}
+
+.sx-contact-top-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ==========================================================================
+   DESKTOP SINGLE-SCREEN TWO-COLUMN LAYOUT (>= 1100px)
+   ========================================================================== */
+@media (min-width: 1100px) {
+  html, body {
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  .app {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    overflow: hidden !important;
+    background: var(--sx-bg) !important;
+  }
+
+  /* Left sidebar workspace (schedule list / vessel / tracking left col) */
+  .workspace {
+    position: fixed !important;
+    top: calc(var(--sx-topbar-h) + var(--sx-querybar-h)) !important;
+    left: 0 !important;
+    bottom: 0 !important;
+    width: 424px !important;
+    max-width: 440px !important;
+    max-height: none !important;
+    border-radius: 0 !important;
+    border: 0 !important;
+    border-right: 1px solid var(--sx-line) !important;
+    background: var(--sx-surface) !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    transform: none !important;
+    filter: none !important;
+    contain: none !important;
+    will-change: auto !important;
+    isolation: auto !important;
+    z-index: 1200 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+  }
+
+  body[data-active-view="vessel"] .workspace {
+    top: var(--sx-topbar-h) !important;
+    width: 440px !important;
+  }
+
+  body[data-active-view="tracking"] .workspace {
+    top: var(--sx-topbar-h) !important;
+    left: 0 !important;
+    right: 0 !important;
+    width: 100vw !important;
+    max-width: none !important;
+    border-right: 0 !important;
+    background: var(--sx-bg) !important;
+  }
+
+  .workspace-body {
+    flex: 1 1 auto !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    padding: 0 !important;
+    max-height: none !important;
+  }
+
+  body[data-active-view="schedule"] .workspace,
+  body[data-active-view="schedule"] .workspace-body,
+  body[data-active-view="schedule"] #scheduleView {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    transform: none !important;
+    filter: none !important;
+    will-change: auto !important;
+  }
+
+  /* Full-width single-row query ribbon under topbar (schedule view only, <= 76px) */
+  body[data-active-view="schedule"] #scheduleQueryCard {
+    position: fixed !important;
+    top: var(--sx-topbar-h) !important;
+    left: 0 !important;
+    right: 0 !important;
+    width: 100vw !important;
+    box-sizing: border-box !important;
+    height: var(--sx-querybar-h) !important;
+    max-height: 96px !important;
+    margin: 0 !important;
+    padding: 10px var(--sx-sp-4) !important;
+    border-radius: 0 !important;
+    border: 0 !important;
+    border-bottom: 1px solid var(--sx-line) !important;
+    background: var(--sx-surface) !important;
+    box-shadow: none !important;
+    z-index: 2100 !important;
+    display: flex !important;
+    align-items: center !important;
+    overflow: visible !important;
+  }
+
+  body[data-active-view="schedule"] #scheduleForm {
+    width: 100%;
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 10px !important;
+  }
+
+  /* Hide heavy legacy intake banner & intent bar inside ribbon; expose via compact secondary icon buttons */
+  body[data-active-view="schedule"] .intake-strip,
+  body[data-active-view="schedule"] .quick-lane-strip,
+  body[data-active-view="schedule"] .query-window-badge {
+    display: none !important;
+  }
+
+  body[data-active-view="schedule"] .intent-search-wrap {
+    display: none !important;
+  }
+  body[data-active-view="schedule"] .intent-search-wrap.sx-popover-open {
+    display: block !important;
+    position: fixed !important;
+    top: calc(var(--sx-topbar-h) + var(--sx-querybar-h) + 6px) !important;
+    right: var(--sx-sp-4) !important;
+    width: 480px !important;
+    padding: 12px !important;
+    background: var(--sx-surface) !important;
+    border: 1px solid var(--sx-line-strong) !important;
+    border-radius: var(--sx-radius-card) !important;
+    box-shadow: var(--sx-shadow-float) !important;
+    z-index: 2400 !important;
+  }
+
+  body[data-active-view="schedule"] .intake-paste-panel:not(.hidden) {
+    position: fixed !important;
+    top: calc(var(--sx-topbar-h) + var(--sx-querybar-h) + 6px) !important;
+    right: var(--sx-sp-4) !important;
+    width: 520px !important;
+    padding: var(--sx-sp-3) !important;
+    background: var(--sx-surface) !important;
+    border: 1px solid var(--sx-line-strong) !important;
+    border-radius: var(--sx-radius-card) !important;
+    box-shadow: var(--sx-shadow-float) !important;
+    z-index: 2420 !important;
+  }
+
+  body[data-active-view="schedule"] .intent-confirm-card:not(.hidden) {
+    position: fixed !important;
+    top: calc(var(--sx-topbar-h) + var(--sx-querybar-h) + 8px) !important;
+    left: var(--sx-sp-4) !important;
+    width: 440px !important;
+    background: var(--sx-surface) !important;
+    border: 1px solid var(--sx-brand-border) !important;
+    border-radius: var(--sx-radius-card) !important;
+    box-shadow: var(--sx-shadow-float) !important;
+    z-index: 2430 !important;
+  }
+
+  /* Compact single-row route inputs in desktop ribbon */
+  body[data-active-view="schedule"] .route-stack {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 6px !important;
+    flex: 0 0 auto !important;
+    margin: 0 !important;
+  }
+
+  body[data-active-view="schedule"] .route-field {
+    width: 210px !important;
+    min-height: 46px !important;
+    padding: 4px 10px !important;
+    border-radius: var(--sx-radius-btn) !important;
+    border: 1px solid var(--sx-line-strong) !important;
+    background: var(--sx-surface-subtle) !important;
+    transition: border-color var(--sx-dur), box-shadow var(--sx-dur);
+  }
+
+  body[data-active-view="schedule"] .route-field:focus-within {
+    border-color: var(--sx-brand) !important;
+    background: #ffffff !important;
+    box-shadow: 0 0 0 3px var(--sx-brand-soft) !important;
+  }
+
+  body[data-active-view="schedule"] .route-field label {
+    font-size: 12px !important;
+    line-height: 1.1 !important;
+    color: var(--sx-muted) !important;
+    margin: 0 !important;
+  }
+
+  body[data-active-view="schedule"] .port-search-input {
+    font-size: 14px !important;
+    font-weight: 600 !important;
+    color: var(--sx-ink) !important;
+    height: 22px !important;
+  }
+
+  body[data-active-view="schedule"] .route-swap-btn {
+    position: static !important;
+    transform: none !important;
+    width: 34px !important;
+    height: 34px !important;
+    min-width: 34px !important;
+    min-height: 34px !important;
+    border-radius: 50% !important;
+    border: 1px solid var(--sx-line-strong) !important;
+    background: var(--sx-surface) !important;
+    color: var(--sx-ink-2) !important;
+    flex-shrink: 0 !important;
+  }
+
+  body[data-active-view="schedule"] .route-swap-btn:hover {
+    border-color: var(--sx-brand) !important;
+    color: var(--sx-brand) !important;
+  }
+
+  body[data-active-view="schedule"] .date-quick-bar {
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    margin: 0 !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+  }
+
+  body[data-active-view="schedule"] .date-range-presets {
+    display: flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    flex-wrap: nowrap !important;
+  }
+
+  body[data-active-view="schedule"] .date-preset-btn,
+  body[data-active-view="schedule"] .date-action-pill {
+    min-height: 34px !important;
+    padding: 0 11px !important;
+    border-radius: var(--sx-radius-chip) !important;
+    border: 1px solid var(--sx-line) !important;
+    background: var(--sx-surface-subtle) !important;
+    color: var(--sx-ink-2) !important;
+    font-size: 13px !important;
+    font-weight: 500 !important;
+    white-space: nowrap !important;
+  }
+
+  body[data-active-view="schedule"] .date-preset-btn.active {
+    background: var(--sx-brand-soft) !important;
+    border-color: var(--sx-brand) !important;
+    color: var(--sx-brand) !important;
+    font-weight: 600 !important;
+  }
+
+  body[data-active-view="schedule"] .custom-date-panel {
+    position: fixed !important;
+    top: calc(var(--sx-topbar-h) + var(--sx-querybar-h) + 6px) !important;
+    left: 480px !important;
+    width: 380px !important;
+    background: var(--sx-surface) !important;
+    border: 1px solid var(--sx-line-strong) !important;
+    border-radius: var(--sx-radius-card) !important;
+    box-shadow: var(--sx-shadow-float) !important;
+    padding: var(--sx-sp-3) !important;
+    z-index: 2410 !important;
+  }
+
+  body[data-active-view="schedule"] .port-suggest-list {
+    top: calc(100% + 6px) !important;
+    min-width: 320px !important;
+    max-height: 380px !important;
+    border-radius: var(--sx-radius-card) !important;
+    box-shadow: var(--sx-shadow-float) !important;
+    z-index: 2500 !important;
+  }
+
+  /* Secondary icon tools on the right of the single-row query bar */
+  .sx-ribbon-tools {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+
+  .sx-icon-pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 36px;
+    padding: 0 11px;
+    border-radius: var(--sx-radius-btn);
+    border: 1px solid var(--sx-line-strong);
+    background: var(--sx-surface);
+    color: var(--sx-ink-2);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color var(--sx-dur), color var(--sx-dur), background var(--sx-dur);
+    white-space: nowrap;
+  }
+
+  .sx-icon-pill-btn:hover {
+    border-color: var(--sx-brand);
+    color: var(--sx-brand);
+    background: var(--sx-brand-soft);
+  }
+
+  .sx-icon-pill-btn svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* Compact <= 48px collapsible draft summary strip above left/right split when draft is active */
+  .sx-draft-strip {
+    position: fixed;
+    top: calc(var(--sx-topbar-h) + var(--sx-querybar-h));
+    left: 0;
+    right: 0;
+    height: 44px;
+    padding: 0 var(--sx-sp-4);
+    background: #eff6ff;
+    border-bottom: 1px solid var(--sx-brand-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sx-sp-3);
+    z-index: 2050;
+    font-size: 13px;
+    color: var(--sx-ink);
+  }
+
+  .sx-draft-strip.hidden {
+    display: none !important;
+  }
+
+  body.sx-has-draft[data-active-view="schedule"] .workspace,
+  body.sx-has-draft[data-active-view="schedule"] .sx-right-stage {
+    top: calc(var(--sx-topbar-h) + var(--sx-querybar-h) + 44px) !important;
+  }
+
+  /* Hide inline bulky shipment-draft-card on desktop unless opened in drawer (still accessible for confirm) */
+  body[data-active-view="schedule"] #shipmentDraftCard:not(.hidden) {
+    position: fixed !important;
+    top: calc(var(--sx-topbar-h) + var(--sx-querybar-h) + 50px) !important;
+    left: var(--sx-sp-4) !important;
+    width: 480px !important;
+    max-height: calc(100vh - 200px) !important;
+    overflow-y: auto !important;
+    background: var(--sx-surface) !important;
+    border: 1px solid var(--sx-brand-border) !important;
+    border-radius: var(--sx-radius-card) !important;
+    box-shadow: var(--sx-shadow-float) !important;
+    z-index: 2450 !important;
+  }
+
+  body[data-active-view="schedule"] #shipmentDraftCard.sx-draft-collapsed {
+    display: none !important;
+  }
+
+  /* Right stage: Map (~64%) + Horizontal Port Rotation Timeline (~36%) */
+  .sx-right-stage {
+    position: fixed;
+    top: calc(var(--sx-topbar-h) + var(--sx-querybar-h));
+    left: 424px;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    flex-direction: column;
+    background: #e6eff7;
+    z-index: 900;
+  }
+
+  body[data-active-view="vessel"] .sx-right-stage {
+    top: var(--sx-topbar-h);
+    left: 440px;
+  }
+
+  body[data-active-view="tracking"] .sx-right-stage {
+    display: none !important;
+  }
+
+  .sx-map-pane {
+    position: relative;
+    flex: 1 1 64%;
+    min-height: 260px;
+    width: 100%;
+    overflow: hidden;
+  }
+
+  .sx-right-stage.timeline-collapsed .sx-map-pane {
+    flex: 1 1 100%;
+  }
+
+  /* Place existing Leaflet #map directly inside right stage map pane */
+  #map {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    z-index: 1 !important;
+  }
+
+  /* Position map tools & sim dock neatly inside the map pane */
+  .map-tools {
+    position: absolute !important;
+    top: 12px !important;
+    right: 12px !important;
+    bottom: auto !important;
+    z-index: 500 !important;
+  }
+
+  .sim-dock {
+    position: absolute !important;
+    right: 12px !important;
+    bottom: 12px !important;
+    left: auto !important;
+    transform: none !important;
+    width: 390px !important;
+    max-width: calc(100% - 260px) !important;
+    padding: 8px 12px !important;
+    border-radius: var(--sx-radius-card) !important;
+    background: rgba(255, 255, 255, 0.94) !important;
+    border: 1px solid var(--sx-line) !important;
+    box-shadow: var(--sx-shadow-float) !important;
+    z-index: 500 !important;
+  }
+
+  .sim-dock-foot {
+    display: none !important;
+  }
+
+  /* Hide legacy desktop floating card when timeline dock is active (keep for mobile Bottom Sheet) */
+  .floating-card {
+    display: none !important;
+  }
+}
+
+/* ==========================================================================
+   MAP OVERLAYS (Status badge, Disclaimer, Mainland Fallback Ocean Grid)
+   ========================================================================== */
+.sx-map-status-badge {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--sx-radius-chip);
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--sx-line);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sx-ink);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+  pointer-events: none;
+}
+
+.sx-map-status-badge.hidden {
+  display: none;
+}
+
+.sx-map-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sx-brand);
+}
+
+.sx-map-status-badge[data-state="in_port"] .sx-map-status-dot { background: var(--sx-transfer); }
+.sx-map-status-badge[data-state="arrived"] .sx-map-status-dot { background: var(--sx-ok); }
+.sx-map-status-badge[data-state="not_departed"] .sx-map-status-dot { background: #64748b; }
+
+.sx-map-disclaimer {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  z-index: 500;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(203, 213, 225, 0.8);
+  font-size: 12px;
+  color: var(--sx-muted);
+  pointer-events: none;
+}
+
+/* Fallback clean maritime ocean canvas when OSM tiles fail/timeout (e.g. China Mainland) */
+#map.sx-basemap-fallback {
+  background:
+    radial-gradient(circle at 30% 40%, #dbeafe 0%, #e0eef9 55%, #d6e6f5 100%) !important;
+}
+
+#map.sx-basemap-fallback .leaflet-tile-pane {
+  opacity: 0.15;
+}
+
+/* ==========================================================================
+   DESKTOP HORIZONTAL PORT ROTATION TIMELINE (C3)
+   ========================================================================== */
+.sx-timeline-dock {
+  flex: 0 0 36%;
+  min-height: 215px;
+  max-height: 300px;
+  background: var(--sx-surface);
+  border-top: 1px solid var(--sx-line);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 600;
+}
+
+.sx-right-stage.timeline-collapsed .sx-timeline-dock {
+  flex: 0 0 42px;
+  min-height: 42px;
+  max-height: 42px;
+}
+
+.sx-tl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sx-sp-3);
+  padding: 10px var(--sx-sp-4);
+  border-bottom: 1px solid var(--sx-line);
+  background: var(--sx-surface);
+  min-height: 42px;
+}
+
+.sx-tl-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--sx-ink);
+  min-width: 0;
+}
+
+.sx-tl-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--sx-radius-chip);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sx-tl-badge.direct {
+  background: var(--sx-brand-soft);
+  color: var(--sx-brand);
+}
+
+.sx-tl-badge.transfer {
+  background: var(--sx-transfer-bg);
+  color: var(--sx-transfer);
+}
+
+.sx-tl-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.sx-tl-action-btn {
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--sx-line);
+  background: var(--sx-surface-subtle);
+  color: var(--sx-ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sx-tl-action-btn:hover {
+  border-color: var(--sx-brand);
+  color: var(--sx-brand);
+}
+
+.sx-tl-scroll-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+}
+
+.sx-tl-scroll-wrap::before,
+.sx-tl-scroll-wrap::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 24px;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.sx-tl-scroll-wrap::before {
+  left: 0;
+  background: linear-gradient(to right, #ffffff, rgba(255, 255, 255, 0));
+}
+
+.sx-tl-scroll-wrap::after {
+  right: 0;
+  background: linear-gradient(to left, #ffffff, rgba(255, 255, 255, 0));
+}
+
+.sx-tl-track {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 16px 28px;
+  scrollbar-width: none;
+}
+
+.sx-tl-track::-webkit-scrollbar {
+  display: none;
+}
+
+.sx-tl-node {
+  position: relative;
+  flex: 1 0 112px;
+  min-width: 108px;
+  max-width: 170px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 10px;
+  transition: background var(--sx-dur);
+}
+
+.sx-tl-node:hover,
+.sx-tl-node.is-highlighted {
+  background: var(--sx-brand-soft);
+}
+
+.sx-tl-time-box {
+  min-height: 36px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  line-height: 1.25;
+  color: var(--sx-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.sx-tl-time-box strong {
+  font-weight: 600;
+  color: var(--sx-ink);
+}
+
+.sx-tl-time-box small {
+  font-size: 12px;
+  color: var(--sx-muted);
+}
+
+.sx-tl-dot-row {
+  position: relative;
+  width: 100%;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sx-tl-dot {
+  position: relative;
+  z-index: 2;
+  border-radius: 50%;
+  transition: transform var(--sx-dur);
+}
+
+.sx-tl-node.is-major .sx-tl-dot {
+  width: 14px;
+  height: 14px;
+  background: var(--sx-brand);
+  box-shadow: 0 0 0 4px var(--sx-brand-soft);
+}
+
+.sx-tl-node.is-transfer .sx-tl-dot {
+  width: 15px;
+  height: 15px;
+  background: var(--sx-transfer-line);
+  box-shadow: 0 0 0 4px var(--sx-transfer-bg);
+}
+
+.sx-tl-node.is-minor .sx-tl-dot {
+  width: 9px;
+  height: 9px;
+  background: #ffffff;
+  border: 2px solid #94a3b8;
+}
+
+.sx-tl-node:hover .sx-tl-dot,
+.sx-tl-node.is-highlighted .sx-tl-dot {
+  transform: scale(1.25);
+}
+
+.sx-tl-seg {
+  flex: 1 1 56px;
+  min-width: 48px;
+  position: relative;
+  height: 3px;
+  margin-top: 8px;
+  background: var(--sx-brand);
+  border-radius: 2px;
+}
+
+.sx-tl-seg[data-leg="1"] { background: var(--sx-transfer-line); }
+.sx-tl-seg[data-leg="2"] { background: var(--sx-leg3); }
+
+.sx-tl-seg-days {
+  position: absolute;
+  top: -20px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sx-muted);
+  white-space: nowrap;
+  background: var(--sx-surface);
+  padding: 0 4px;
+}
+
+.sx-tl-ship-est {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: var(--sx-radius-chip);
+  background: var(--sx-brand);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  z-index: 4;
+}
+
+.sx-tl-port-box {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+}
+
+.sx-tl-port-cn {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sx-ink);
+  max-width: 118px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sx-tl-node.is-minor .sx-tl-port-cn {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--sx-muted);
+}
+
+.sx-tl-port-code {
+  font-size: 12px;
+  color: var(--sx-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sx-tl-dwell-pill {
+  margin-top: 2px;
+  padding: 1px 6px;
+  border-radius: var(--sx-radius-chip);
+  background: #f1f5f9;
+  color: var(--sx-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.sx-tl-transfer-pill {
+  margin-top: 2px;
+  padding: 1px 7px;
+  border-radius: var(--sx-radius-chip);
+  background: var(--sx-transfer-bg);
+  color: var(--sx-transfer);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sx-tl-empty {
+  width: 100%;
+  text-align: center;
+  color: var(--sx-muted);
+  font-size: 13px;
+  padding: 24px;
+}
+
+/* ==========================================================================
+   LEFT SCHEDULE LIST: SEGMENTED CONTROL + COMPACT CARDS (>= 7 ABOVE FOLD!)
+   ========================================================================== */
+#scheduleToolbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--sx-surface);
+  border-bottom: 1px solid var(--sx-line);
+  padding: 8px 12px !important;
+  margin: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+}
+
+.sx-segmented {
+  display: inline-flex;
+  background: var(--sx-bg);
+  border: 1px solid var(--sx-line);
+  border-radius: 10px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.sx-seg-btn {
+  min-height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--sx-ink-2);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--sx-dur), color var(--sx-dur);
+  white-space: nowrap;
+}
+
+.sx-seg-btn.active {
+  background: var(--sx-surface);
+  color: var(--sx-brand);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.sx-seg-btn[data-tier="transshipment"].active {
+  color: var(--sx-transfer);
+}
+
+#scheduleFilterBar {
+  display: none !important;
+}
+
+.sx-auto-tier-banner {
+  margin: 8px 12px 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--sx-transfer-bg);
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.sx-vessel-match-banner {
+  margin: 8px 12px 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--sx-warn-bg);
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.schedule-list {
+  padding: 8px 10px 16px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 6px !important;
+}
+
+/* C2 Compact Schedule Card (Desktop ~86px -> 7+ cards visible above fold on 1440x900!) */
+.sx-sched-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 84px;
+  padding: 10px 12px 9px 14px;
+  border-radius: var(--sx-radius-card);
+  border: 1px solid var(--sx-line);
+  background: var(--sx-surface);
+  cursor: pointer;
+  transition: border-color var(--sx-dur), background var(--sx-dur);
+}
+
+.sx-sched-card:hover {
+  border-color: var(--sx-brand-border);
+  background: #fafcff;
+}
+
+.sx-sched-card.active {
+  border-color: var(--sx-brand);
+  background: #f0f7ff;
+  box-shadow: inset 3px 0 0 var(--sx-brand);
+}
+
+.sx-sched-card.is-transfer.active {
+  border-color: var(--sx-transfer-line);
+  background: #fffaf0;
+  box-shadow: inset 3px 0 0 var(--sx-transfer-line);
+}
+
+.sx-card-r1 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sx-card-vessel {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--sx-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.sx-card-badges {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.sx-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--sx-radius-chip);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.sx-pill.direct { background: var(--sx-brand-soft); color: var(--sx-brand); }
+.sx-pill.transfer { background: var(--sx-transfer-bg); color: var(--sx-transfer); }
+.sx-pill.underway { background: var(--sx-ok-bg); color: var(--sx-ok); }
+.sx-pill.requested { background: #ede9fe; color: #5b21b6; }
+
+.sx-card-r2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.sx-card-end {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sx-card-end.right {
+  justify-content: flex-end;
+}
+
+.sx-card-code {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--sx-ink);
+  flex-shrink: 0;
+}
+
+.sx-card-etd,
+.sx-card-eta {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sx-ink-2);
+  white-space: nowrap;
+}
+
+.sx-card-mid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 58px;
+}
+
+.sx-card-days {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sx-brand);
+  white-space: nowrap;
+}
+
+.sx-sched-card.is-transfer .sx-card-days {
+  color: var(--sx-transfer);
+}
+
+.sx-card-line {
+  width: 100%;
+  height: 1.5px;
+  background: var(--sx-line-strong);
+  position: relative;
+}
+
+.sx-card-line::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: -2.5px;
+  width: 6px;
+  height: 6px;
+  border-top: 1.5px solid var(--sx-line-strong);
+  border-right: 1.5px solid var(--sx-line-strong);
+  transform: rotate(45deg);
+}
+
+.sx-card-r3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--sx-muted);
+}
+
+.sx-card-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sx-card-cargo-tag {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: var(--sx-ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sx-snapshot-foot {
+  padding: 10px 12px 18px;
+  font-size: 12px;
+  color: var(--sx-muted);
+  text-align: center;
+  border-top: 1px solid var(--sx-line);
+}
+
+/* ==========================================================================
+   HOME EMPTY STATE (C5) & LOADING SKELETON (C6) & EMPTY CONTACT CARD (B5/E)
+   ========================================================================== */
+.sx-home-empty {
+  padding: 18px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.sx-home-hero h2 {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--sx-ink);
+  line-height: 1.35;
+}
+
+.sx-home-hero p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--sx-muted);
+  line-height: 1.5;
+}
+
+.sx-chip-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sx-muted);
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sx-quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sx-port-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--sx-radius-chip);
+  border: 1px solid var(--sx-line-strong);
+  background: var(--sx-surface);
+  color: var(--sx-ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color var(--sx-dur), background var(--sx-dur), color var(--sx-dur);
+}
+
+.sx-port-chip:hover {
+  border-color: var(--sx-brand);
+  background: var(--sx-brand-soft);
+  color: var(--sx-brand);
+}
+
+.sx-port-chip small {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--sx-muted);
+}
+
+.sx-upload-home-card {
+  padding: 12px 14px;
+  border-radius: var(--sx-radius-card);
+  border: 1px dashed var(--sx-line-strong);
+  background: var(--sx-surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sx-upload-home-card strong {
+  font-size: 14px;
+  color: var(--sx-ink);
+}
+
+.sx-upload-home-card p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--sx-muted);
+  line-height: 1.45;
+}
+
+.sx-upload-home-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sx-privacy-note {
+  font-size: 12px;
+  color: var(--sx-muted);
+  line-height: 1.4;
+}
+
+/* Loading Skeleton + Phased Status */
+.sx-loading-box {
+  padding: 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sx-loading-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--sx-radius-card);
+  background: var(--sx-brand-soft);
+  color: var(--sx-brand-strong);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sx-skel-card {
+  height: 84px;
+  border-radius: var(--sx-radius-card);
+  background: #edf2f7;
+  animation: sxShimmer 1.5s infinite ease-in-out;
+}
+
+@keyframes sxShimmer {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+/* Inline Empty State + Contact Card */
+.sx-empty-result-box {
+  padding: 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sx-empty-result-head {
+  padding: 14px;
+  border-radius: var(--sx-radius-card);
+  background: var(--sx-surface-subtle);
+  border: 1px solid var(--sx-line);
+}
+
+.sx-empty-result-head strong {
+  display: block;
+  font-size: 15px;
+  color: var(--sx-ink);
+  margin-bottom: 4px;
+}
+
+.sx-empty-result-head p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--sx-muted);
+  line-height: 1.5;
+}
+
+/* ==========================================================================
+   CONTACT PORT DRAWER (Desktop right slide-over 400px / Mobile Bottom Sheet)
+   ========================================================================== */
+.sx-contact-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.36);
+  z-index: 2800;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--sx-dur);
+}
+
+.sx-contact-backdrop.show {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sx-contact-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 410px;
+  max-width: 100vw;
+  background: var(--sx-surface);
+  box-shadow: var(--sx-shadow-float);
+  z-index: 2850;
+  display: flex;
+  flex-direction: column;
+  transform: translateX(102%);
+  transition: transform var(--sx-dur);
+}
+
+.sx-contact-panel.show {
+  transform: translateX(0);
+}
+
+.sx-contact-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px var(--sx-sp-4);
+  border-bottom: 1px solid var(--sx-line);
+}
+
+.sx-contact-head h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--sx-ink);
+}
+
+.sx-contact-head p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--sx-muted);
+}
+
+.sx-contact-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: var(--sx-sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sx-contact-card {
+  border: 1px solid var(--sx-line);
+  border-radius: var(--sx-radius-card);
+  padding: 14px;
+  background: var(--sx-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sx-contact-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sx-contact-card-head strong {
+  font-size: 15px;
+  color: var(--sx-ink);
+}
+
+.sx-contact-card-head span {
+  display: block;
+  font-size: 12px;
+  color: var(--sx-muted);
+  margin-top: 2px;
+}
+
+.sx-demo-badge {
+  padding: 2px 8px;
+  border-radius: var(--sx-radius-chip);
+  background: var(--sx-warn-bg);
+  color: var(--sx-warn);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sx-verified-badge {
+  padding: 2px 8px;
+  border-radius: var(--sx-radius-chip);
+  background: var(--sx-ok-bg);
+  color: var(--sx-ok);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sx-contact-card-img-wrap {
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--sx-line);
+  background: #ffffff;
+}
+
+.sx-contact-card-img-wrap img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.sx-contact-meta-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--sx-ink-2);
+}
+
+.sx-contact-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--sx-surface-subtle);
+}
+
+.sx-contact-row-val {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.sx-contact-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sx-act-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--sx-radius-btn);
+  border: 1px solid var(--sx-line-strong);
+  background: var(--sx-surface);
+  color: var(--sx-ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color var(--sx-dur), background var(--sx-dur);
+}
+
+.sx-act-btn:hover {
+  border-color: var(--sx-brand);
+  background: var(--sx-brand-soft);
+  color: var(--sx-brand);
+}
+
+.sx-act-btn.primary {
+  background: var(--sx-brand);
+  border-color: var(--sx-brand);
+  color: #ffffff;
+}
+
+.sx-act-btn.primary:hover {
+  background: var(--sx-brand-strong);
+  color: #ffffff;
+}
+
+.sx-act-btn.whatsapp {
+  background: #16a34a;
+  border-color: #16a34a;
+  color: #ffffff;
+}
+
+.sx-act-btn.whatsapp:hover {
+  background: #15803d;
+}
+
+.sx-mini-copy-btn {
+  min-height: 30px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--sx-line-strong);
+  background: #ffffff;
+  color: var(--sx-ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.sx-mini-copy-btn:hover {
+  border-color: var(--sx-brand);
+  color: var(--sx-brand);
+}
+
+/* WeChat-safe manual copy fallback modal */
+.sx-copy-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 3100;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.sx-copy-modal.hidden {
+  display: none;
+}
+
+.sx-copy-modal-card {
+  width: 100%;
+  max-width: 420px;
+  background: #ffffff;
+  border-radius: var(--sx-radius-card);
+  padding: 16px;
+  box-shadow: var(--sx-shadow-float);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sx-copy-modal-card textarea {
+  width: 100%;
+  min-height: 110px;
+  border: 1px solid var(--sx-line-strong);
+  border-radius: 8px;
+  padding: 10px;
+  font-size: 13px;
+  font-family: var(--sx-font);
+  box-sizing: border-box;
+}
+
+/* ==========================================================================
+   PORT PICKER SNAPSHOT REACHABILITY BADGES (B3) & MOBILE PICKER SHEET (B4)
+   ========================================================================== */
+.sx-suggest-basis-bar {
+  padding: 6px 12px;
+  background: var(--sx-surface-subtle);
+  border-bottom: 1px solid var(--sx-line);
+  font-size: 12px;
+  color: var(--sx-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sx-port-reach-tag {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sx-brand);
+  white-space: nowrap;
+}
+
+.sx-port-reach-tag.muted {
+  color: var(--sx-muted);
+  font-weight: 500;
+}
+
+/* ==========================================================================
+   TRACKING 2.0 VIEW (H1–H6)
+   ========================================================================== */
+.sx-trk-shell {
+  display: grid;
+  grid-template-columns: 420px minmax(0, 1fr);
+  height: calc(100vh - var(--sx-topbar-h));
+  overflow: hidden;
+  background: var(--sx-bg);
+}
+
+.sx-trk-left {
+  background: var(--sx-surface);
+  border-right: 1px solid var(--sx-line);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.sx-trk-input-box {
+  padding: 14px;
+  border-bottom: 1px solid var(--sx-line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sx-trk-textarea {
+  width: 100%;
+  min-height: 90px;
+  max-height: 180px;
+  padding: 10px 12px;
+  border-radius: var(--sx-radius-btn);
+  border: 1px solid var(--sx-line-strong);
+  background: var(--sx-surface-subtle);
+  font-size: 14px;
+  font-family: var(--sx-font);
+  color: var(--sx-ink);
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.sx-trk-textarea:focus {
+  outline: none;
+  border-color: var(--sx-brand);
+  background: #ffffff;
+  box-shadow: 0 0 0 3px var(--sx-brand-soft);
+}
+
+.sx-trk-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--sx-muted);
+}
+
+.sx-trk-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sx-trk-progress {
+  padding: 10px 14px;
+  background: #eff6ff;
+  border-bottom: 1px solid var(--sx-brand-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sx-trk-progress.hidden {
+  display: none;
+}
+
+.sx-trk-progress-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sx-brand-strong);
+}
+
+.sx-trk-progress-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(0, 113, 227, 0.16);
+  overflow: hidden;
+}
+
+.sx-trk-progress-fill {
+  height: 100%;
+  background: var(--sx-brand);
+  transition: width 150ms ease;
+}
+
+.sx-trk-filter-row {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--sx-line);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.sx-trk-filter-row::-webkit-scrollbar { display: none; }
+
+.sx-trk-filter-pill {
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: var(--sx-radius-chip);
+  border: 1px solid var(--sx-line);
+  background: var(--sx-surface-subtle);
+  color: var(--sx-ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sx-trk-filter-pill.active {
+  background: var(--sx-brand-soft);
+  border-color: var(--sx-brand);
+  color: var(--sx-brand);
+}
+
+.sx-trk-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 8px 10px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sx-trk-row-card {
+  padding: 10px 12px;
+  border-radius: var(--sx-radius-card);
+  border: 1px solid var(--sx-line);
+  background: var(--sx-surface);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color var(--sx-dur), background var(--sx-dur);
+}
+
+.sx-trk-row-card:hover {
+  border-color: var(--sx-brand-border);
+}
+
+.sx-trk-row-card.active {
+  border-color: var(--sx-brand);
+  background: #f0f7ff;
+  box-shadow: inset 3px 0 0 var(--sx-brand);
+}
+
+.sx-trk-right {
+  overflow-y: auto;
+  padding: 18px 22px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.sx-trk-detail-card {
+  background: var(--sx-surface);
+  border: 1px solid var(--sx-line);
+  border-radius: var(--sx-radius-card);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sx-trk-8step {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.sx-trk-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+  padding: 8px 4px;
+  border-radius: 10px;
+  background: var(--sx-surface-subtle);
+  border: 1px solid var(--sx-line);
+}
+
+.sx-trk-step.done {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+.sx-trk-step.current {
+  background: var(--sx-brand-soft);
+  border-color: var(--sx-brand);
+  box-shadow: 0 0 0 2px var(--sx-brand-soft);
+}
+
+.sx-trk-step-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #cbd5e1;
+}
+
+.sx-trk-step.done .sx-trk-step-dot { background: var(--sx-ok); }
+.sx-trk-step.current .sx-trk-step-dot { background: var(--sx-brand); width: 12px; height: 12px; }
+
+.sx-trk-step strong {
+  font-size: 12px;
+  color: var(--sx-ink);
+}
+
+.sx-trk-step small {
+  font-size: 12px;
+  color: var(--sx-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sx-trk-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.sx-trk-table th {
+  text-align: left;
+  padding: 8px 10px;
+  background: var(--sx-surface-subtle);
+  border-bottom: 1px solid var(--sx-line);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sx-muted);
+  white-space: nowrap;
+}
+
+.sx-trk-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--sx-line);
+  color: var(--sx-ink);
+  white-space: nowrap;
+}
+
+.sx-time-actual {
+  color: var(--sx-ok);
+  font-weight: 600;
+}
+
+.sx-time-planned {
+  color: var(--sx-muted);
+}
+
+.sx-trk-leg-row {
+  cursor: pointer;
+}
+
+.sx-trk-leg-row:hover {
+  background: #f8fafc;
+}
+
+/* ==========================================================================
+   MOBILE ADAPTIVE LAYOUT (< 1100px / Phone < 768px, NO MAP) (C3/C4)
+   ========================================================================== */
+@media (max-width: 1099px) {
+  .sx-right-stage,
+  .sx-timeline-dock,
+  #map,
+  .map-tools,
+  .sim-dock,
+  .sx-draft-strip {
+    display: none !important;
+  }
+
+  .topbar {
+    height: calc(48px + env(safe-area-inset-top)) !important;
+    min-height: calc(48px + env(safe-area-inset-top)) !important;
+    padding: env(safe-area-inset-top) 12px 0 !important;
+  }
+
+  .topbar .nav-tabs,
+  .topbar .top-spacer,
+  .topbar .brand small {
+    display: none !important;
+  }
+
+  .topbar .brand strong {
+    font-size: 15px !important;
+  }
+
+  .sx-contact-top-btn {
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+
+  .workspace {
+    top: calc(48px + env(safe-area-inset-top)) !important;
+    bottom: calc(60px + env(safe-area-inset-bottom)) !important;
+    border-radius: 0 !important;
+  }
+
+  .workspace-body {
+    padding: 10px 10px 24px !important;
+    overflow-x: hidden !important;
+  }
+
+  /* Clean mobile top header: remove V21 / theme / admin / more clutter, show Contact Port */
+  .mobile-build-badge,
+  #mobileThemeButton,
+  #mobileAdminLink,
+  #mobileMoreButton,
+  .sx-ribbon-tools,
+  .query-range-summary,
+  .query-shortcut-tabs,
+  .recent-routes-bar,
+  #intentSearchBar {
+    display: none !important;
+  }
+
+  .mobile-header-actions {
+    gap: 8px !important;
+  }
+
+  .sx-mobile-contact-btn {
+    min-height: 44px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--sx-brand);
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  /* Compact mobile query card: POL/POD first, dates second, 3 secondary intake buttons third */
+  .schedule-query-card {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 8px !important;
+    padding: 10px !important;
+    border-radius: var(--sx-radius-card) !important;
+    border: 1px solid var(--sx-line) !important;
+    background: var(--sx-surface) !important;
+    margin-bottom: 10px !important;
+  }
+
+  #scheduleForm {
+    order: 1 !important;
+  }
+
+  .intake-drop-zone {
+    order: 2 !important;
+    border: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: transparent !important;
+  }
+
+  .intake-drop-title,
+  .intake-drop-hint {
+    display: none !important;
+  }
+
+  .intake-drop-actions {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+
+  .intake-drop-actions button {
+    min-height: 44px !important;
+    border-radius: 10px !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    border: 1px solid var(--sx-line) !important;
+    background: var(--sx-surface-subtle) !important;
+    color: var(--sx-ink-2) !important;
+  }
+
+  .intake-paste-panel,
+  .shipment-draft-card,
+  .sx-intake-privacy {
+    order: 3 !important;
+  }
+
+  /* Remove legacy left border line on mobile Bottom Sheet vertical timeline */
+  #floatTimeline::before,
+  .timeline::before {
+    display: none !important;
+  }
+
+  #floatTimeline {
+    padding-left: 0 !important;
+  }
+
+  .sx-icon-pill-btn {
+    min-height: 44px;
+    justify-content: center;
+    padding: 0 8px;
+    font-size: 13px;
+  }
+
+  .date-quick-bar {
+    overflow-x: auto !important;
+    flex-wrap: nowrap !important;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+
+  .date-quick-bar::-webkit-scrollbar { display: none; }
+
+  .date-preset-btn,
+  .date-action-pill {
+    min-height: 44px !important;
+    flex-shrink: 0 !important;
+  }
+
+  /* Mobile card height 96-112px */
+  .sx-sched-card {
+    min-height: 96px;
+    padding: 12px;
+  }
+
+  /* Mobile Vertical Compact Timeline inside Bottom Sheet (C3 Mobile) */
+  .sx-vtl-list {
+    display: flex;
+    flex-direction: column;
+    padding-left: 4px;
+  }
+
+  .sx-vtl-item {
+    position: relative;
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr);
+    gap: 10px;
+    padding-bottom: 14px;
+  }
+
+  .sx-vtl-item:last-child {
+    padding-bottom: 2px;
+  }
+
+  .sx-vtl-axis {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .sx-vtl-line {
+    position: absolute;
+    top: 14px;
+    bottom: -14px;
+    width: 2px;
+    background: var(--sx-brand);
+  }
+
+  .sx-vtl-item[data-leg="1"] .sx-vtl-line { background: var(--sx-transfer-line); }
+  .sx-vtl-item:last-child .sx-vtl-line { display: none; }
+
+  .sx-vtl-dot {
+    position: relative;
+    z-index: 2;
+    margin-top: 4px;
+    border-radius: 50%;
+  }
+
+  .sx-vtl-item.is-major .sx-vtl-dot {
+    width: 14px;
+    height: 14px;
+    background: var(--sx-brand);
+    box-shadow: 0 0 0 4px var(--sx-brand-soft);
+  }
+
+  .sx-vtl-item.is-transfer .sx-vtl-dot {
+    width: 14px;
+    height: 14px;
+    background: var(--sx-transfer-line);
+    box-shadow: 0 0 0 4px var(--sx-transfer-bg);
+  }
+
+  .sx-vtl-item.is-minor .sx-vtl-dot {
+    width: 8px;
+    height: 8px;
+    margin-top: 6px;
+    background: #ffffff;
+    border: 2px solid #94a3b8;
+  }
+
+  .sx-vtl-port {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--sx-ink);
+  }
+
+  .sx-vtl-item.is-minor .sx-vtl-port {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--sx-ink-2);
+  }
+
+  .sx-vtl-collapse-btn {
+    min-height: 44px;
+    width: 100%;
+    text-align: left;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: 1px dashed var(--sx-line-strong);
+    background: var(--sx-surface-subtle);
+    color: var(--sx-brand);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .sx-vtl-transfer-card {
+    margin-top: 6px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: var(--sx-transfer-bg);
+    color: #92400e;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  /* Mobile Contact Sheet becomes Bottom Sheet */
+  .sx-contact-panel {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-height: 86dvh;
+    border-radius: 20px 20px 0 0;
+    transform: translateY(105%);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .sx-contact-panel.show {
+    transform: translateY(0);
+  }
+
+  /* Mobile Tracking single column */
+  .sx-trk-shell {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    overflow: visible;
+  }
+
+  .sx-trk-left {
+    border-right: 0;
+    overflow: visible;
+  }
+
+  .sx-trk-right {
+    padding: 12px 0 24px;
+  }
+
+  .sx-trk-8step {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  /* Mobile port picker bottom sheet (B4) */
+  .port-suggest-list:not(.hidden) {
+    position: fixed !important;
+    left: 0 !important;
+    right: 0 !important;
+    top: auto !important;
+    bottom: 0 !important;
+    max-height: 72dvh !important;
+    border-radius: 20px 20px 0 0 !important;
+    z-index: 2950 !important;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom)) !important;
+    box-shadow: 0 -10px 32px rgba(15, 23, 42, 0.22) !important;
+  }
+
+  .port-suggest-item {
+    min-height: 44px !important;
+  }
+
+  /* Bottom sheet handle */
+  .sx-sheet-handle {
+    width: 38px;
+    height: 4px;
+    border-radius: 999px;
+    background: #cbd5e1;
+    margin: 0 auto 10px;
+  }
+
+  /* Mobile bottom nav fixed 3 tabs */
+  .mobile-v2-nav {
+    height: calc(58px + env(safe-area-inset-bottom)) !important;
+    padding-bottom: env(safe-area-inset-bottom) !important;
+  }
+}
