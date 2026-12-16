@@ -118,6 +118,84 @@ try {
       return el?.clientWidth && el.scrollWidth - el.clientWidth <= 2;
     }, selector);
   }
+  async function checkSailingDetails() {
+    await page.goto(origin, { waitUntil: "domcontentloaded" });
+    await visible("#floatingCard.show");
+    await $("#departureDate").fill("2026-12-16");
+    await $("#destinationSearch").fill("JPTYO");
+    await $("#destinationSearch").press("Enter");
+    await visible(".schedule-card.active");
+    const selected = $(".schedule-card.active");
+    assert.deepEqual(await $("#floatRoute time").allTextContents(), await selected.locator(".port-block strong").allTextContents());
+    assert.equal(await $("#floatService").innerText(), await selected.locator(".route-tag").innerText());
+    assert.equal(await $("#floatDays").innerText(), await selected.locator(".duration strong").innerText());
+    await visible("#floatVessel button");
+    await fit("#floatingCard");
+    await shot("sailing-details");
+    if (process.env.SITC_TEST_SCREENSHOTS) {
+      await $("#floatingCard").screenshot({ path: join(process.env.SITC_TEST_SCREENSHOTS, "sailing-panel.png"), animations: "disabled" });
+    }
+    await click("#fitRouteButton");
+    await click("#bookingButton");
+    await visible("#rateQuoteDialog");
+    await click("#rateQuoteDialog .rq-close");
+    await click("#closeFloatButton");
+    await visible("#officialBookingButton");
+    assert.equal(await $("#floatRoute").isVisible(), false);
+    await click("#officialBookingButton");
+    await visible("#customerAccountBackdrop.show");
+    await click("#closeCustomerAccountButton");
+    await click(".schedule-card .schedule-top");
+    await visible("#floatRoute");
+    await click("#languageButton");
+    await click("#themeButton");
+    await page.setViewportSize({ width: 841, height: 680 });
+    await fit("#floatingCard");
+    await visible('#closeFloatButton[aria-label="Close sailing details"]');
+    await shot("sailing-details-en-dark");
+    await page.evaluate(() => localStorage.setItem("sitc-jiaxiang-test-agreements-v12", JSON.stringify([{
+      code: "DEMO-TEST", active: true, published_rates: {
+        Tokyo: { rate20: 100, rate40: 200, lss_included: true, remark: "Sample terms for this sailing. ".repeat(4) }
+      }
+    }])));
+    await $("#agreementInput").fill("DEMO-TEST");
+    await visible("#floatPriceGrid");
+    assert.deepEqual(await $("#floatPriceGrid strong").allTextContents(), ["USD 100", "—", "USD 200"]);
+    await waitText("#copyQuoteButton", "Copy quote");
+    await fit("#floatingCard");
+    await fit(".float-body");
+    const panel = await $("#floatingCard").boundingBox();
+    const actions = await $(".float-actions").boundingBox();
+    assert.ok(actions.y + actions.height <= panel.y + panel.height, "Long terms must leave room for the actions");
+    await $("#floatPriceGrid").scrollIntoViewIfNeeded();
+    await shot("sailing-details-terms");
+    await $(".schedule-card .schedule-top").nth(1).click();
+    assert.equal(await $("#floatBody").evaluate(body => body.scrollTop), 0);
+    await click("#clearAgreementButton");
+    await waitText("#copyQuoteButton", "Copy sailing");
+    await page.evaluate(() => localStorage.removeItem("sitc-jiaxiang-test-agreements-v12"));
+    await page.setViewportSize({ width: 390, height: 780 });
+    await visible("#mobileOfficialBookingButton");
+    assert.equal(await $("#floatingCard").isVisible(), false);
+    await fit("#scheduleView");
+    await shot("sailing-details-mobile");
+    await page.setViewportSize({ width: 1366, height: 850 });
+    await click("#languageButton");
+    await click("#themeButton");
+    await $("#destinationSearch").fill("THBKK");
+    await $("#destinationSearch").press("Enter");
+    await $("#departureDate").fill("2026-12-06");
+    await waitText("#floatTitle", "曼谷");
+    const legs = await $(".schedule-card.active .leg-box > div:first-child b").allInnerTexts();
+    assert.equal(await $("#floatVessel").innerText(), [...new Set(legs)].join(" → "));
+    await fit("#floatingCard");
+    await shot("sailing-details-transfer");
+    await $("#departureDate").fill("2099-12-31");
+    await $("#floatRoute").waitFor({ state: "hidden" });
+    assert.equal(await $("#floatService").innerText(), "");
+    await visible("#bookingButton");
+    await shot("sailing-details-no-date");
+  }
   async function liveView() {
     await page.goto(origin, { waitUntil: "domcontentloaded" });
     await visible("#scheduleView.active .schedule-card");
@@ -125,6 +203,7 @@ try {
     await waitText("#liveSource", "V21");
     await $("#liveDate").fill("2035-03-01");
   }
+  await checkSailingDetails();
   await liveView();
   assert.equal(await $("#map.live-network [data-live-port]").count(), 135);
   await shot("port-network");

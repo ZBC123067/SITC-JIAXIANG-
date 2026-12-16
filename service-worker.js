@@ -1,4 +1,4 @@
-const CACHE_NAME = "sitc-jiaxiang-18.1.0-shell-v45";
+const CACHE_NAME = "sitc-jiaxiang-18.1.0-shell-v46";
 const homePath = new URL("./", self.location.href).pathname;
 const LEAFLET_PATH = "./assets/vendor/leaflet-1.9.4/";
 const leafletAssetPrefix = new URL(LEAFLET_PATH, self.location.href).pathname;
@@ -14,7 +14,7 @@ const CORE_ASSETS = [
   "./assets/brand.css?v=1",
   "./assets/mobile-v2.css?v=18.11",
   "./assets/mobile-v2.js?v=18.14",
-  "./assets/homepage.css?v=4",
+  "./assets/homepage.css?v=5",
   "./assets/live.css?v=1",
   "./assets/live-ui.js?v=2",
   "./assets/live-controls.js",
@@ -28,7 +28,7 @@ const CORE_ASSETS = [
   "./assets/config/quick-ports.json",
   "./assets/map-place-labels.js?v=2",
   "./assets/homepage-ports.js?v=1",
-  "./assets/online-booking.css?v=26",
+  "./assets/online-booking.css?v=27",
   "./assets/ebooking.css?v=8",
   "./assets/ebooking-registration.js?v=1",
   "./assets/ebooking.js?v=16",
