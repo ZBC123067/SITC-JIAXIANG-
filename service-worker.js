@@ -1,4 +1,4 @@
-const CACHE_NAME = "sitc-jiaxiang-18.1.0-shell-v43";
+const CACHE_NAME = "sitc-jiaxiang-18.1.0-shell-v44";
 const homePath = new URL("./", self.location.href).pathname;
 const LEAFLET_PATH = "./assets/vendor/leaflet-1.9.4/";
 const leafletAssetPrefix = new URL(LEAFLET_PATH, self.location.href).pathname;
@@ -12,9 +12,20 @@ const CORE_ASSETS = [
   "./manifest.webmanifest",
   "./assets/typography.css?v=1",
   "./assets/brand.css?v=1",
-  "./assets/mobile-v2.css?v=18.10",
-  "./assets/mobile-v2.js?v=18.13",
+  "./assets/mobile-v2.css?v=18.11",
+  "./assets/mobile-v2.js?v=18.14",
   "./assets/homepage.css?v=4",
+  "./assets/live.css?v=1",
+  "./assets/live-ui.js?v=1",
+  "./assets/live-controls.js",
+  "./assets/live-rates.js",
+  "./assets/live-schedules.js",
+  "./assets/live-vessels.js",
+  "./assets/live-tracking.js",
+  "./assets/tracking-status.js",
+  "./assets/intent-search.js",
+  "./assets/voyage-position.js",
+  "./assets/config/quick-ports.json",
   "./assets/map-place-labels.js?v=2",
   "./assets/homepage-ports.js?v=1",
   "./assets/online-booking.css?v=26",
@@ -22,15 +33,15 @@ const CORE_ASSETS = [
   "./assets/ebooking-registration.js?v=1",
   "./assets/ebooking.js?v=16",
   "./assets/online-booking.js?v=19",
-  "./assets/rate-engine.js?v=1",
-  "./assets/rate-display.js?v=1",
+  "./assets/rate-engine.js?v=2",
+  "./assets/rate-display.js?v=2",
   "./assets/rate-display.css?v=1",
-  "./assets/rate-quote.js?v=1",
+  "./assets/rate-quote.js?v=2",
   "./assets/rate-quote.css?v=1",
-  "./assets/admin-rates.js?v=2",
+  "./assets/admin-rates.js?v=3",
   "./assets/admin-rates.css?v=2",
-  "./assets/rate-import.js?v=1",
-  "./assets/rate-import.css?v=2",
+  "./assets/rate-import.js?v=2",
+  "./assets/rate-import.css?v=3",
   "./assets/booking-query.js?v=2",
   "./assets/sitc-booking-clipboard.js?v=3",
   "./assets/assistant-backup.js?v=1",
@@ -55,7 +66,8 @@ const CORE_ASSETS = [
   LEAFLET_PATH + "images/marker-icon-2x.png",
   LEAFLET_PATH + "images/marker-icon.png",
   LEAFLET_PATH + "images/marker-shadow.png",
-  "./assets/admin.js?v=29",
+  "./assets/admin.js?v=30",
+  "./assets/admin-agreement-import.js?v=1",
   "./assets/admin-ilog.css?v=24",
   "./assets/admin-ilog.js?v=20",
   "./assets/ilog-connection-fields.js",
@@ -127,7 +139,7 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
   const sameOrigin = url.origin === self.location.origin;
-  if (sameOrigin && (url.pathname.startsWith("/api/") || request.headers.has("Authorization"))) return;
+  if (sameOrigin && (url.pathname.startsWith("/api/") || url.pathname.startsWith(homePath + "api/") || request.headers.has("Authorization"))) return;
 
   if (request.mode === "navigate") {
     const isHome = url.pathname === homePath || url.pathname === `${homePath}index.html`;

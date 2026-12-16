@@ -19,11 +19,27 @@
 .ri-head h2 { margin:0; font-size:var(--text-dialog); }
 .ri-head p,.ri-status,.ri-dialog small,.ri-drop span { display:block; color:var(--muted); font-size:var(--text-note); margin:4px 0; }
 .ri-body { padding:16px 22px; min-height:0; overflow:auto; }
+.ri-origin,.ri-source { display:flex; align-items:center; gap:8px 16px; flex-wrap:wrap; min-width:0; padding:0; border:0; margin:0 0 12px; }
+.ri-origin legend { font-size:var(--text-label); font-weight:var(--weight-semibold); }
+.ri-origin label { display:flex; align-items:center; gap:6px; font-size:var(--text-label); min-height:40px; }
+.ri-origin input[type=radio] { width:16px; height:16px; margin:0; accent-color:var(--blue); }
+.ri-source button,.ri-upload button { min-height:44px; }
+.ri-source small { flex-basis:100%; }
+#agGroup { margin:12px 0; }
+.agreement-lanes { border-top:1px solid var(--line); margin-top:14px; }
+.agreement-lanes summary { cursor:pointer; padding:10px 0; font-weight:var(--weight-medium); }
+.agreement-lanes small { display:block; color:var(--muted); font-size:var(--text-note); }
+.agreement-lanes table { min-width:740px; }
+.agreement-lanes td input[type=number] { width:104px; }
+.agreement-lanes td input[type=checkbox] { width:18px; height:18px; accent-color:var(--blue); }
+.agreement-lanes td details { min-width:200px; max-width:300px; white-space:normal; }
+.agreement-lanes td label { display:grid; gap:4px; margin-bottom:8px; }
+.agreement-lanes p.agreement-validation,.ri-body p.agreement-validation { color:var(--red); margin-block:8px; }
 .ri-drop {
   position:relative; display:grid; justify-items:center; text-align:center; padding:22px;
   border-radius:14px; border:1px dashed var(--blue); background:var(--bg); cursor:pointer;
 }
-.ri-drop.hover { background:color-mix(in srgb,var(--blue) 10%,var(--surface)); }
+.ri-drop.hover,.ri-drop.drag { background:color-mix(in srgb,var(--blue) 10%,var(--surface)); }
 .ri-drop input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
 .ri-upload span { flex:1; min-width:0; overflow-wrap:anywhere; }
 .ri-upload progress { max-width:23%; accent-color:var(--blue); }
@@ -37,6 +53,11 @@
 .ri-table th { color:var(--text); background:var(--bg); }
 .ri-table td:nth-child(4) { width:35%; }
 .ri-table td:first-child { width:58px; }
+.ag-dialog .ri-table td:first-child { width:22%; white-space:nowrap; }
+.ag-dialog .ri-table td:nth-child(4) { width:26%; }
+.ag-dialog .ri-tools:empty { display:none; }
+.ag-dialog .ri-tools label { max-width:100%; white-space:nowrap; }
+.ag-dialog .ri-tools select { min-height:44px; color:var(--text); background:var(--surface); }
 .ri-map { border:0; color:var(--blue); padding:5px 0; background:none; cursor:pointer; }
 .ri-foot { border-top:1px solid var(--line); flex-wrap:wrap; }
 .ri-foot span { margin-right:auto; font-size:var(--text-label); }
