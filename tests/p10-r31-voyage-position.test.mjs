@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { auditedPath, routeMarkers } from "../assets/live-ui.js";
 import {
   buildVoyageTrack,
   parseOfficialCalendarMs,
@@ -136,6 +137,57 @@ test("P10-R3.1 Work Package D: 1-transfer & 2-transfer voyages track transshipme
   assert.equal(leg3Sail.state, "underway");
   assert.equal(leg3Sail.legIndex, 2);
   assert.equal(leg3Sail.vesselName, "SITC LEG 3");
+});
+
+test("Pacific calls, transfers and markers stay with the audited track across the date line in both directions", () => {
+  const pass = { status: "PASS" };
+  const leg = { sea_path_status: "ok", sea_land_audit: pass };
+  for (const sign of [1, -1]) {
+    const ports = {
+      A: { latitude: 10, longitude: 170 * sign },
+      B: { latitude: 11, longitude: -175 * sign },
+      C: { latitude: 12, longitude: -170 * sign },
+      D: { latitude: 13, longitude: -160 * sign }
+    };
+    const first = [[10, 170 * sign], [11, 185 * sign]];
+    const second = [[11, -175 * sign], [12, -170 * sign]];
+    const last = [[12, -170 * sign], [13, -160 * sign]];
+    const row = {
+      sea_route_status: "ok", sea_land_audit: pass,
+      legs: [
+        { ...leg, portCalls: [{ portCode: "A", etd: 1000 }, { portCode: "B", eta: 2000, etd: 3000 },
+          { portCode: "C", eta: 4000 }], sea_points: [...first, [12, 190 * sign]],
+          sea_segments: [{ points: first }, { points: second }] },
+        { ...leg, from: "C", to: "D", etd: 5000, eta: 6000, sea_points: last }
+      ]
+    };
+    const before = structuredClone(row);
+    const points = auditedPath(row);
+    assert.deepEqual(points.map(point => point[1]), [170, 185, 190, 190, 200].map(value => value * sign));
+    const markers = Object.values(ports).map(({ latitude: lat, longitude: lng }) => ({ lat, lng }));
+    assert.deepEqual(routeMarkers(markers, points).map(p => p.lng), [170, 185, 190, 200].map(value => value * sign));
+    assert.equal(markers.at(-1).lng, -160 * sign);
+    const track = buildVoyageTrack(row, ports);
+    for (const [time, state, lng] of [[999, "not_departed", 170], [2000, "in_port", 185],
+      [3000, "underway", 185], [3500, "underway", 187.5], [4000, "in_port", 190],
+      [5000, "underway", 190], [5500, "underway", 195], [6000, "arrived", 200]]) {
+      const position = positionAt(track, time);
+      assert.equal(position.state, state);
+      assert.equal(position.lng, lng * sign);
+    }
+    assert.equal(positionAt(track, 4500).isTransshipmentWait, true);
+    assert.deepEqual(row, before);
+    delete row.legs[0].sea_segments;
+    assert.equal(positionAt(row, 2500, ports).lng, 185 * sign);
+    assert.equal(routeMarkers(markers, []).at(-1).lng, 200 * sign);
+    const longRoute = [[0, 170], [0, 250], [0, 330], [0, 370]];
+    assert.equal(routeMarkers([{ lat: 0, lng: 10 * sign }], longRoute.map(([lat, lng]) => [lat, lng * sign]))[0].lng, 370 * sign);
+    row.legs[1].sea_land_audit = { status: "FAIL" };
+    assert.deepEqual(auditedPath(row), []);
+    row.legs[1].sea_land_audit = pass;
+    row.legs[1].sea_points[0][1] += 0.01;
+    assert.deepEqual(auditedPath(row), []);
+  }
 });
 
 test("P10-R3.1 Work Package B2: quick port configuration covers Shanghai and the East Malaysia origins", () => {

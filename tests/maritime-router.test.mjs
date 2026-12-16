@@ -7,6 +7,8 @@ import { createMaritimeRouter, isOpenOceanCoord, haversineKm, toSeaGeoJson } fro
 import { auditSeaPathAgainstLand } from "../server/lib/land-intersection-audit.mjs";
 import { createSitcSyncService } from "../server/lib/sitc-sync.mjs";
 import { createAppServer } from "./helpers/live.mjs";
+import { auditedPath, routeMarkers } from "../assets/live-ui.js";
+import { buildVoyageTrack, positionAt } from "../assets/voyage-position.js";
 
 const COORD_FILE = path.resolve(process.cwd(), "server/data/port-coordinates.json");
 const REGISTRY = JSON.parse(fs.readFileSync(COORD_FILE, "utf8")).ports;
@@ -74,6 +76,22 @@ test("MaritimeRouter computes land-free sea paths for key regional & trans-Pacif
   assertSeaPathValidAndSeaOnly(transPac.points, "MYKCH", "USLAX");
   assert.ok(transPac.points[transPac.points.length - 1][1] > 180, "USLAX longitude should unwrap cleanly east of 180° for Pacific routing");
   assert.ok(transPac.distance_km > 12500 && transPac.distance_km < 16000, `Expected MYKCH->USLAX trans-Pacific km, got ${transPac.distance_km}`);
+
+  for (const [from, to] of [["MYKCH", "USLAX"], ["USLAX", "MYKCH"]]) {
+    const row = router.enrichSchedule({ legs: [{ from, to, etd: "2027-01-01", eta: "2027-01-14" }] }, REGISTRY);
+    const points = auditedPath(row);
+    assert.ok(points.length > 1);
+    const markers = routeMarkers([from, to].map(code => ({
+      lat: REGISTRY[code].latitude, lng: REGISTRY[code].longitude
+    })), points);
+    const track = buildVoyageTrack(row, REGISTRY);
+    for (const [time, index] of [[track.startMs - 1, 0], [track.endMs - 1, -1], [track.endMs, -1]]) {
+      const point = points.at(index);
+      const position = positionAt(track, time);
+      assert.ok(Math.abs(position.lng - point[1]) < 1e-5);
+      assert.ok(Math.abs(markers.at(index).lng - point[1]) < 1e-5);
+    }
+  }
 });
 
 test("MaritimeRouter rejects inland coordinates, unverified ports, and overland great-circle fallbacks without straight-line fallback", () => {

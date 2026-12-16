@@ -21,7 +21,7 @@ export const TRACKING_STEPS = Object.freeze([
 export const OFFICIAL_MOVEMENT_CODE_MAP = Object.freeze({
   OP: { stepKey: "empty_release", labelCn: "空箱提离", labelEn: "Empty Equipment Dispatched" },
   OC: { stepKey: "gate_in",       labelCn: "重箱进场", labelEn: "Export Container Received" },
-  VL: { stepKey: "departed",      labelCn: "重箱装船", labelEn: "Loaded Onto Vessel" },
+  VL: { stepKey: null,            labelCn: "重箱装船", labelEn: "Loaded Onto Vessel" },
   IC: { stepKey: "discharged",    labelCn: "重箱卸船", labelEn: "Discharged From Vessel" },
   TS: { stepKey: null,            labelCn: "中转装卸", labelEn: "Transshipment", isTransshipment: true },
   DO: { stepKey: "do_exchange",   labelCn: "换单",     labelEn: "Delivery Order Issued" },
@@ -83,20 +83,20 @@ function normalizePortMatch(a, b) {
   if (s1 === s2) return true;
   const base1 = s1.split(",")[0].trim();
   const base2 = s2.split(",")[0].trim();
-  return Boolean(base1 && base2 && (base1 === base2 || base1.includes(base2) || base2.includes(base1)));
+  return Boolean(base1 && base1 === base2);
 }
 
 /**
- * Classify a single official status string or movement code into one of the 8 timeline steps.
- * Returns { stepKey, matched, rawText, isTransshipment }.
+ * Classify a movement as a timeline step, a known extra event (VL/TS), or an unknown status.
  */
 export function classifyOfficialMovement(code = "", nameCn = "", nameEn = "") {
   const normCode = String(code || "").trim().toUpperCase();
-  if (normCode && OFFICIAL_MOVEMENT_CODE_MAP[normCode]) {
+  if (Object.hasOwn(OFFICIAL_MOVEMENT_CODE_MAP, normCode)) {
     const m = OFFICIAL_MOVEMENT_CODE_MAP[normCode];
     return {
       stepKey: m.stepKey,
-      matched: Boolean(m.stepKey || m.isTransshipment),
+      matched: true,
+      extraCode: m.stepKey ? null : normCode,
       isTransshipment: Boolean(m.isTransshipment),
       rawText: [normCode, nameCn, nameEn].filter(Boolean).join(" / ")
     };
@@ -112,11 +112,11 @@ export function classifyOfficialMovement(code = "", nameCn = "", nameEn = "") {
   if (lower.includes("重箱进场") || lower.includes("出口重箱入场") || lower.includes("进场") || lower.includes("gate in") || lower.includes("export container received") || lower.includes("full in")) {
     return { stepKey: "gate_in", matched: true, isTransshipment: false, rawText: combined };
   }
-  if (lower.includes("重箱装船") || lower.includes("装船") || lower.includes("loaded onto vessel") || lower.includes("loaded on vessel")) {
-    return { stepKey: "departed", matched: true, isTransshipment: false, rawText: combined };
-  }
   if (lower.includes("中转") || lower.includes("transship")) {
-    return { stepKey: null, matched: true, isTransshipment: true, rawText: combined };
+    return { stepKey: null, matched: true, extraCode: "TS", isTransshipment: true, rawText: combined };
+  }
+  if (lower.includes("装船") || /\bloaded (?:onto|on) vessel\b/.test(lower)) {
+    return { stepKey: null, matched: true, extraCode: "VL", isTransshipment: false, rawText: combined };
   }
   if (lower.includes("重箱卸船") || lower.includes("进口重箱入场") || lower.includes("卸船") || lower.includes("discharged from vessel") || lower.includes("unloaded")) {
     return { stepKey: "discharged", matched: true, isTransshipment: false, rawText: combined };
@@ -141,8 +141,8 @@ export function classifyOfficialMovement(code = "", nameCn = "", nameEn = "") {
  * Rules:
  * - ONLY lights up steps supported by real official timestamps/events returned by SITC.
  * - NEVER infers unoccurred steps (e.g., never assumes berthed/discharged just because movementCode="8").
- * - For multi-leg transshipment B/Ls, an intermediate hub discharge (IC at T/S port) does NOT light up
- *   the final destination "卸船" step unless discharged at final destination or followed by pickup/return.
+ * - Loading (VL) and arrival (ATA) are not evidence of departure (ATD) or berthing (ATB).
+ * - A multi-leg discharge requires a matching final port, even when it is the latest event.
  * - Preserves any official status outside the 8 steps verbatim in `extraStatuses` / `unknownStatuses`.
  */
 export function buildOfficialTrackingTimeline({
@@ -180,6 +180,12 @@ export function buildOfficialTrackingTimeline({
   const unknownStatuses = [];
   const seenExtra = new Set();
   const seenUnknown = new Set();
+  const addExtra = (code, parts, raw) => {
+    const text = parts.filter(Boolean).join(" · ");
+    if (!text || seenExtra.has(text)) return;
+    seenExtra.add(text);
+    extraStatuses.push({ code, text, raw });
+  };
 
   const legs = Array.isArray(sailing) ? sailing : [];
   const firstLeg = legs[0] || null;
@@ -190,14 +196,12 @@ export function buildOfficialTrackingTimeline({
     finalPortName,
     lastLeg?.pod,
     lastLeg?.podName,
+    lastLeg?.podNameEn,
     lastLeg?.podNameCn
-  ].filter(Boolean);
+  ].filter(value => value && value !== "-" && value !== "—");
 
-  const isAtFinalDest = (portStr) => {
-    if (!portStr) return !isTransshipment;
-    if (!destCandidates.length) return !isTransshipment;
-    return destCandidates.some((cand) => normalizePortMatch(portStr, cand));
-  };
+  const isAtFinalDest = (...names) => names.some(name =>
+    destCandidates.some(candidate => normalizePortMatch(name, candidate)));
 
   // 1. Real vessel departure & arrival/berth timestamps from official sailing legs
   if (firstLeg?.atd) {
@@ -207,27 +211,26 @@ export function buildOfficialTrackingTimeline({
       detail: [firstLeg.vessel, firstLeg.voyage].filter(Boolean).join(" ") || null
     });
   }
-  if (lastLeg && (lastLeg.ata || lastLeg.atb)) {
+  if (lastLeg?.atb) {
     markStep("berthed", {
-      time: lastLeg.atb || lastLeg.ata,
+      time: lastLeg.atb,
       location: lastLeg.podNameCn || lastLeg.podName || lastLeg.pod || null,
-      detail: lastLeg.atb ? "实际靠泊" : "实际抵港"
+      detail: "实际靠泊"
     });
+  } else if (lastLeg?.ata) {
+    addExtra("ATA", ["实际抵港 (ATA)", lastLeg.podNameCn || lastLeg.podName || lastLeg.pod, lastLeg.ata]);
   }
 
   // 2. Chronological container movement events (when loaded)
-  const evList = Array.isArray(events) ? events : [];
-  for (let i = 0; i < evList.length; i += 1) {
-    const ev = evList[i];
+  for (const ev of Array.isArray(events) ? events : []) {
     const cls = classifyOfficialMovement(ev.movementCode, ev.movementName, ev.movementNameEn);
-    const evPort = ev.portNameCn || ev.portName || null;
-
-    if (cls.isTransshipment) {
-      const label = [ev.movementName || ev.movementNameEn || ev.movementCode, evPort, ev.eventDate].filter(Boolean).join(" · ");
-      if (label && !seenExtra.has(label)) {
-        seenExtra.add(label);
-        extraStatuses.push({ code: ev.movementCode || "TS", text: label, raw: ev });
-      }
+    const evPort = ev.portNameCn || ev.portName || ev.portCode || null;
+    const unconfirmedDischarge = cls.stepKey === "discharged" && isTransshipment &&
+      !(ev.portCode ? isAtFinalDest(ev.portCode) : isAtFinalDest(ev.portName, ev.portNameCn));
+    if (cls.extraCode || unconfirmedDischarge) {
+      const code = cls.extraCode || "IC";
+      const name = ev.movementName || ev.movementNameEn || OFFICIAL_MOVEMENT_CODE_MAP[code].labelCn;
+      addExtra(ev.movementCode || code, [name, evPort, ev.eventDate], ev);
       continue;
     }
 
@@ -240,22 +243,6 @@ export function buildOfficialTrackingTimeline({
       continue;
     }
 
-    if (cls.stepKey === "discharged" && isTransshipment) {
-      // Only mark final destination discharge if event port matches final POD OR no subsequent VL/TS follows
-      const hasLaterLoad = evList.slice(i + 1).some((nextEv) => {
-        const nc = String(nextEv.movementCode || "").toUpperCase();
-        return nc === "VL" || nc === "TS";
-      });
-      if (hasLaterLoad && !isAtFinalDest(ev.portName)) {
-        const label = `${ev.movementName || "中转卸船"}${evPort ? ` · ${evPort}` : ""}`;
-        if (!seenExtra.has(label)) {
-          seenExtra.add(label);
-          extraStatuses.push({ code: ev.movementCode || "IC_TS", text: label, raw: ev });
-        }
-        continue;
-      }
-    }
-
     markStep(cls.stepKey, {
       time: ev.eventDate || null,
       location: evPort,
@@ -266,18 +253,12 @@ export function buildOfficialTrackingTimeline({
   // 3. Container current status summary (always present in searchTrack list3, even before movementDetail)
   const cntrList = Array.isArray(containers) ? containers : [];
   for (const c of cntrList) {
-    const rawStatus = String(c?.status || "").trim();
-    const rawStatusEn = String(c?.statusEn || "").trim();
-    if ((!rawStatus || rawStatus === "—" || rawStatus === "-") && (!rawStatusEn || rawStatusEn === "—" || rawStatusEn === "-")) {
-      continue;
-    }
+    const rawStatus = String(c?.status || "").trim().replace(/^[-—]$/, "");
+    const rawStatusEn = String(c?.statusEn || "").trim().replace(/^[-—]$/, "");
+    if (!rawStatus && !rawStatusEn) continue;
     const cls = classifyOfficialMovement("", rawStatus, rawStatusEn);
-    if (cls.isTransshipment) {
-      const label = `${rawStatus || rawStatusEn}${c.currentPort ? ` · ${c.currentPort}` : ""}`;
-      if (!seenExtra.has(label)) {
-        seenExtra.add(label);
-        extraStatuses.push({ code: "TS", text: label });
-      }
+    if (cls.extraCode || (cls.stepKey === "discharged" && isTransshipment && !isAtFinalDest(c.currentPort))) {
+      addExtra(cls.extraCode || "IC_TS", [rawStatus || rawStatusEn, c.currentPort]);
       continue;
     }
     if (!cls.matched) {
@@ -285,14 +266,6 @@ export function buildOfficialTrackingTimeline({
       if (rawLabel && !seenUnknown.has(rawLabel)) {
         seenUnknown.add(rawLabel);
         unknownStatuses.push(rawLabel);
-      }
-      continue;
-    }
-    if (cls.stepKey === "discharged" && isTransshipment && c.currentPort && !isAtFinalDest(c.currentPort)) {
-      const label = `${rawStatus || rawStatusEn} · ${c.currentPort}`;
-      if (!seenExtra.has(label)) {
-        seenExtra.add(label);
-        extraStatuses.push({ code: "IC_TS", text: label });
       }
       continue;
     }

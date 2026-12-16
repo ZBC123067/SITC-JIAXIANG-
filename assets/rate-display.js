@@ -33,10 +33,8 @@
     };
   }
 
-  function general(dataset, context, agreement) {
-    const market = SitcRates.resolveGeneralRate(dataset, context);
-    if (!agreement || SitcRates.originCode(context) !== "CNSHA") return market;
-    const { destination, etd, lang } = context;
+  function shanghaiContract(context, agreement) {
+    const { destination, etd } = context;
     const start = agreement.validFrom || agreement.valid_from;
     const end = agreement.validTo || agreement.valid_to;
     const base = agreement.rates?.[destination];
@@ -45,15 +43,39 @@
       ...(base?.periods || []).map(row => ({ ...row, destination }))
     ];
     const inactive = agreement.active === false || (start && (!etd || etd < start)) || (end && (!etd || etd > end));
+    if (inactive || (!base && !periods.length)) return null;
+    const contract = SitcRates.resolveGeneralRate({
+      base_rates: base ? { [destination]: base } : {}, base_rate_periods: periods
+    }, { ...context, agreement: true });
+    return hasPrice(contract) ? contract : null;
+  }
+
+  // The live API may expose only the selected selling terms, never a full
+  // published agreement, other destinations, or arbitrary source columns.
+  function shanghaiLane(dataset, query, agreement) {
+    const scope = query.origin === "CNSHA" && route(dataset, query);
+    const contract = scope && shanghaiContract(scope, agreement);
+    if (!contract) return { valid: true, matched: false };
+    const { of, rate20, rate40, lss, lss_included, includes, ft, remark } = contract;
+    const text = value => typeof value === "string" ? value : "";
+    return {
+      valid: true, matched: true, hasRate: true, isAgreement: true, agreementCode: agreement.code,
+      originCode: query.origin, podCode: query.destination, rate20, rate40, of, lss,
+      lss_included: typeof lss_included === "boolean" ? lss_included : null,
+      includes: text(includes), ft: text(ft), remark: text(remark)
+    };
+  }
+
+  function general(dataset, context, agreement) {
+    const market = SitcRates.resolveGeneralRate(dataset, context);
+    if (!agreement || SitcRates.originCode(context) !== "CNSHA") return market;
+    const { lang } = context;
+    const contract = shanghaiContract(context, agreement);
     const invalid = () => ({
       ...market, invalid: true,
       notes: [lang === "en" ? "Agreement does not cover this sailing. Showing market rates." : "协议未覆盖该航次，以下为市场价。", ...market.notes]
     });
-    if (inactive || (!base && !periods.length)) return invalid();
-    const contract = SitcRates.resolveGeneralRate({
-      base_rates: base ? { [destination]: base } : {}, base_rate_periods: periods
-    }, { ...context, agreement: true });
-    if (!hasPrice(contract)) return invalid();
+    if (!contract) return invalid();
     // Keep the two OF sources separate: the old agreement matrix names only 20GP / 40HC.
     const ownLss = typeof contract.lss_included === "boolean" || Object.values(contract.lss || {}).some(hasValue);
     const fees = ownLss ? contract : market;
@@ -112,5 +134,5 @@
     return rows;
   }
 
-  globalThis.SitcRateView = { types, hasPrice, route, general, terms, lssText, exportRows };
+  globalThis.SitcRateView = { types, hasPrice, route, general, shanghaiLane, terms, lssText, exportRows };
 })();

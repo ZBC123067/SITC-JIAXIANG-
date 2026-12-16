@@ -1,4 +1,4 @@
-const CACHE_NAME = "sitc-jiaxiang-18.1.0-shell-v44";
+const CACHE_NAME = "sitc-jiaxiang-18.1.0-shell-v45";
 const homePath = new URL("./", self.location.href).pathname;
 const LEAFLET_PATH = "./assets/vendor/leaflet-1.9.4/";
 const leafletAssetPrefix = new URL(LEAFLET_PATH, self.location.href).pathname;
@@ -16,7 +16,7 @@ const CORE_ASSETS = [
   "./assets/mobile-v2.js?v=18.14",
   "./assets/homepage.css?v=4",
   "./assets/live.css?v=1",
-  "./assets/live-ui.js?v=1",
+  "./assets/live-ui.js?v=2",
   "./assets/live-controls.js",
   "./assets/live-rates.js",
   "./assets/live-schedules.js",
@@ -24,7 +24,7 @@ const CORE_ASSETS = [
   "./assets/live-tracking.js",
   "./assets/tracking-status.js",
   "./assets/intent-search.js",
-  "./assets/voyage-position.js",
+  "./assets/voyage-position.js?v=2",
   "./assets/config/quick-ports.json",
   "./assets/map-place-labels.js?v=2",
   "./assets/homepage-ports.js?v=1",
@@ -34,14 +34,14 @@ const CORE_ASSETS = [
   "./assets/ebooking.js?v=16",
   "./assets/online-booking.js?v=19",
   "./assets/rate-engine.js?v=2",
-  "./assets/rate-display.js?v=2",
+  "./assets/rate-display.js?v=3",
   "./assets/rate-display.css?v=1",
   "./assets/rate-quote.js?v=2",
   "./assets/rate-quote.css?v=1",
   "./assets/admin-rates.js?v=3",
   "./assets/admin-rates.css?v=2",
   "./assets/rate-import.js?v=2",
-  "./assets/rate-import.css?v=3",
+  "./assets/rate-import.css?v=4",
   "./assets/booking-query.js?v=2",
   "./assets/sitc-booking-clipboard.js?v=3",
   "./assets/assistant-backup.js?v=1",
@@ -67,7 +67,7 @@ const CORE_ASSETS = [
   LEAFLET_PATH + "images/marker-icon.png",
   LEAFLET_PATH + "images/marker-shadow.png",
   "./assets/admin.js?v=30",
-  "./assets/admin-agreement-import.js?v=1",
+  "./assets/admin-agreement-import.js?v=2",
   "./assets/admin-ilog.css?v=24",
   "./assets/admin-ilog.js?v=20",
   "./assets/ilog-connection-fields.js",
