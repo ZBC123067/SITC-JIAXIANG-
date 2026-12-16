@@ -30,7 +30,8 @@
     let section = "general";
     let ports = [], rows = [], current;
     const isSpecial = () => section === "special";
-    const port = key => getDraft().ports?.[key] || {};
+    let origin = "CNSHA", portMap = {};
+    const port = key => portMap[key] || {};
     const name = key => port(key).zh || key;
     const code = key => port(key).code || key;
     function refresh() {
@@ -42,7 +43,11 @@
       data.reefer_rate_periods ||= [];
       data.container_specs = { ...engine.defaultSpecs(), ...data.container_specs };
       data.special_weight_tiers = { ...engine.defaultTiers(), ...data.special_weight_tiers };
-      ports = (data.destination_groups || []).flatMap(group => group.ports.map(destination => ({
+      portMap = engine.ratePorts(data, origin);
+      const groups = origin === "CNSHA" ? data.destination_groups || [] : Object.keys(portMap).map(key => ({
+        zh: portMap[key].area || key.slice(0, 2), ports: [key]
+      }));
+      ports = groups.flatMap(group => group.ports.map(destination => ({
         destination, region: group.zh, terms: [destination, group.zh, group.en, name(destination), code(destination), port(destination).en].join(" ")
       })));
       render();
@@ -64,9 +69,9 @@
       const data = getDraft();
       const periods = isSpecial() ? data.special_rate_periods : data.base_rate_periods;
       const all = ports.flatMap(p => {
-        const found = periods.filter(r => r.destination === p.destination)
+        const found = periods.filter(r => engine.originCode(r) === origin && r.destination === p.destination)
           .sort((a, b) => (b.valid_from || "").localeCompare(a.valid_from || ""));
-        const base = !isSpecial() && data.base_rates[p.destination];
+        const base = origin === "CNSHA" && !isSpecial() && data.base_rates[p.destination];
         if (base) found.push(base);
         if (!found.length) found.push(null);
         return found.map(rate => ({ ...p, rate, base: Boolean(base && base === rate) }));
@@ -305,6 +310,7 @@
       } else {
         const rate = record.rate || {};
         title = copy ? "新增价格期" : (record.rate ? "编辑" : "新增") + (special ? "特种箱价" : "普箱运价");
+        title += " · " + engine.originPorts[origin].zh + "起运";
         content = priceForm(copy ? { ...rate, valid_from: today(), valid_to: null, source: "" } : rate);
       }
       form.innerHTML = `<div class="r-top"><div><h2 id="ratesEditorTitle">${esc(title)}</h2>
@@ -422,7 +428,7 @@
     function readRate() {
       const original = current.rate || {};
       const rate = {
-        ...original, destination:input("destination").dataset.port,
+        ...original, origin_code:origin, destination:input("destination").dataset.port,
         valid_from:value("valid_from") || null, valid_to:value("valid_to") || null,
         service:value("service"), delivery:value("delivery"), commodity:value("commodity"),
         via:value("route") === "transit" ? input("via").dataset.port : value("route"),
@@ -483,8 +489,8 @@
       if (!rate) return;
       const data = getDraft();
       const periods = isSpecial() ? data.special_rate_periods : data.base_rate_periods;
-      const base = !isSpecial() && !rate.valid_to && !matchKeys.slice(1).some(key => rate[key]);
-      const conflict = existing => (current.copy || current.rate !== existing) &&
+      const base = origin === "CNSHA" && !isSpecial() && !rate.valid_to && !matchKeys.slice(1).some(key => rate[key]);
+      const conflict = existing => engine.originCode(existing) === origin && (current.copy || current.rate !== existing) &&
         matchKeys.every(k => SitcRates.normalizeCondition(k, existing[k]) === SitcRates.normalizeCondition(k, rate[k])) &&
         (!isSpecial() || rate.applies_to.some(f => (existing.applies_to || ["FR","OT"]).includes(f)));
       const oldBase = data.base_rates[rate.destination];
@@ -577,7 +583,7 @@
         dataset: getDraft(), allowRouteEdit:true, preview:true,
         type:section === "general" ? "20GP" : r.applies_to?.length === 1 && r.applies_to[0] === "OT" ? "20OT" : "20FR",
         context: {
-          destination:row?.destination || "", service:r.service, via:r.via, delivery:r.delivery, commodity:r.commodity,
+          origin_code:origin, destination:row?.destination || "", service:r.service, via:r.via, delivery:r.delivery, commodity:r.commodity,
           lang:"zh", etd:r.valid_from > date ? r.valid_from : r.valid_to && r.valid_to < date ? r.valid_to : date
         }
       });
@@ -596,6 +602,11 @@
         section = button.dataset.market;
         render();
       };
+    });
+    $("ratesOrigin").addEventListener("change", event => {
+      origin = event.target.value;
+      search.value = "";
+      refresh();
     });
     search.addEventListener("input",renderRates);
     onlySet.onchange = renderRates;

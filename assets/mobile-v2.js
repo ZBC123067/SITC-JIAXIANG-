@@ -70,12 +70,14 @@
     }
   };
 
-  // Keep the two core services explicit in the mobile tab bar. The underlying
+  // Keep the core services explicit in the mobile tab bar. The underlying
   // page views stay shared with desktop, so no separate mobile data path exists.
   I18N.zh.search = "\u8239\u671f\u4e0e\u8fd0\u4ef7";
   I18N.zh.tracking = "\u63d0\u5355\u8ddf\u8e2a";
   I18N.en.search = "Schedules";
   I18N.en.tracking = "B/L Tracking";
+  I18N.zh.vessel = "船舶动态";
+  I18N.en.vessel = "Vessels";
 
   function langKey() {
     return document.documentElement.lang.toLowerCase().startsWith("zh") ? "zh" : "en";
@@ -122,6 +124,7 @@
       </div>
       <nav class="mobile-primary-nav" id="mobilePrimaryNav" aria-label="Primary services">
         <button class="mobile-primary-tab active" type="button" data-mobile-action="search">${icon("search")}<span data-mobile-label="search"></span></button>
+        <button class="mobile-primary-tab" type="button" data-mobile-action="vessel">${icon("map")}<span data-mobile-label="vessel"></span></button>
         <button class="mobile-primary-tab" type="button" data-mobile-action="tracking">${icon("tracking")}<span data-mobile-label="tracking"></span></button>
       </nav>`;
 
@@ -254,9 +257,9 @@
     lastMobileScreen = screen;
     document.body.dataset.mobileScreen = screen;
 
-    if (screen === "tracking") {
-      switchLegacyView("tracking");
-      setActiveTab("tracking");
+    if (screen === "tracking" || screen === "vessel") {
+      switchLegacyView(screen);
+      setActiveTab(screen);
     } else {
       switchLegacyView("schedule");
       setActiveTab(screen === "booking" ? "booking" : "search");
@@ -352,7 +355,8 @@
         document.querySelector(".workspace-body")?.scrollTo({ top: 0, behavior: "smooth" });
         break;
       case "tracking":
-        setMobileScreen("tracking");
+      case "vessel":
+        setMobileScreen(action);
         break;
       case "booking": {
         // The legacy booking action needs a selected sailing in the schedule view.
@@ -437,7 +441,9 @@
       button.addEventListener("click", () => {
         if (!mobileQuery.matches) return;
         const view = button.dataset.view;
-        setActiveTab(view === "tracking" ? "tracking" : "search");
+        lastMobileScreen = view === "schedule" ? "search" : view;
+        document.body.dataset.mobileScreen = lastMobileScreen;
+        setActiveTab(lastMobileScreen);
       });
     });
 
@@ -496,7 +502,7 @@
       const accountObserver = new MutationObserver(() => {
         if (!accountBackdrop.classList.contains("show") && mobileQuery.matches) {
           const legacyActive = document.querySelector(".nav-tab.active")?.dataset.view;
-          setActiveTab(legacyActive === "tracking" ? "tracking" : "search");
+          setActiveTab(legacyActive === "schedule" ? "search" : legacyActive);
         }
       });
       accountObserver.observe(accountBackdrop, { attributes: true, attributeFilter: ["class"] });
@@ -518,7 +524,7 @@
   function registerServiceWorker() {
     if (!("serviceWorker" in navigator) || location.protocol === "file:") return;
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("./service-worker.js?v=18.5", { updateViaCache: "none" }).catch((error) => {
+      navigator.serviceWorker.register("./service-worker.js?v=18.6", { updateViaCache: "none" }).catch((error) => {
         console.warn("SITC JIAXIANG Booking service worker registration failed", error);
       });
     });

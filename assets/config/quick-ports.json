@@ -1,0 +1,94 @@
+{
+  "version": "p10-r3.1",
+  "description": "Quick origin port chips derived from server/data/port-coordinates.json (Malaysia with longitude > 108E + Shanghai). Edit this file to adjust featured quick chips.",
+  "quick_origins": [
+    {
+      "code": "MYKCH",
+      "label": "古晋",
+      "label_en": "Kuching",
+      "region": "east-malaysia",
+      "featured": true,
+      "snapshot_active": true
+    },
+    {
+      "code": "MYBTU",
+      "label": "民都鲁",
+      "label_en": "Bintulu",
+      "region": "east-malaysia",
+      "featured": true,
+      "snapshot_active": true
+    },
+    {
+      "code": "MYBKI",
+      "label": "亚庇",
+      "label_en": "Kota Kinabalu",
+      "region": "east-malaysia",
+      "featured": true,
+      "snapshot_active": true
+    },
+    {
+      "code": "CNSHA",
+      "label": "上海",
+      "label_en": "Shanghai",
+      "region": "shanghai",
+      "featured": true,
+      "snapshot_active": true
+    },
+    {
+      "code": "MYSBW",
+      "label": "诗巫",
+      "label_en": "Sibu",
+      "region": "east-malaysia",
+      "featured": false,
+      "snapshot_active": false
+    },
+    {
+      "code": "MYMYY",
+      "label": "美里",
+      "label_en": "Miri",
+      "region": "east-malaysia",
+      "featured": false,
+      "snapshot_active": false
+    },
+    {
+      "code": "MYLAB",
+      "label": "纳闽",
+      "label_en": "Labuan",
+      "region": "east-malaysia",
+      "featured": false,
+      "snapshot_active": false
+    },
+    {
+      "code": "MYSDK",
+      "label": "山打根",
+      "label_en": "Sandakan",
+      "region": "east-malaysia",
+      "featured": false,
+      "snapshot_active": false
+    },
+    {
+      "code": "MYTWU",
+      "label": "斗湖",
+      "label_en": "Tawau",
+      "region": "east-malaysia",
+      "featured": false,
+      "snapshot_active": false
+    },
+    {
+      "code": "MYSAM",
+      "label": "沙马拉朱",
+      "label_en": "Samalaju",
+      "region": "east-malaysia",
+      "featured": false,
+      "snapshot_active": false
+    }
+  ],
+  "quick_destinations": [
+    { "code": "CNSHA", "label": "上海", "label_en": "Shanghai" },
+    { "code": "MYKCH", "label": "古晋", "label_en": "Kuching" },
+    { "code": "MYBTU", "label": "民都鲁", "label_en": "Bintulu" },
+    { "code": "MYBKI", "label": "亚庇", "label_en": "Kota Kinabalu" },
+    { "code": "CNSHK", "label": "蛇口", "label_en": "Shekou" },
+    { "code": "CNTAO", "label": "青岛", "label_en": "Qingdao" }
+  ]
+}

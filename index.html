@@ -1451,7 +1451,7 @@
   }
 }
   </style>
-  <link rel="stylesheet" href="./assets/mobile-v2.css?v=18.10" />
+  <link rel="stylesheet" href="./assets/mobile-v2.css?v=18.11" />
   <link rel="stylesheet" href="./assets/online-booking.css?v=26" />
   <link rel="stylesheet" href="./assets/ebooking.css?v=8" />
   <style id="mobileEmergencyLayout">
@@ -1501,6 +1501,8 @@
   <link rel="stylesheet" href="./assets/homepage.css?v=4" />
   <link rel="stylesheet" href="./assets/rate-display.css?v=1" />
   <link rel="stylesheet" href="./assets/rate-quote.css?v=1" />
+  <link rel="stylesheet" href="./assets/live.css?v=1" />
+  <link rel="modulepreload" href="./assets/live-ui.js?v=1" />
 </head>
 <body>
   <main class="app">
@@ -1514,6 +1516,7 @@
 
       <nav class="nav-tabs" aria-label="功能切换">
         <button class="nav-tab active" type="button" data-view="schedule" data-i18n="scheduleTab" aria-pressed="true">船期与运价</button>
+        <button class="nav-tab" type="button" data-view="vessel" data-i18n="vesselTab" aria-pressed="false">船舶动态</button>
         <button class="nav-tab" type="button" data-view="tracking" data-i18n="trackingTab" aria-pressed="false">提单跟踪</button>
       </nav>
 
@@ -1627,6 +1630,11 @@
       </header>
 
       <div class="workspace-body">
+        <fieldset id="scheduleSources" class="live-choice" hidden>
+          <legend data-i18n="scheduleSourceLegend">船期来源</legend>
+          <label><input type="radio" name="schedule-source" value="schedule" checked><span data-i18n="publishedSource">上海发布船期</span></label>
+          <label><input type="radio" name="schedule-source" value="live"><span data-i18n="liveSource">SITC 实时查询</span></label>
+        </fieldset>
         <section class="view active" id="scheduleView">
           <div class="query-card schedule-query-card">
             <form id="scheduleForm">
@@ -1745,88 +1753,9 @@
           <div class="schedule-list" id="scheduleList"></div>
         </section>
 
-        <section class="view" id="trackingView">
-          <div class="query-card">
-            <form id="trackingForm">
-              <div class="field">
-                <label for="blInput" data-i18n="blNo">提单号 B/L No.</label>
-                <div class="track-search">
-                  <div class="field-shell">
-                    <svg class="field-icon" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"/></svg>
-                    <input id="blInput" value="SITBBNGG261003" autocomplete="off" />
-                  </div>
-                  <button class="primary" type="submit" data-i18n="track">查询</button>
-                </div>
-              </div>
-              <p class="helper" data-i18n="blExamples">可查询：SITBBNGG261003、SITBBSMG261002</p>
-            </form>
-
-            <div class="tracking-batch-card">
-              <div class="tracking-batch-head">
-                <div class="tracking-batch-title">
-                  <span class="tracking-batch-icon">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5zM15 3v5h5M8 12h8M8 16h8"/><path d="M12 9v10"/></svg>
-                  </span>
-                  <span class="tracking-batch-copy">
-                    <strong data-i18n="batchBlTitle">批量提单查询导出</strong>
-                    <small data-i18n="batchBlHint">每行一个提单号，也支持空格、逗号或分号分隔；最多 50 个。</small>
-                  </span>
-                </div>
-                <span class="tracking-batch-count" id="batchBlCount">0 / 50</span>
-              </div>
-              <textarea class="tracking-batch-input" id="batchBlInput" rows="5" spellcheck="false" autocomplete="off" data-i18n-placeholder="batchBlPlaceholder" placeholder="例如：&#10;SITBBNGG261003&#10;SITBBSMG261002"></textarea>
-              <div class="tracking-batch-actions">
-                <button class="data-export-button tracking-batch-export" id="exportBatchTrackingExcelButton" type="button">
-                  <span class="data-export-icon">
-                    <svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM15 3v5h5M8 12h8M8 16h8"/><path d="M12 9v10"/></svg>
-                  </span>
-                  <span class="data-export-copy"><strong data-i18n="batchBlExport">批量查询并导出 Excel</strong><small data-i18n="batchBlExportHint">不在网页展开结果，直接生成跟踪明细表</small></span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div id="trackingResult" class="hidden">
-            <div class="progress-card">
-              <div class="progress-title">
-                <strong data-i18n="cargoProgress">货物进度</strong>
-                <span id="trackUpdated">数据来自截图演示</span>
-              </div>
-              <div class="progress-rail" id="progressRail"></div>
-            </div>
-
-            <div class="track-summary" id="trackSummary"></div>
-
-            <div class="track-section">
-              <strong data-i18n="routeNodes">运输节点</strong>
-              <div class="track-route-list" id="trackRouteList"></div>
-            </div>
-
-            <div class="track-section">
-              <strong data-i18n="sailingInfo">船期信息</strong>
-              <div class="table-wrap">
-                <table class="sailing-table">
-                  <thead><tr>
-                    <th>Vessel</th><th>Voyage</th><th>POL</th><th>ETD</th><th>ATD</th><th>POD</th><th>ETA</th><th>ATA / ETB</th>
-                  </tr></thead>
-                  <tbody id="sailingBody"></tbody>
-                </table>
-              </div>
-            </div>
-
-            <div class="track-section">
-              <strong data-i18n="containerInfo">集装箱信息</strong>
-              <div class="table-wrap">
-                <table class="container-table">
-                  <thead><tr>
-                    <th>#</th><th>Container No</th><th>Seal No</th><th>Voyage</th><th>Type</th><th>Qty</th><th>Measurement</th><th>Gross Weight</th><th>Current Status</th>
-                  </tr></thead>
-                  <tbody id="containerBody"></tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        </section>
+        <section class="view live-panel" id="liveView"></section>
+        <section class="view live-panel" id="vesselView"></section>
+        <section class="view live-panel" id="trackingView"></section>
       </div>
     </section>
 
@@ -2437,9 +2366,9 @@
   <script src="./assets/assistant-review.js?v=12"></script>
   <script src="./assets/ebooking-registration.js?v=1"></script>
   <script src="./assets/ebooking.js?v=16"></script>
-  <script src="./assets/rate-engine.js?v=1"></script>
-  <script src="./assets/rate-display.js?v=1"></script>
-  <script src="./assets/rate-quote.js?v=1"></script>
+  <script src="./assets/rate-engine.js?v=2"></script>
+  <script src="./assets/rate-display.js?v=2"></script>
+  <script src="./assets/rate-quote.js?v=2"></script>
   <script src="./assets/online-booking.js?v=19"></script>
   <script>
   (async () => {
@@ -2459,42 +2388,9 @@
     let rateDataset = { ports:{}, destination_groups:[], base_rates:{}, base_rate_periods:[] };
     const rateView = window.SitcRateView;
 
-    const BLS = {
-      SITBBNGG261003:{
-        blNo:"SITBBNGG261003",pol:"Bintulu",final:"Nagoya",currentStep:3,currentLabel:"等待靠泊 / Arrived Shekou",
-        routePorts:["Bintulu","Shekou","Nagoya"],
-        sailing:[
-          {vessel:"SITC RIZHAO",voyage:"2619N",pol:"BINTULU",scheduleETD:"2026-07-21",atd:"2026-07-25 20:24",pod:"SHEKOU",scheduleETA:"2026-07-25",ata:"2026-07-30 17:12",etb:"2026-08-01 11:00"},
-          {vessel:"SITC JIANGSU",voyage:"2619N",pol:"SHEKOU",scheduleETD:"2026-07-30",atd:"2026-08-02 12:00",pod:"NAGOYA",scheduleETA:"2026-08-03",ata:"-",etb:"2026-08-06 20:00"}
-        ],
-        containers:[
-          {no:"TRHU8782271",seal:"SITR780637",voyage:"STRZ2619N",type:"40HC",qty:"18.0",measurement:"29.004",gross:"23600",status:"Bintulu - Loaded Onto Vessel"},
-          {no:"FFAU7722883",seal:"SITR780636",voyage:"STRZ2619N",type:"40HC",qty:"19.0",measurement:"28.79",gross:"23650",status:"Bintulu - Loaded Onto Vessel"}
-        ]
-      },
-      SITBBSMG261002:{
-        blNo:"SITBBSMG261002",pol:"Bintulu",final:"Shimizu",currentStep:3,currentLabel:"等待靠泊 / Arrived Shekou",
-        routePorts:["Bintulu","Shekou","Shanghai","Shimizu"],
-        sailing:[
-          {vessel:"SITC RIZHAO",voyage:"2619N",pol:"BINTULU",scheduleETD:"2026-07-21",atd:"2026-07-25 20:24",pod:"SHEKOU",scheduleETA:"2026-07-25",ata:"2026-07-30 17:12",etb:"2026-08-01 11:00"},
-          {vessel:"—",voyage:"2625N",pol:"SHEKOU",scheduleETD:"2026-08-09",atd:"2026-08-11 11:00",pod:"SHANGHAI",scheduleETA:"2026-08-11",ata:"-",etb:"2026-08-14 20:00"},
-          {vessel:"SITC SHENZHEN",voyage:"2617N",pol:"SHANGHAI",scheduleETD:"2026-08-08",atd:"-",pod:"SHIMIZU",scheduleETA:"2026-08-13",ata:"-",etb:"-"}
-        ],
-        containers:[
-          {no:"TIIU5756042",seal:"SITR780630",voyage:"STRZ2619N",type:"40HC",qty:"16.0",measurement:"29.073",gross:"24060",status:"Bintulu - Loaded Onto Vessel"},
-          {no:"FFAU5304246",seal:"SITR780631",voyage:"STRZ2619N",type:"40HC",qty:"16.0",measurement:"28.418",gross:"23710",status:"Bintulu - Loaded Onto Vessel"},
-          {no:"CAAU9893829",seal:"SITR780633",voyage:"STRZ2619N",type:"40HC",qty:"13.0",measurement:"28.871",gross:"23130",status:"Bintulu - Loaded Onto Vessel"},
-          {no:"TIIU4588962",seal:"SITR780635",voyage:"STRZ2619N",type:"40HC",qty:"13.0",measurement:"29.133",gross:"23560",status:"Bintulu - Loaded Onto Vessel"},
-          {no:"TIIU5273173",seal:"SITR780634",voyage:"STRZ2619N",type:"40HC",qty:"18.0",measurement:"29.214",gross:"23500",status:"Bintulu - Loaded Onto Vessel"},
-          {no:"FFAU4186489",seal:"SITR780638",voyage:"STRZ2619N",type:"40HC",qty:"19.0",measurement:"28.683",gross:"23380",status:"Bintulu - Loaded Onto Vessel"},
-          {no:"FFAU7488029",seal:"SITR780632",voyage:"STRZ2619N",type:"40HC",qty:"18.0",measurement:"28.614",gross:"23150",status:"Bintulu - Loaded Onto Vessel"}
-        ]
-      }
-    };
-
     const TEXT = {
       zh:{
-        scheduleTab:"船期与运价",trackingTab:"提单跟踪",smart:"智能航运查询",
+        scheduleTab:"船期与运价",trackingTab:"提单跟踪",vesselTab:"船舶动态",scheduleSourceLegend:"船期来源",publishedSource:"上海发布船期",liveSource:"SITC 实时查询",smart:"智能航运查询",
         darkMode:"深色模式",englishLanguage:"使用英语",featureNavigation:"功能切换",clearAgreement:"清除协议号",agreementPlaceholder:"输入客户协议号",
         origin:"起运港",destination:"目的港",departureDate:"起始日期",agreementNo:"协议号（选填）",
         dataExport:"导出 Excel",exportScope:"全部目的港",rateSheet:"运价表",scheduleSheet:"船期表",scheduleExportHint:"直达及中转",
@@ -2503,7 +2399,7 @@
         agreementExcelDownloaded:"协议价 Excel 已下载",publicTariffExcelDownloaded:"公开表价 Excel 已下载",
         searchSchedule:"查询船期与运价",clear:"清除",viewAgreementExamples:"查看演示协议号与说明",agreementHelp:"留空查市场价，填写有效协议号查协议价。",
         availableSchedules:"可用船期",mapReady:"地图已就绪，可拖动和缩放",searching:"正在显示所选航线…",routeShown:"已显示所选航线",
-        blNo:"提单号 B/L No.",track:"查询",blExamples:"可查询：SITBBNGG261003、SITBBSMG261002",batchBlTitle:"批量提单查询导出",batchBlHint:"每行一个提单号，也支持空格、逗号或分号分隔；最多 50 个。",batchBlPlaceholder:"例如：\nSITBBNGG261003\nSITBBSMG261002",batchBlExport:"批量查询并导出 Excel",batchBlExportHint:"不在网页展开结果，直接生成跟踪明细表",batchBlEmpty:"请先输入至少一个提单号",batchBlTooMany:"最多只能批量查询 50 个提单号",batchBlDownloaded:"批量提单跟踪 Excel 已下载",cargoProgress:"货物进度",
+
         routeNodes:"运输节点",rateTerms:"运价包含与条款",schedulePlan:"船期方案",sailingInfo:"船期信息",containerInfo:"集装箱信息",copyQuote:"复制报价",fitRoute:"查看完整航线",
         customerLogin:"客户登录",ilogWriteback:"ILOG",ilogWritebackIntro:"按正式 SITC 订舱号读取补料，预检后写入 iLog。需使用管理员账号登录。",customerAccount:"客户账户",customerBookingAccount:"客户订舱账户",sitcAccountLabel:"账户",sitcAccountHelp:"SITC 官网的登录账户，例如 ABC0123。",sitcPasswordHelp:"SITC 官网的登录密码，只用于在官网登录，本站不保存。出现滑块验证时按提示完成。",signedInNote:"网上订舱只显示这个 SITC 账户的订舱，不能绑定或切换到其他账户。",openOnlineBooking:"打开网上订舱",showPassword:"显示密码",hidePassword:"隐藏密码",signingIn:"正在 SITC 官网登录…",sliderNeeded:"请在打开的 SITC 页面完成滑块验证。",signInUnavailable:"暂时无法连接登录服务，请稍后重试。",sitcVerified:"已通过 SITC 官网登录验证",noSitcAccount:"还没有 SITC 账户？",registerOnSitc:"注册",sitcAccountRequired:"请填写 SITC 账户。",sitcAccountInvalid:"SITC 账户为 2–64 位字母、数字或 . _ @ -，与官网登录账户一致。",sitcPasswordRequired:"请填写密码。",signInIncomplete:"SITC 登录未完成，请重新登录。",customerAuthNote:"查询船期和运价不需要登录。首次用 SITC 账户在官网登录通过即完成注册，网上订舱只显示该账户自己的订舱。",loginAndSettings:"SITC 账户登录",customerAccountIntro:"用 SITC 官网（ebusiness.sitcline.com）的账户和密码登录。登录的账户就是你绑定的 SITC 账户。",login:"登录",register:"注册",companyName:"客户公司名称 *",loginEmail:"登录邮箱 *",password:"密码",customerCode:"客户英文缩写 *",senderEmail:"订舱发件人 / Reply-To 邮箱 *",customerCcEmails:"客户抄送邮箱（可多个）",defaultShipper:"默认发货人抬头",senderSafetyNote:"为保证邮件通过 SPF/DKIM 验证，系统使用已验证域名发信，并把客户设置邮箱设为 Reply-To；所有客户与船司抄送人都会收到邮件并可直接“回复全部”。",signOut:"退出登录",saveSettings:"保存设置",loginRequired:"登录后将自动继续刚才的操作。",loginBeforeSubmit:"提交订舱前需要登录并完成邮箱设置",cloudLoginRequired:"客户登录需要先配置 Supabase 云端服务",loginSuccess:"登录成功",signupSuccess:"注册成功，请检查邮箱完成验证后登录",profileSaved:"客户邮件设置已保存",completeProfileFirst:"请先完整填写并保存客户邮件设置",invalidEmails:"请检查邮箱格式，多个邮箱请用换行或逗号分隔",temporaryBl:"临时 B/L 号",bookNow:"一键订舱",bookingRequest:"站内订舱申请",bookingPending:"站内订舱申请功能待开发",oneClickBooking:"一键订舱",bookingIntro:"填写箱量、货物和联系人资料。申请将附上所选船期、运价和条款，供业务人员确认。",bookingTemplate:"订舱模板",templateHint:"保存常用资料，下次只修改变化内容",loadTemplate:"使用模板",deleteTemplate:"删除",saveTemplate:"保存为模板",containerTypeQty:"箱型与箱量",containerHint:"可同时申请多种箱型",addContainer:"＋ 添加箱型",cargoDetails:"货物资料",shipperName:"发货人公司名称",cargoName:"货物品名",grossWeight:"总毛重",contactDetails:"联系人资料",contactHint:"用于订舱确认及异常联系",contactName:"联系人",contactPhone:"联系电话",contactEmail:"联系邮箱",bookingRemarks:"备注（选填）",bookingConfirm:"我确认以上资料正确，并接受页面显示的运价和条款以最终业务确认为准。",cancel:"取消",submitBooking:"提交站内申请",noScheduleBooking:"请先在左侧选择一个具体船期",templateSaved:"订舱模板已保存",templateLoaded:"模板已载入",templateDeleted:"模板已删除",templateNameRequired:"请输入模板名称",bookingRequired:"请按字段下方的提示修正资料，再提交申请。",bookingSubmitting:"正在提交订舱申请…",bookingSavedEmailSent:"订舱申请已提交，邮件已发送",bookingSavedEmailFailed:"订舱申请已保存，但邮件发送失败，请记录申请号",bookingSavedEmailNotConfigured:"订舱申请已保存，但邮件服务尚未配置",bookingLocalOnly:"云端尚未配置，订舱草稿已保存在本机，邮件未发送",bookingEstimate:"预计 OF",bookingPerContainer:"单箱 OF",bookingNumber:"订舱申请号",temporaryBlResult:"临时 B/L",bookingSuccess:"提交成功",selectTemplate:"选择已保存模板",newTemplate:"不使用模板",removeContainer:"删除",
         customerRememberSignIn:"记住登录。首次注册时在本浏览器加密暂存账号和密码。",customerForgetSignIn:"清除记住的账号",customerSignOutFailed:"暂时无法退出，请重试。",
@@ -2522,7 +2418,7 @@
         cloudOnline:"云端数据已同步",cloudFallback:"云端未配置，显示本地公开数据",cloudError:"云端连接失败，显示本地公开数据",agreementPending:"点击查询以验证协议号",agreementChecking:"正在验证协议号…",adminPortal:"管理员后台",direct:"直达",transit:"次中转",sample:"截图演示数据"
       },
       en:{
-        scheduleTab:"Schedules & Rates",trackingTab:"B/L Tracking",smart:"Smart shipping search",
+        scheduleTab:"Schedules & Rates",trackingTab:"B/L Tracking",vesselTab:"Vessel calls",scheduleSourceLegend:"Schedule source",publishedSource:"Shanghai schedules",liveSource:"Live SITC search",smart:"Smart shipping search",
         darkMode:"Dark mode",englishLanguage:"Use English",featureNavigation:"Services",clearAgreement:"Clear agreement number",agreementPlaceholder:"Agreement no.",
         origin:"Origin",destination:"Destination",departureDate:"Start date",agreementNo:"Agreement No. (optional)",
         dataExport:"Export to Excel",exportScope:"All destinations",rateSheet:"Rates",scheduleSheet:"Schedules",scheduleExportHint:"Direct & via hubs",
@@ -2531,7 +2427,7 @@
         agreementExcelDownloaded:"Agreement rate Excel downloaded",publicTariffExcelDownloaded:"Public tariff Excel downloaded",
         searchSchedule:"Search schedules & rates",clear:"Clear",viewAgreementExamples:"View demo agreements and notes",agreementHelp:"Leave blank for market rates. Enter a number for contract rates.",
         availableSchedules:"Available schedules",mapReady:"Map ready — drag and zoom",searching:"Displaying the selected route…",routeShown:"Selected route displayed",
-        blNo:"B/L No.",track:"Track",blExamples:"Try: SITBBNGG261003 or SITBBSMG261002",batchBlTitle:"Batch B/L tracking export",batchBlHint:"Enter one B/L per line, or separate them with spaces, commas or semicolons. Maximum 50.",batchBlPlaceholder:"Example:\nSITBBNGG261003\nSITBBSMG261002",batchBlExport:"Query and export Excel",batchBlExportHint:"Results are exported directly without expanding them on the page",batchBlEmpty:"Enter at least one B/L number",batchBlTooMany:"A maximum of 50 B/L numbers can be queried at once",batchBlDownloaded:"Batch B/L tracking Excel downloaded",cargoProgress:"Cargo progress",
+
         routeNodes:"Transport nodes",rateTerms:"Rate inclusions & terms",schedulePlan:"Sailing option",sailingInfo:"Sailing information",containerInfo:"Container information",copyQuote:"Copy quote",fitRoute:"Fit full route",
         customerLogin:"Customer login",ilogWriteback:"ILOG",ilogWritebackIntro:"Read the booking details by the official SITC booking number, run the checks, then write them to iLog. Sign in with an admin account.",customerAccount:"Customer account",customerBookingAccount:"Customer booking account",sitcAccountLabel:"Account",sitcAccountHelp:"Your sign-in account on the SITC site, for example ABC0123.",sitcPasswordHelp:"Your SITC site password. It is used only to sign in on the SITC site and is never stored here. Complete the slider check if SITC shows one.",signedInNote:"Online booking shows only this SITC account's bookings. Other accounts cannot be bound or switched to.",openOnlineBooking:"Open online booking",showPassword:"Show password",hidePassword:"Hide password",signingIn:"Signing in on the SITC site…",sliderNeeded:"Complete the slider check on the SITC page that opened.",signInUnavailable:"Could not reach the sign-in service. Please try again shortly.",sitcVerified:"Verified on the SITC official site",noSitcAccount:"No SITC account yet?",registerOnSitc:"Register",sitcAccountRequired:"Enter your SITC account.",sitcAccountInvalid:"Use 2–64 letters, digits or . _ @ -, exactly as on the SITC site.",sitcPasswordRequired:"Enter your password.",signInIncomplete:"SITC sign-in was not completed. Please sign in again.",customerAuthNote:"Schedule and rate searches do not require sign-in. Your first successful sign-in on the SITC site registers you; online booking shows only that account's bookings.",loginAndSettings:"Sign in with your SITC account",customerAccountIntro:"Use the account and password of the SITC site (ebusiness.sitcline.com). The account you sign in with is your bound SITC account.",login:"Sign in",register:"Register",companyName:"Customer company name *",loginEmail:"Login email *",password:"Password",customerCode:"Customer code *",senderEmail:"Booking sender / Reply-To email *",customerCcEmails:"Customer CC emails",defaultShipper:"Default shipper name",senderSafetyNote:"To pass SPF/DKIM checks, SITC One sends from a verified domain and uses the customer email as Reply-To. Customer and carrier recipients can use Reply All for subsequent communication.",signOut:"Sign out",saveSettings:"Save settings",loginRequired:"Sign in to continue where you left off.",loginBeforeSubmit:"Sign in and complete email settings before submission",cloudLoginRequired:"Customer login requires Supabase cloud configuration",loginSuccess:"Signed in",signupSuccess:"Registration completed. Check your email to confirm the account, then sign in.",profileSaved:"Customer email settings saved",completeProfileFirst:"Complete and save the customer email settings first",invalidEmails:"Check the email format. Separate multiple addresses by commas or new lines.",temporaryBl:"Temporary B/L",bookNow:"Book now",bookingRequest:"Booking request",bookingPending:"Booking requests are under development",oneClickBooking:"One-click booking",bookingIntro:"Enter the container, cargo and contact details. The selected sailing, rates and terms will be included for review.",bookingTemplate:"Booking template",templateHint:"Save repeated cargo details and edit only what changes",loadTemplate:"Use template",deleteTemplate:"Delete",saveTemplate:"Save template",containerTypeQty:"Container type & quantity",containerHint:"Multiple container types are supported",addContainer:"＋ Add type",cargoDetails:"Cargo details",shipperName:"Shipper company name",cargoName:"Commodity",grossWeight:"Total gross weight",contactDetails:"Contact details",contactHint:"Used for booking confirmation and exceptions",contactName:"Contact person",contactPhone:"Phone number",contactEmail:"Contact email",bookingRemarks:"Remarks (optional)",bookingConfirm:"I confirm the information above and understand that rates and terms remain subject to final business confirmation.",cancel:"Cancel",submitBooking:"Submit booking request",noScheduleBooking:"Select a specific sailing first",templateSaved:"Booking template saved",templateLoaded:"Template loaded",templateDeleted:"Template deleted",templateNameRequired:"Enter a template name",bookingRequired:"Review the highlighted fields before submitting your request.",bookingSubmitting:"Submitting booking request…",bookingSavedEmailSent:"Booking submitted and email sent",bookingSavedEmailFailed:"Booking saved, but email delivery failed. Keep the request number.",bookingSavedEmailNotConfigured:"Booking saved, but email delivery is not configured",bookingLocalOnly:"Cloud is not configured. The booking draft was saved locally and no email was sent.",bookingEstimate:"Estimated OF",bookingPerContainer:"OF per container",bookingNumber:"Booking request No.",temporaryBlResult:"Temporary B/L",bookingSuccess:"Submitted",selectTemplate:"Select a saved template",newTemplate:"No template",removeContainer:"Remove",
         customerRememberSignIn:"Remember my sign-in. Encrypt and save my account and password in this browser until registration is complete.",customerForgetSignIn:"Forget saved account",customerSignOutFailed:"Could not sign out. Please try again.",
@@ -2613,25 +2509,13 @@
     TEXT.en.noScheduleAfterDateHint="Change the date or check SITC for later departures.";
     TEXT.en.schedulePlan="Sailing details";
 
-    const PROGRESS_STEPS = [
-      {zh:"放箱中",en:"Released",icon:'<path d="M4 8h16v12H4zM8 8V5h8v3M8 12h8M8 16h8"/>'},
-      {zh:"进场中",en:"Gate in",icon:'<path d="m4 8 8-4 8 4-8 4-8-4ZM4 8v8l8 4 8-4V8M12 12v8"/>'},
-      {zh:"开船",en:"Sailing",icon:'<path d="M4 14h16l-3 5H7l-3-5ZM8 7h3v6H8zM13 4h3v9h-3zM4 13h16"/>'},
-      {zh:"靠泊",en:"Berthing",icon:'<path d="M5 18h14M12 4v11M8 8h8M7 18l5-3 5 3"/>'},
-      {zh:"卸船",en:"Discharge",icon:'<path d="M4 7h10v9H4zM14 10h3l3 3v3h-6M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/>'},
-      {zh:"换单",en:"D/O",icon:'<path d="M6 3h9l3 3v15H6zM9 10h6M9 14h6M9 18h4"/>'},
-      {zh:"提货中",en:"Pickup",icon:'<path d="M3 8h12v8H3zM15 11h3l3 3v2h-6M7 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM18 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/>'},
-      {zh:"还箱中",en:"Empty return",icon:'<rect x="4" y="6" width="16" height="12" rx="1"/><path d="M8 6v12M12 6v12M16 6v12"/>'}
-    ];
-
-    let onlineBooking;
+    let onlineBooking, liveUi;
     const state = {
       lang:localStorage.getItem("sitc-lang")||"zh",
       theme:localStorage.getItem("sitc-theme")||"light",
       view:"schedule",
       selectedSchedule:null,
       selectedPriceOnly:null,
-      selectedBL:null,
       lineLayers:[],
       markers:[],
       permanentMarkers:[],
@@ -3023,16 +2907,16 @@
       renderAllPortMarkers();
       updateWorkspaceCopy();
       renderSchedules();
-      if(state.selectedSchedule) selectSchedule(state.selectedSchedule.id,false);
-      else if(state.selectedPriceOnly)renderFloatingPriceOnly(state.selectedPriceOnly);
-      if(state.selectedBL) renderTracking(state.selectedBL);
+      if(state.view==="schedule"&&state.selectedSchedule) selectSchedule(state.selectedSchedule.id,false);
+      else if(state.view==="schedule"&&state.selectedPriceOnly)renderFloatingPriceOnly(state.selectedPriceOnly);
+      liveUi?.translate();
       renderAdminRows();
       setBookingButtonState();
       updateCustomerAccountUi();
       if($("customerAuthMessage").classList.contains("info"))setCustomerMessage("customerAuthMessage",t("loginRequired"),"info");
     }
     function updateWorkspaceCopy(){
-      $("workspaceTitle").textContent=state.view==="schedule"?t("smart"):t("trackingTab");
+      $("workspaceTitle").textContent=t(({tracking:"trackingTab",vessel:"vesselTab"})[state.view]||"smart");
     }
     function showToast(message){
       clearTimeout(state.toastTimer);
@@ -3065,19 +2949,6 @@
       }
       return points;
     }
-    function routeFromBL(bl){
-      return routeFromPorts(bl.routePorts);
-    }
-    function portIcon(key,role="origin"){
-      const p=PORTS[key];
-      const label=portName(key);
-      return L.divIcon({
-        className:"",
-        iconSize:[18,18],
-        iconAnchor:[9,9],
-        html:`<div class="port-marker ${role}" data-port="${key}" role="button" tabindex="0" aria-label="${escapeHtml(label)}"><div class="port-marker-core"></div><div class="port-marker-label" data-port="${key}">${escapeHtml(label)}</div></div>`
-      });
-    }
     function shipIcon(){
       return L.divIcon({
         className:"",
@@ -3096,6 +2967,8 @@
       state.markers=[];
     }
     function clearMapRoute(){
+      $("map").classList.remove("live-route-active","live-network");
+      if(state.view==="schedule"&&!state.permanentMarkers.length&&desktopMapEnabled())renderAllPortMarkers();
       stopRouteAnimation();
       clearTransientRouteMarkers();
       state.lineLayers.forEach(layer=>map.removeLayer(layer));
@@ -3130,6 +3003,7 @@
     }
     async function selectDestinationFromMap(key){
       const p=PORTS[key];
+      if(state.view==="live"&&liveUi)return liveUi.selectPort(p.code);
       const currentOrigin=$("originSelect").value||SHANGHAI_ORIGIN;
       if(key===currentOrigin){
         if(state.view!=="schedule")switchView("schedule",{redraw:false});
@@ -3187,7 +3061,7 @@
 
     function renderAllPortMarkers(){
       clearPermanentPortMarkers();
-      if(!desktopMapEnabled())return;
+      if(!desktopMapEnabled()||$("map").matches(".live-route-active,.live-network"))return;
 
       const destinations=new Set(destinationKeys());
       MAP_PORT_KEYS.forEach(key=>{
@@ -3264,15 +3138,6 @@
         if(visible)occupied.push(box);
       }
       placeLabels?.render(state.lang,occupied.concat(portDots),portNames);
-    }
-    function addPortMarker(key,role){
-      const p=PORTS[key];
-      const marker=L.marker([p.lat,p.lng],{icon:portIcon(key,role),zIndexOffset:role==="destination"?500:role==="current"?650:400}).addTo(map);
-      marker.bindPopup(`<strong>${escapeHtml(portName(key))}</strong><small>${p.code}<br>${escapeHtml(p.terminal)}<br>${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}</small>`);
-      state.markers.push(marker);
-    }
-    function drawPath(points){
-      updateRoutePath(points);
     }
     function pathLengths(points){
       const parts=[];let total=0;
@@ -3381,36 +3246,12 @@
       animateShip(points,0,1,true);
       if(fit)fitRoute();
     }
-    function drawBLRoute(bl){
-      if(!desktopMapEnabled()){
-        clearMapRoute();
-        state.routeSignature=`bl:${bl.blNo}`;
-        return;
-      }
-      clearMapRoute();
-      const points=routeFromBL(bl);
-      if(!points.length)return;
-      drawPath(points);
-      bl.routePorts.forEach((key,index)=>{
-        addPortMarker(key,index===0?"origin":index===bl.routePorts.length-1?"destination":"transit");
-      });
-      const currentPort=bl.routePorts[1];
-      const currentIndex=points.reduce((best,p,index)=>{
-        const d=Math.abs(p[0]-PORTS[currentPort].lat)+Math.abs(p[1]-PORTS[currentPort].lng);
-        return d<best.d?{d,index}:best;
-      },{d:Infinity,index:0}).index;
-      const progress=Math.max(.12,currentIndex/(points.length-1));
-      state.routeSignature=`bl:${bl.blNo}`;
-      state.ship=L.marker(points[0],{icon:shipIcon(),zIndexOffset:900,interactive:false}).addTo(map);
-      animateShip(points,0,progress,false);
-      fitRoute();
-    }
-
     function rateContext(destination,schedule){
       const sailing=schedule&&rateView.route(rateDataset,schedule);
       return {...(sailing||{destination,etd:$("departureDate").value}),lang:state.lang};
     }
     function selectedRate(context){
+      if(SitcRates.originCode(context)!=="CNSHA")return rateView.general(rateDataset,context);
       const code=$("agreementInput").value.trim().toUpperCase();
       const agreement=currentAgreementForExport();
       const rate=rateView.general(rateDataset,context,agreement);
@@ -3420,7 +3261,7 @@
       return {...rate,pending,invalid:!pending,notes:[notice+" · "+t("baseRate"),...(rate.notes||[])]};
     }
     function openEstimate(context,allowRouteEdit=false,rows){
-      const agreementCode=$("agreementInput").value.trim().toUpperCase();
+      const agreementCode=SitcRates.originCode(context)==="CNSHA"?$("agreementInput").value.trim().toUpperCase():"";
       return window.SitcRateQuote.open({
         dataset:rateDataset,context:{...context,lang:state.lang,agreementCode},
         allowRouteEdit,rows,resolveGeneral:selectedRate
@@ -3478,6 +3319,19 @@
       });
       return nodes;
     }
+    function vesselLink(leg,day,label){
+      if(!leg?.vessel)return document.createTextNode(label);
+      const button=document.createElement("button");
+      button.type="button";
+      button.className="live-link";
+      button.title=t("vesselTab");
+      button.textContent=label;
+      button.onclick=event=>{
+        event.stopPropagation();
+        liveUi?.openVessel(leg.vessel,leg.depart||leg.etd||day);
+      };
+      return button;
+    }
     function renderSchedules(){
       const destination=$("destinationSelect").value;
       const allSchedules=SCHEDULES[destination]||[];
@@ -3513,6 +3367,11 @@
       document.querySelectorAll(".schedule-card").forEach(card=>{
         const schedule=findSchedule(card.dataset.id);
         if(!schedule)return;
+        const first=card.querySelector(".schedule-vessel");
+        first.replaceChildren(vesselLink(schedule.legs[0],schedule.etd,first.textContent));
+        card.querySelectorAll(".leg-box > div:first-child > b").forEach((node,i)=>{
+          node.replaceChildren(vesselLink(schedule.legs[i],schedule.etd,node.textContent));
+        });
         const scope=rateContext(schedule.destination,schedule);
         const scheduleRate=selectedRate(scope);
         const pricing=document.createElement("div");
@@ -3577,7 +3436,15 @@
         ?`${state.lang==="zh"?"经":"Via"} ${intermediate.map(portName).join(" · ")} · ${schedule.transfers} ${t("transit")}`
         :t("direct");
       renderFloatingRate(rate);
-      $("floatVessel").textContent=[...new Set(schedule.legs.map(leg=>scheduleLegVessel(leg)||t("vesselUnconfirmed")))].join(" → ");
+      const names=new Set(), vessels=$("floatVessel");
+      vessels.replaceChildren();
+      for(const leg of schedule.legs){
+        const name=scheduleLegVessel(leg)||t("vesselUnconfirmed");
+        if(names.has(name))continue;
+        if(names.size)vessels.append(" → ");
+        names.add(name);
+        vessels.append(vesselLink(leg,schedule.etd,name));
+      }
       $("floatRouteText").textContent=`${routePorts.map(portName).join(" → ")} · ETD ${schedule.etd} · ETA ${schedule.eta}`;
     }
     function renderFloatingPriceOnly(destination){
@@ -3605,7 +3472,7 @@
       updateMapPortLabels();
       setBookingButtonState();
       await resolveAgreementCode();
-      if(requestId!==state.scheduleSearchSequence)return;
+      if(requestId!==state.scheduleSearchSequence||state.view!=="schedule")return;
 
       const destination=$("destinationSelect").value;
       const date=$("departureDate").value;
@@ -3641,226 +3508,6 @@
       const chosen=filtered[0];
       renderSchedules();
       selectSchedule(chosen.id,true,{fit:true});
-    }
-
-    function renderProgress(bl){
-      $("progressRail").innerHTML=PROGRESS_STEPS.map((step,index)=>{
-        const cls=index<bl.currentStep?"done":index===bl.currentStep?"current":"";
-        return `<div class="progress-step ${cls}"><div class="progress-icon"><svg viewBox="0 0 24 24">${step.icon}</svg></div><small>${state.lang==="zh"?step.zh:step.en}</small></div>`;
-      }).join("");
-    }
-    function renderTracking(bl){
-      state.selectedBL=bl;
-      $("trackingResult").classList.remove("hidden");
-      $("trackUpdated").textContent=bl.currentLabel;
-      renderProgress(bl);
-      $("trackSummary").innerHTML=`
-        <div class="summary-box"><small>B/L No.</small><strong>${escapeHtml(bl.blNo)}</strong></div>
-        <div class="summary-box"><small>POL</small><strong>${escapeHtml(portName(bl.pol))}</strong></div>
-        <div class="summary-box"><small>Final Destination</small><strong>${escapeHtml(portName(bl.final))}</strong></div>`;
-      $("trackRouteList").innerHTML=bl.routePorts.map((port,index)=>{
-        const p=PORTS[port];
-        const next=bl.routePorts[index+1];
-        const leg=index<bl.sailing.length?bl.sailing[index]:null;
-        return `<div class="track-leg">
-          <div class="track-leg-head"><strong>${escapeHtml(portName(port))}</strong><span>${escapeHtml(p.code)}</span></div>
-          <p>${escapeHtml(p.terminal)}</p>
-          ${next&&leg?`<p><b>${escapeHtml(leg.vessel)} ${escapeHtml(leg.voyage)}</b> · ${escapeHtml(portName(port))} → ${escapeHtml(portName(next))}<br>ETD/ATD: ${escapeHtml(leg.scheduleETD)} / ${escapeHtml(leg.atd)} · ETA/ATA: ${escapeHtml(leg.scheduleETA)} / ${escapeHtml(leg.ata)}</p>`:""}
-        </div>`;
-      }).join("");
-      $("sailingBody").innerHTML=bl.sailing.map(row=>`
-        <tr>
-          <td>${escapeHtml(row.vessel)}</td><td>${escapeHtml(row.voyage)}</td><td>${escapeHtml(displayPortValue(row.pol))}</td>
-          <td>${escapeHtml(row.scheduleETD)}</td><td class="${row.atd!=="-"?"actual":""}">${escapeHtml(row.atd)}</td>
-          <td>${escapeHtml(displayPortValue(row.pod))}</td><td>${escapeHtml(row.scheduleETA)}</td>
-          <td class="${row.ata!=="-"?"actual":""}">${escapeHtml(row.ata)}<br><span style="color:var(--muted)">ETB ${escapeHtml(row.etb)}</span></td>
-        </tr>`).join("");
-      $("containerBody").innerHTML=bl.containers.map((c,index)=>`
-        <tr><td>${index+1}</td><td>${escapeHtml(c.no)}</td><td>${escapeHtml(c.seal)}</td><td>${escapeHtml(c.voyage)}</td>
-        <td>${escapeHtml(c.type)}</td><td>${escapeHtml(c.qty)}</td><td>${escapeHtml(c.measurement)}</td><td>${escapeHtml(c.gross)}</td><td class="status">${escapeHtml(c.status)}</td></tr>`).join("");
-      drawBLRoute(bl);
-      $("floatingCard").classList.remove("show");
-      setStatus(`${bl.blNo} · ${desktopMapEnabled()&&!state.routePoints.length?t("noRouteGeometry"):bl.currentLabel}`);
-    }
-    function searchBL(){
-      const key=$("blInput").value.trim().toUpperCase();
-      const bl=BLS[key];
-      if(!bl){showToast(t("notFound"));return}
-      renderTracking(bl);
-    }
-
-    function parseBatchBlNumbers(value){
-      const parts=String(value||"").toUpperCase().split(/[\s,;，；]+/).map(item=>item.trim()).filter(Boolean);
-      return [...new Set(parts)];
-    }
-    function updateBatchBlCount(){
-      const input=$("batchBlInput");
-      const countBox=$("batchBlCount");
-      if(!input||!countBox)return 0;
-      const count=parseBatchBlNumbers(input.value).length;
-      countBox.textContent=`${count} / 50`;
-      countBox.classList.toggle("is-over",count>50);
-      return count;
-    }
-    function trackingDateValue(value){
-      const raw=String(value||"").trim();
-      if(!raw||raw==="—"||raw==="-")return null;
-      const normalized=raw.length===10?`${raw}T00:00:00`:raw.replace(" ","T");
-      const date=new Date(normalized);
-      return Number.isNaN(date.getTime())?null:date;
-    }
-    function trackingDaysBetween(startValue,endValue){
-      const start=trackingDateValue(startValue),end=trackingDateValue(endValue);
-      if(!start||!end)return "";
-      return Math.round((end-start)/86400000);
-    }
-    function trackingActualValue(value,fallback=""){
-      const raw=String(value||"").trim();
-      return raw&&raw!=="-"&&raw!=="—"?raw:fallback;
-    }
-    function trackingVolume(bl){
-      if(bl.volUnit!==undefined&&bl.volUnit!==null&&bl.volUnit!=="")return bl.volUnit;
-      if(bl.volume!==undefined&&bl.volume!==null&&bl.volume!=="")return bl.volume;
-      return Array.isArray(bl.containers)?bl.containers.length:"";
-    }
-    function trackingSummary(bl){
-      const legs=Array.isArray(bl.sailing)&&bl.sailing.length?bl.sailing:[{}];
-      const first=legs[0]||{},last=legs[legs.length-1]||{};
-      const initialEta=bl.initialScheduleEtaPol||bl.initialScheduleETA||last.scheduleETA||"";
-      const standard=bl.standardTransitDays??trackingDaysBetween(first.scheduleETD,initialEta);
-      const actualStart=trackingActualValue(first.atd,first.scheduleETD);
-      const actualEnd=trackingActualValue(last.ata,trackingActualValue(last.etb,last.scheduleETA));
-      const transit=bl.transitDurationDays??trackingDaysBetween(actualStart,actualEnd);
-      const delay=bl.delayDurationDays??(standard!==""&&transit!==""?Number(transit)-Number(standard):"");
-      return {
-        shipper:bl.shipper||"",
-        shipperRef:bl.shipperRef||bl.reference||"",
-        blNo:bl.blNo||"",
-        volUnit:trackingVolume(bl),
-        initialEta,standard,transit,delay,
-        remarks:bl.remarks||bl.currentLabel||""
-      };
-    }
-    function trackingOrdinal(index){
-      const number=index+1;
-      if(number%100>=11&&number%100<=13)return `${number}th`;
-      return `${number}${number%10===1?"st":number%10===2?"nd":number%10===3?"rd":"th"}`;
-    }
-    function excelCellMerged(value,mergeDown=0,style="TrackingData",type="String",index=null){
-      const indexAttr=index?` ss:Index="${index}"`:"";
-      const mergeAttr=mergeDown>0?` ss:MergeDown="${mergeDown}"`:"";
-      return `<Cell${indexAttr}${mergeAttr} ss:StyleID="${style}"><Data ss:Type="${type}">${excelXmlEscape(value??"")}</Data></Cell>`;
-    }
-    function trackingDelayStyle(value,baseAlt=false){
-      if(value===""||value===null||value===undefined)return baseAlt?"TrackingDataAlt":"TrackingData";
-      const n=Number(value);
-      if(n>0)return "TrackingDelayPositive";
-      if(n<0)return "TrackingDelayNegative";
-      return "TrackingDelayZero";
-    }
-    function buildBatchTrackingExcelXml(blNumbers){
-      const headers=[
-        "Shipper","ShipperRef","B/L No","Vol (Unit)","VesselLeg","VesselName","Voyage","POL",
-        "Schedule ETD","ETD/ATD","POD","Schedule ETA","ETA/ATA","ETB/ATB",
-        "Initial Schedule ETA POL","Standard Transit (Day)","Transit Duration (Days)","Delay Duration (Days)","Remarks"
-      ];
-      let rows="";
-      let excelRow=2;
-      blNumbers.forEach((number,groupIndex)=>{
-        const bl=BLS[number];
-        const alt=groupIndex%2===0;
-        const baseStyle=alt?"TrackingDataAlt":"TrackingData";
-        if(!bl){
-          const values=["","",number,"","","","","","","","","","","","","","","","未查到 / Not found"];
-          rows+=`<Row ss:Height="23">${values.map((value,index)=>excelCellMerged(value,0,index===18?"TrackingNotFound":baseStyle,"String")).join("")}</Row>`;
-          excelRow+=1;
-          return;
-        }
-        const legs=Array.isArray(bl.sailing)&&bl.sailing.length?bl.sailing:[{}];
-        const summary=trackingSummary(bl);
-        const mergeDown=Math.max(0,legs.length-1);
-        legs.forEach((leg,legIndex)=>{
-          const firstRow=legIndex===0;
-          const actualEtd=trackingActualValue(leg.atd,"");
-          const actualEta=trackingActualValue(leg.ata,"");
-          const actualEtb=trackingActualValue(leg.etb,"");
-          let cells="";
-          if(firstRow){
-            cells+=excelCellMerged(summary.shipper,mergeDown,baseStyle);
-            cells+=excelCellMerged(summary.shipperRef,mergeDown,baseStyle);
-            cells+=excelCellMerged(summary.blNo,mergeDown,baseStyle);
-            cells+=excelCellMerged(summary.volUnit,mergeDown,baseStyle,typeof summary.volUnit==="number"?"Number":"String");
-          }else{
-            cells+=`<Cell ss:Index="5" ss:StyleID="${baseStyle}"><Data ss:Type="String">${excelXmlEscape(trackingOrdinal(legIndex))}</Data></Cell>`;
-          }
-          if(firstRow)cells+=excelCellMerged(trackingOrdinal(legIndex),0,baseStyle);
-          cells+=excelCellMerged(leg.vessel||"",0,baseStyle);
-          cells+=excelCellMerged(leg.voyage||"",0,baseStyle);
-          cells+=excelCellMerged(leg.pol||"",0,baseStyle);
-          cells+=excelCellMerged(leg.scheduleETD||"",0,baseStyle);
-          cells+=excelCellMerged(actualEtd,0,actualEtd?"TrackingActual":baseStyle);
-          cells+=excelCellMerged(leg.pod||"",0,baseStyle);
-          cells+=excelCellMerged(leg.scheduleETA||"",0,baseStyle);
-          cells+=excelCellMerged(actualEta,0,actualEta?"TrackingActual":baseStyle);
-          cells+=excelCellMerged(actualEtb,0,actualEtb?"TrackingActual":baseStyle);
-          if(firstRow){
-            cells+=excelCellMerged(summary.initialEta,mergeDown,baseStyle);
-            cells+=excelCellMerged(summary.standard,mergeDown,baseStyle,summary.standard===""?"String":"Number");
-            cells+=excelCellMerged(summary.transit,mergeDown,"TrackingTransit",summary.transit===""?"String":"Number");
-            cells+=excelCellMerged(summary.delay,mergeDown,trackingDelayStyle(summary.delay,alt),summary.delay===""?"String":"Number");
-            cells+=excelCellMerged(summary.remarks,mergeDown,baseStyle);
-          }
-          rows+=`<Row ss:Height="23">${cells}</Row>`;
-          excelRow+=1;
-        });
-      });
-      const widths=[86,105,138,70,70,125,78,92,92,102,95,92,102,102,115,95,105,100,190];
-      return `<?xml version="1.0" encoding="UTF-8"?>
-<?mso-application progid="Excel.Sheet"?>
-<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
- xmlns:o="urn:schemas-microsoft-com:office:office"
- xmlns:x="urn:schemas-microsoft-com:office:excel"
- xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"
- xmlns:html="http://www.w3.org/TR/REC-html40">
- <DocumentProperties xmlns="urn:schemas-microsoft-com:office:office">
-  <Author>SITC JIAXIANG</Author><Created>${new Date().toISOString()}</Created>
- </DocumentProperties>
- <Styles>
-  <Style ss:ID="Default" ss:Name="Normal"><Alignment ss:Vertical="Center"/><Font ss:FontName="Arial" ss:Size="9"/></Style>
-  <Style ss:ID="TrackingHeader"><Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#1F4E78"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#1F4E78"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#1F4E78"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#1F4E78"/></Borders><Font ss:FontName="Arial" ss:Size="9" ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#4F81BD" ss:Pattern="Solid"/></Style>
-  <Style ss:ID="TrackingData"><Alignment ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/></Borders><Interior ss:Color="#FFFFFF" ss:Pattern="Solid"/></Style>
-  <Style ss:ID="TrackingDataAlt"><Alignment ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/></Borders><Interior ss:Color="#DCE6F1" ss:Pattern="Solid"/></Style>
-  <Style ss:ID="TrackingActual"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/></Borders><Font ss:FontName="Arial" ss:Size="9" ss:Color="#FF0000"/></Style>
-  <Style ss:ID="TrackingTransit"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/></Borders><Font ss:FontName="Arial" ss:Size="9" ss:Color="#0070C0"/><Interior ss:Color="#FFF2CC" ss:Pattern="Solid"/></Style>
-  <Style ss:ID="TrackingDelayPositive"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/></Borders><Font ss:FontName="Arial" ss:Size="9" ss:Bold="1" ss:Color="#FF0000"/><Interior ss:Color="#FCE4D6" ss:Pattern="Solid"/></Style>
-  <Style ss:ID="TrackingDelayNegative"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/></Borders><Font ss:FontName="Arial" ss:Size="9" ss:Bold="1" ss:Color="#0070C0"/><Interior ss:Color="#E2F0D9" ss:Pattern="Solid"/></Style>
-  <Style ss:ID="TrackingDelayZero"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/></Borders><Font ss:FontName="Arial" ss:Size="9" ss:Bold="1"/></Style>
-  <Style ss:ID="TrackingNotFound"><Alignment ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/></Borders><Font ss:FontName="Arial" ss:Size="9" ss:Bold="1" ss:Color="#C00000"/><Interior ss:Color="#F4CCCC" ss:Pattern="Solid"/></Style>
- </Styles>
- <Worksheet ss:Name="批量提单跟踪">
-  <Table>${widths.map(width=>`<Column ss:AutoFitWidth="0" ss:Width="${width}"/>`).join("")}
-   <Row ss:Height="42">${headers.map(header=>excelCellMerged(header,0,"TrackingHeader")).join("")}</Row>
-   ${rows}
-  </Table>
-  <AutoFilter x:Range="R1C1:R${Math.max(2,excelRow-1)}C19" xmlns="urn:schemas-microsoft-com:office:excel"/>
-  <WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><FreezePanes/><FrozenNoSplit/><SplitHorizontal>1</SplitHorizontal><TopRowBottomPane>1</TopRowBottomPane><ProtectObjects>False</ProtectObjects><ProtectScenarios>False</ProtectScenarios></WorksheetOptions>
- </Worksheet>
-</Workbook>`;
-    }
-    function exportBatchTrackingExcel(){
-      const input=$("batchBlInput");
-      const numbers=parseBatchBlNumbers(input?.value);
-      if(!numbers.length){showToast(t("batchBlEmpty"));input?.focus();return}
-      if(numbers.length>50){showToast(t("batchBlTooMany"));input?.focus();return}
-      const xml=buildBatchTrackingExcelXml(numbers);
-      const blob=new Blob(["\ufeff",xml],{type:"application/vnd.ms-excel;charset=utf-8"});
-      const url=URL.createObjectURL(blob);
-      const link=document.createElement("a");
-      link.href=url;
-      link.download=`SITC_JIAXIANG_Batch_BL_Tracking_${new Date().toISOString().slice(0,10)}.xls`;
-      document.body.appendChild(link);link.click();link.remove();
-      setTimeout(()=>URL.revokeObjectURL(url),1000);
-      showToast(t("batchBlDownloaded"));
     }
 
     function quoteText(){
@@ -3910,26 +3557,29 @@ ${pricing||t("noRate")}
     function switchView(view,{redraw=true}={}){
       const changed=state.view!==view;
       state.view=view;
+      if(changed)state.scheduleSearchSequence++;
+      const schedule=view==="schedule"||view==="live";
       document.querySelectorAll(".nav-tab").forEach(button=>{
-        const selected=button.dataset.view===view;
+        const selected=button.dataset.view===(schedule?"schedule":view);
         button.classList.toggle("active",selected);
         button.setAttribute("aria-pressed",String(selected));
       });
-      $("scheduleView").classList.toggle("active",view==="schedule");
-      $("trackingView").classList.toggle("active",view==="tracking");
+      $("scheduleSources").hidden=!liveUi||!schedule;
+      if(schedule)$("scheduleSources").querySelector('[value="'+view+'"]').checked=true;
+      for(const key of ["schedule","tracking","vessel","live"]) $(key+"View").classList.toggle("active",view===key);
       updateWorkspaceCopy();
       $("floatingCard").classList.toggle("show",view==="schedule"&&Boolean(state.selectedSchedule||state.selectedPriceOnly));
       setBookingButtonState();
-
-      if(!redraw||(!changed&&view==="schedule"))return;
-      if(view==="schedule"){
-        if(state.selectedSchedule)drawScheduleRoute(state.selectedSchedule,{fit:false});
-        else if(state.selectedPriceOnly)drawPriceOnlyRoute(state.selectedPriceOnly,{fit:false});
-      }else if(state.selectedBL){
-        drawBLRoute(state.selectedBL);
-      }else{
-        $("blInput").focus();
+      if(!changed)return;
+      document.querySelector(".workspace-body").scrollTop=0;
+      clearMapRoute();
+      setStatus(t("mapReady"));
+      if(view==="schedule"&&redraw){
+        if(state.selectedSchedule)drawScheduleRoute(state.selectedSchedule,{fit:true});
+        else if(state.selectedPriceOnly)drawPriceOnlyRoute(state.selectedPriceOnly,{fit:true});
+        else if($("destinationSelect").value)searchSchedules();
       }
+      liveUi?.activate(view);
     }
 
     function renderAdminRows(){
@@ -4790,6 +4440,7 @@ ${pricing||t("noRate")}
       populatePortSelects();
       renderAllPortMarkers();
       renderSchedules();
+      if(state.view!=="schedule"){liveUi?.translate();return}
       if(scheduleId&&findSchedule(scheduleId))selectSchedule(scheduleId,false);
       else await searchSchedules();
       showToast(t("cloudOnline"));
@@ -4951,7 +4602,10 @@ ${pricing||t("noRate")}
       }
     },true);
 
-    document.querySelectorAll(".nav-tab").forEach(btn=>btn.addEventListener("click",()=>switchView(btn.dataset.view)));
+    document.querySelectorAll(".nav-tab").forEach(btn=>btn.addEventListener("click",()=>switchView(
+      btn.dataset.view==="schedule"?$("scheduleSources").querySelector(":checked").value:btn.dataset.view
+    )));
+    $("scheduleSources").addEventListener("change",event=>switchView(event.target.value));
     $("scheduleForm").addEventListener("submit",async e=>{e.preventDefault();await searchSchedules()});
     $("departureDate").addEventListener("change",()=>{
       state.selectedSchedule=null;
@@ -4963,6 +4617,7 @@ ${pricing||t("noRate")}
 
     function renderAgreementRates(){
       renderSchedules();
+      if(state.view!=="schedule")return;
       if(state.selectedSchedule)renderFloatingSchedule(state.selectedSchedule);
       else if(state.selectedPriceOnly)renderFloatingPriceOnly(state.selectedPriceOnly);
     }
@@ -5003,10 +4658,6 @@ ${pricing||t("noRate")}
     });
     $("exportAgreementExcelButton").addEventListener("click",exportCustomerAgreementExcel);
     $("exportScheduleExcelButton").addEventListener("click",exportScheduleExcel);
-    $("trackingForm").addEventListener("submit",e=>{e.preventDefault();searchBL()});
-    $("batchBlInput")?.addEventListener("input",updateBatchBlCount);
-    $("exportBatchTrackingExcelButton")?.addEventListener("click",exportBatchTrackingExcel);
-    updateBatchBlCount();
     updatePreferenceControls();
     $("languageButton").addEventListener("click",()=>{state.lang=state.lang==="zh"?"en":"zh";localStorage.setItem("sitc-lang",state.lang);applyLanguage()});
     $("themeButton").addEventListener("click",switchTheme);
@@ -5044,7 +4695,7 @@ ${pricing||t("noRate")}
       }
       map.invalidateSize({pan:false});
       renderAllPortMarkers();
-      if(state.view==="tracking"&&state.selectedBL)drawBLRoute(state.selectedBL);
+      if(state.view!=="schedule")liveUi?.redraw();
       else if(state.view==="schedule"){
         if(state.selectedSchedule)drawScheduleRoute(state.selectedSchedule,{fit:false,force:true});
         else if(state.selectedPriceOnly)drawPriceOnlyRoute(state.selectedPriceOnly,{fit:false,force:true});
@@ -5072,6 +4723,19 @@ ${pricing||t("noRate")}
       }
     });
     $("departureDate").value=shanghaiDay();
+    const liveReady=import("./assets/live-ui.js?v=1").then(({mount})=>{
+      liveUi=mount({
+        map, state, getDataset:()=>rateDataset, openEstimate, today:shanghaiDay,
+        desktopMapEnabled, clearMapRoute, updateRoutePath, updateRouteShip, fitRoute, setStatus,
+        clearPermanentPortMarkers, renderAllPortMarkers, animateShip
+      });
+      liveUi.activate(state.view);
+      $("scheduleSources").hidden=!["schedule","live"].includes(state.view);
+    }).catch(error=>{
+      console.error("SITC query UI",error);
+      for(const id of ["trackingView","vesselView"])$(id).textContent=state.lang==="en"?
+        "Reload the page to enable this service.":"查询组件未能加载，请刷新页面。";
+    });
     readyCustomerAuth();
     setTiles();
     const cloudSdkReady=loadCloudSdk();
@@ -5080,12 +4744,12 @@ ${pricing||t("noRate")}
     if(bundledReady&&hasCloudCredentials())renderAllPortMarkers();
     await cloudSdkReady;
     await loadCloudDataset();
-    await pathsReady;
+    await Promise.all([pathsReady,liveReady]);
     applyLanguage();
-    await searchSchedules();
+    if(state.view==="schedule")await searchSchedules();
   })();
   </script>
   <script src="./assets/homepage-ports.js?v=1"></script>
-  <script src="./assets/mobile-v2.js?v=18.13"></script>
+  <script src="./assets/mobile-v2.js?v=18.14"></script>
 </body>
 </html>
