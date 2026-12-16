@@ -34,7 +34,9 @@
 .agreement-lanes td input[type=checkbox] { width:18px; height:18px; accent-color:var(--blue); }
 .agreement-lanes td details { min-width:200px; max-width:300px; white-space:normal; }
 .agreement-lanes td label { display:grid; gap:4px; margin-bottom:8px; }
-.agreement-lanes p.agreement-validation,.ri-body p.agreement-validation { color:var(--red); margin-block:8px; }
+.agreement-lanes .agreement-validation,.ri-body p.agreement-validation { color:var(--red); margin-block:8px; }
+.agreement-lanes .agreement-validation { max-width:12em; white-space:normal; }
+.agreement-lanes .agreement-validation[hidden] { display:none; }
 .ri-drop {
   position:relative; display:grid; justify-items:center; text-align:center; padding:22px;
   border-radius:14px; border:1px dashed var(--blue); background:var(--bg); cursor:pointer;

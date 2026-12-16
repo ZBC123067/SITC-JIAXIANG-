@@ -1502,7 +1502,7 @@
   <link rel="stylesheet" href="./assets/rate-display.css?v=1" />
   <link rel="stylesheet" href="./assets/rate-quote.css?v=1" />
   <link rel="stylesheet" href="./assets/live.css?v=1" />
-  <link rel="modulepreload" href="./assets/live-ui.js?v=1" />
+  <link rel="modulepreload" href="./assets/live-ui.js?v=2" />
 </head>
 <body>
   <main class="app">
@@ -2367,7 +2367,7 @@
   <script src="./assets/ebooking-registration.js?v=1"></script>
   <script src="./assets/ebooking.js?v=16"></script>
   <script src="./assets/rate-engine.js?v=2"></script>
-  <script src="./assets/rate-display.js?v=2"></script>
+  <script src="./assets/rate-display.js?v=3"></script>
   <script src="./assets/rate-quote.js?v=2"></script>
   <script src="./assets/online-booking.js?v=19"></script>
   <script>
@@ -4691,6 +4691,7 @@ ${pricing||t("noRate")}
         setTiles();
         clearMapRoute();
         clearPermanentPortMarkers();
+        if(state.view==="live"||state.view==="vessel")liveUi?.redraw();
         return;
       }
       map.invalidateSize({pan:false});
@@ -4723,7 +4724,7 @@ ${pricing||t("noRate")}
       }
     });
     $("departureDate").value=shanghaiDay();
-    const liveReady=import("./assets/live-ui.js?v=1").then(({mount})=>{
+    const liveReady=import("./assets/live-ui.js?v=2").then(({mount})=>{
       liveUi=mount({
         map, state, getDataset:()=>rateDataset, openEstimate, today:shanghaiDay,
         desktopMapEnabled, clearMapRoute, updateRoutePath, updateRouteShip, fitRoute, setStatus,

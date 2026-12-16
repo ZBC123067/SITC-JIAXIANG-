@@ -95,6 +95,14 @@ try {
   const $ = selector => page.locator(selector);
   const click = selector => $(selector).first().click();
   const visible = selector => $(selector).first().waitFor({ state: "visible" });
+  async function checkMapControls(selector) {
+    await page.setViewportSize({ width: 390, height: 780 });
+    await $(selector).waitFor({ state: "hidden" });
+    assert.equal(await $("#map .ship-marker").count(), 0);
+    await page.setViewportSize({ width: 1366, height: 850 });
+    await visible(selector);
+    await visible("#map.live-route-active .ship-marker");
+  }
   const waitText = (selector, text) => page.waitForFunction(([s, value]) => document.querySelector(s)?.textContent.includes(value), [selector, text]);
   const shot = async label => {
     if (process.env.SITC_TEST_SCREENSHOTS) await page.screenshot({ path: join(process.env.SITC_TEST_SCREENSHOTS, "q-" + label + ".png"), animations: "disabled" });
@@ -147,6 +155,7 @@ try {
   await $("#liveMoment").focus();
   await $("#liveMoment").press("End");
   await waitText("#liveMomentText", "已抵达");
+  await checkMapControls("#liveTimeline");
   await click("#languageButton");
   await waitText("#liveMomentText", "Arrived");
   await click("#languageButton");
@@ -161,6 +170,7 @@ try {
   assert.match(quote, /SITC SAMPLE 3511N/);
   assert.match(quote, /20GP — \/ 40GP — \/ 40HC USD 745/);
   assert.match(quote, /14 DET/);
+  assert.match(quote, /仅按起运港和目的港匹配/);
   assert.doesNotMatch(quote, /DEMO0|673|cost40/);
   await click("#liveEstimate");
   await visible(".rq-dialog[open]");
@@ -170,6 +180,7 @@ try {
   assert.match(await $("#vesselResult").innerText(), /TEST PIER/);
   await visible("#vesselReplay");
   await visible("#map.live-route-active .ship-marker");
+  await checkMapControls("#vesselRoute");
   await click("#vesselReplay");
   assert.equal(await $("#map .ship-marker").count(), 0);
   await click("#vesselReplay");
@@ -285,7 +296,8 @@ try {
   await waitText("#ratesStatus", "已发布到本机");
   await click("#nav-agreements");
   await $('.agreement-card [data-a="code"]').first().fill("DEMO0");
-  await $('.agreement-card [data-r="rate20"]').first().fill("123");
+  const shanghaiPrice = $('.agreement-card [data-rate="Nagoya"] [data-r="rate20"]');
+  await shanghaiPrice.fill("123");
   await click("#importAgreement");
   await click("#agReference");
   await visible("#agSelect");
@@ -293,8 +305,17 @@ try {
   assert.doesNotMatch(await $(".ri-table").innerText(), /673/);
   await shot("agreement-preview");
   await click("#agApply");
-  assert.equal(await $('.agreement-card [data-r="rate20"]').first().inputValue(), "123");
-  await $('[data-sale="rate40"]').fill("815");
+  assert.equal(await shanghaiPrice.inputValue(), "123");
+  const importedPrice = $('[data-sale="rate40"]');
+  await importedPrice.fill("-5");
+  await importedPrice.press("Tab");
+  assert.equal(await importedPrice.getAttribute("aria-invalid"), "true");
+  const errorId = await importedPrice.getAttribute("aria-describedby");
+  await visible("#" + errorId);
+  assert.match(await $("#" + errorId).innerText(), /非负/);
+  await importedPrice.fill("815");
+  await importedPrice.press("Tab");
+  assert.equal(await importedPrice.getAttribute("aria-invalid"), null);
   await click("[data-save-agreement]");
   const saved = (await storage("sitc-jiaxiang-test-agreements-draft-v12"))[0];
   assert.equal(saved.draft_rates.__lanes[0].rate40, 815);
@@ -310,6 +331,14 @@ try {
   await click("#liveRateOnly");
   await waitText("#liveQuote", "市场价");
   assert.deepEqual(await $("#liveQuote dd").allTextContents(), ["111","222","222"]);
+  await $("#liveOrigin").fill("CNSHA");
+  await $("#liveDestination").fill("JPNGO");
+  await $("#liveAgreement").fill("DEMO0");
+  await click("#liveRateOnly");
+  await waitText("#liveQuote", "协议价");
+  assert.equal(await $("#liveQuote dd").first().innerText(), "123");
+  assert.equal(await $("#liveQuote dd").nth(1).innerText(), "—");
+  await visible("#liveCopy");
   await page.goto(origin + "/admin.html?mode=test#agreements", { waitUntil: "domcontentloaded" });
   await click('#nav-agreements');
   await click('.agreement-card [data-a="active"][value="false"]');

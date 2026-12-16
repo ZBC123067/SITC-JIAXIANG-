@@ -3,6 +3,8 @@ import {
   DEFAULT_AGREEMENTS_FILE, auditAndDedupeAgreements, buildAgreementTemplateXlsxBuffer,
   lookupAgreementRate, parseAgreementsFromCsvText, parseAgreementsFromXlsxBuffer, summarizeAgreements
 } from "./agreement-engine.mjs";
+import "../../assets/rate-engine.js";
+import "../../assets/rate-display.js";
 import { sendXlsx } from "./live-documents.mjs";
 import { verifyUploadedFileBuffer } from "./intake/file-security.mjs";
 
@@ -27,7 +29,8 @@ export function agreementPreview(store) {
   };
 }
 
-async function publishedLookup(ctx, { code, origin, destination, etd }) {
+async function publishedLookup(ctx, query) {
+  const { code, origin, destination, etd } = query;
   if (ctx.preview) return lookupAgreementRate(await ctx.reference(), code, origin, destination);
   // Match the existing Supabase approval and validity checks. A missing or
   // expired publication must never fall through to the private import source.
@@ -36,7 +39,10 @@ async function publishedLookup(ctx, { code, origin, destination, etd }) {
     (result.valid_from && (!etd || etd < result.valid_from)) ||
     (result.valid_to && (!etd || etd > result.valid_to))) return { valid: false, matched: false };
   const items = (result.rates?.__lanes || []).map(lane => ({ ...lane, agreementCode: code }));
-  return lookupAgreementRate({ items }, code, origin, destination);
+  const lane = lookupAgreementRate({ items }, code, origin, destination);
+  if (origin !== "CNSHA" || lane.matched) return lane;
+  const published = await ctx.publishedDataset();
+  return SitcRateView.shanghaiLane(published?.data || published || {}, query, result);
 }
 
 export async function serveAgreements(ctx, req, res, url) {
@@ -46,15 +52,17 @@ export async function serveAgreements(ctx, req, res, url) {
     const code = String(input.code || "").trim().toUpperCase();
     const origin = String(input.origin || "").trim().toUpperCase();
     const destination = String(input.destination || "").trim().toUpperCase();
+    const { service = "", via = "" } = input;
     const etd = input.etd || new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format(new Date());
     if (!/^[A-Z0-9_-]{1,64}$/.test(code) || !/^[A-Z]{2}[A-Z0-9]{3}$/.test(origin) ||
       !/^(?:[A-Z]{2}[A-Z0-9]{3}|LIANYUGANG)$/.test(destination) ||
+      [service, via].some(value => typeof value !== "string" || value.length > 100) ||
       origin === destination || typeof etd !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(etd) ||
       !Number.isFinite(Date.parse(etd)) || new Date(etd).toISOString().slice(0, 10) !== etd) {
       return sendJson(res, 400, { message: "请核对协议号、起运港、目的港及开船日。" });
     }
     try {
-      const data = await publishedLookup(ctx, { code, origin, destination, etd });
+      const data = await publishedLookup(ctx, { code, origin, destination, etd, service, via });
       return sendJson(res, 200, { ok: true, ...data, reference: ctx.preview });
     } catch {
       return sendJson(res, 503, { message: "当前无法核验协议价，请稍后重试。" });

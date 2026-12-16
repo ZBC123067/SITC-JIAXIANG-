@@ -90,6 +90,40 @@ test("Production approval and site boundaries apply to every new pricing route",
   assert.equal((await query("/api/intake/parse", { method: "POST", headers })).status, 404);
 });
 
+test("Live Shanghai quotes use the published matrix and sailing-specific periods without leaking other lanes", async t => {
+  const rates = { Tokyo: { rate20: 120, rate40: 203, cost20: 88, remark: "SALE" },
+    Osaka: { rate20: 555, rate40: 755 } };
+  const query = await app(t, { preview: false, publicOrigin: "https://shop.invalid", supabaseUrl: "https://db.invalid",
+    supabasePublishableKey: "test-key", requestProvider: async url => {
+      if (url.endsWith("/get_public_dataset")) return Response.json({ data: {
+        ports: { Shanghai: { code: "CNSHA" }, Tokyo: { code: "JPTYO" }, Osaka: { code: "JPOSA" } },
+        destination_groups: [{ ports: ["Tokyo", "Osaka"] }]
+      } });
+      assert.ok(url.endsWith("/lookup_agreement"));
+      return Response.json({ valid: true, code: look.code, valid_to: "2031-03-31", rates });
+    } });
+  const lookup = change => query("/api/agreements/lookup", json({ ...look, origin: "CNSHA",
+    destination: "JPTYO", ...change })).then(r => r.json());
+  const base = await lookup();
+  assert.equal(base.matched, true);
+  assert.deepEqual(base.of, { "20GP": 120, "40GP": null, "40HC": 203 });
+  assert.equal(base.remark, "SALE");
+  assert.doesNotMatch(JSON.stringify(base), /cost20|Osaka|555|755/);
+  rates.__lanes = [demo];
+  rates.__periods = [{ destination: "Tokyo", service: "J1", via: "direct",
+    valid_from: "2031-03-20", valid_to: "2031-03-21", rate20: 0, rate40: 413 }];
+  const sailing = { service: "J1", via: "direct" };
+  assert.equal((await lookup(sailing)).rate20, 0);
+  assert.equal((await lookup({ ...sailing, service: "J2" })).rate20, 120);
+  assert.equal((await lookup({ ...sailing, etd: "2031-03-22" })).rate40, 203);
+  assert.equal((await lookup({ ...sailing, etd: "2031-04-01" })).matched, false);
+  assert.equal((await lookup({ origin: "MYKCH" })).matched, false);
+  assert.equal((await lookup(look)).rate40, 605);
+  delete rates.Tokyo;
+  assert.equal((await lookup(sailing)).rate40, 413);
+  assert.equal((await lookup({ ...sailing, via: "Osaka" })).matched, false);
+});
+
 test("The market API uses published, date-specific East Malaysia rows only, with the carrier's read-only aliases", async t => {
   const preview = await app(t);
   const path = "/api/rates?origin=MYKCH&destination=CNSHA&etd=2030-06-10";
@@ -309,6 +343,17 @@ test("Tracking recognises HTML and JSON throttling responses, and bounds retries
     assert.equal(result.error_count, 1);
     assert.match(result.items[0].error, /暂时繁忙/);
   }
+});
+
+test("A failed or incomplete cargo response is never a confirmed missing B/L", async () => {
+  const responses = [
+    { code: 500, data: { list1: [], list2: [] } }, { data: {} }, { success: true, data: { list1: [], list2: [] } }
+  ];
+  const ebusinessClient = createEbusinessClient({ fetchImpl: async url =>
+    Response.json(responses[Number(new URL(url).searchParams.get("blNo").at(-1)) - 1]) });
+  const service = createTrackingService({ ebusinessClient, minSpacingMs: 0, retryDelayMs: 0 });
+  const result = await service.queryTracking({ blNumbers: ["SAMPLE0001", "SAMPLE0002", "SAMPLE0003"] });
+  assert.deepEqual(result.items.map(item => item.status), ["error", "error", "not_found"]);
 });
 
 test("An upstream timeout aborts the in-flight query and allows remaining bills to complete", async () => {

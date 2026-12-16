@@ -121,11 +121,44 @@ export function interpolatePolyline(points, progress) {
   return { lat: last[0], lng: last[1], bearingDeg: Math.round(computeBearing(prev, last)) };
 }
 
-function getPortCoord(portCode, portsMap = {}, fallbackPoint = null) {
+// Leaflet doesn't wrap vector overlays. Keep registry coordinates in the same
+// copy of the world as the uninterrupted sea path returned by the router.
+function longitudeNear(lng, reference) {
+  if (!Number.isFinite(reference) || Math.abs(lng - reference) <= 180) return lng;
+  return lng + 360 * Math.round((reference - lng) / 360);
+}
+
+// Match the port to the path, even when the route spans over 180 degrees
+// or the response has only the combined polyline and no per-call segments.
+export function portLongitude(lat, lng, points, previousLng) {
+  let aligned = longitudeNear(lng, previousLng);
+  let best = Infinity;
+  for (const [y, x] of points) {
+    const candidate = longitudeNear(lng, x);
+    const distance = (lat - y) ** 2 + (candidate - x) ** 2;
+    if (distance >= best) continue;
+    best = distance;
+    aligned = candidate;
+    if (best < 1e-8) break;
+  }
+  return aligned;
+}
+
+// A separately routed leg may start one world away. Translate the whole leg
+// together so that its audited geometry is unchanged.
+export function alignSeaPath(points, reference) {
+  const start = points[0]?.[1];
+  if (!Number.isFinite(start)) return points;
+  const shift = longitudeNear(start, reference) - start;
+  return shift ? points.map(([lat, lng]) => [lat, lng + shift]) : points;
+}
+
+function getPortCoord(portCode, portsMap, fallbackPoint, path) {
   const code = String(portCode || "").trim().toUpperCase();
   const info = portsMap?.[code];
   if (info && Number.isFinite(Number(info.latitude)) && Number.isFinite(Number(info.longitude))) {
-    return [Number(info.latitude), Number(info.longitude)];
+    const lat = Number(info.latitude), lng = Number(info.longitude);
+    return [lat, fallbackPoint ? longitudeNear(lng, fallbackPoint[1]) : portLongitude(lat, lng, path)];
   }
   if (Array.isArray(fallbackPoint) && fallbackPoint.length >= 2) {
     return [Number(fallbackPoint[0]), Number(fallbackPoint[1])];
@@ -148,8 +181,15 @@ export function buildVoyageTrack(schedule, portsMap = {}) {
 
   for (let legIdx = 0; legIdx < legs.length; legIdx += 1) {
     const leg = legs[legIdx];
-    const legSeaPoints = Array.isArray(leg.sea_points) ? leg.sea_points : [];
-    const legSeaSegments = Array.isArray(leg.sea_segments) ? leg.sea_segments : [];
+    const previousLng = timelineStops.at(-1)?.coord?.[1];
+    const legSeaPoints = alignSeaPath(Array.isArray(leg.sea_points) ? leg.sea_points : [], previousLng);
+    let cursor = legSeaPoints[0]?.[1] ?? previousLng;
+    const legSeaSegments = (Array.isArray(leg.sea_segments) ? leg.sea_segments : []).map(segment => {
+      if (!Array.isArray(segment?.points) || segment.points.length < 2) return null;
+      const points = alignSeaPath(segment.points, cursor);
+      cursor = points.at(-1)[1];
+      return points;
+    });
     const vesselName = leg.vessel_name || leg.vessel || schedule?.vessel_name || schedule?.vessel || "";
     const voyageNumber = leg.voyage_number || leg.voyage || schedule?.voyage_number || schedule?.voyage || "";
     const rawCalls = Array.isArray(leg.port_calls) && leg.port_calls.length >= 2
@@ -202,10 +242,9 @@ export function buildVoyageTrack(schedule, portsMap = {}) {
 
     // Attach coordinates to stops
     stops = stops.map((st, sIdx) => {
-      let fallback = null;
-      if (sIdx === 0 && legSeaPoints.length) fallback = legSeaPoints[0];
-      else if (sIdx === stops.length - 1 && legSeaPoints.length) fallback = legSeaPoints[legSeaPoints.length - 1];
-      const coord = getPortCoord(st.portCode, portsMap, fallback);
+      const fallback = legSeaSegments[sIdx]?.[0] ?? legSeaSegments[sIdx - 1]?.at(-1) ??
+        (sIdx === 0 ? legSeaPoints[0] : sIdx === stops.length - 1 ? legSeaPoints.at(-1) : null);
+      const coord = getPortCoord(st.portCode, portsMap, fallback, legSeaPoints);
       return { ...st, coord };
     });
 
@@ -274,8 +313,8 @@ export function buildVoyageTrack(schedule, portsMap = {}) {
       // Match P8 sea_segments polyline for this specific hop if available
       let hopPoints = null;
       const segMatch = legSeaSegments[sIdx];
-      if (Array.isArray(segMatch?.points) && segMatch.points.length >= 2) {
-        hopPoints = segMatch.points;
+      if (segMatch) {
+        hopPoints = segMatch;
       } else if (hopCount === 1 && legSeaPoints.length >= 2) {
         hopPoints = legSeaPoints;
       } else if (legSeaPoints.length >= 2) {
