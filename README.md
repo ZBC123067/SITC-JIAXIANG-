@@ -30,7 +30,7 @@ npm run preview
 Open the [local homepage](http://127.0.0.1:4173/), choose a destination, and select a departure date. The [bundled Shanghai schedule](data/fallback-public.json) comes from the December 2026 workbook and covers departures from **1 December 2026 through 10 January 2027**. If the search returns no sailings, check the date range and the loaded dataset. Administrators publish subsequent schedule and rate updates.
 
 - **Windows launcher** — After installing dependencies, you can double-click [启动网站.cmd](启动网站.cmd). It reuses a running server, so stop the old server before restarting after an upgrade. Opening the HTML file directly cannot start the sign-in service.
-- **Local storage** — Preview works without an `.env` file. Back up the entire `.local-data/` directory before upgrading. It contains the database, encryption key, and account sessions. Set `ILOG_PREVIEW_DIR` and `PORT` to isolate a test instance.
+- **Local storage** — Preview works without an `.env` file. Back up the entire `.local-data/` directory before upgrading. It contains the database, encryption key, and account sessions. Only one preview server can use a data directory at a time. A second one exits and names the server that is running. Set `ILOG_PREVIEW_DIR` and `PORT` to isolate a test instance.
 - **Preview without sign-in** — Set `SITC_LOCAL_ASSISTANT=0` and run `npm run preview` to disable the local assistant and e-booking sign-in. The Windows launcher requires sign-in to be enabled.
 
 ## Common tasks
