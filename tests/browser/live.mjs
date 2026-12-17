@@ -95,6 +95,14 @@ try {
   const $ = selector => page.locator(selector);
   const click = selector => $(selector).first().click();
   const visible = selector => $(selector).first().waitFor({ state: "visible" });
+  async function checkMapControls(selector) {
+    await page.setViewportSize({ width: 390, height: 780 });
+    await $(selector).waitFor({ state: "hidden" });
+    assert.equal(await $("#map .ship-marker").count(), 0);
+    await page.setViewportSize({ width: 1366, height: 850 });
+    await visible(selector);
+    await visible("#map.live-route-active .ship-marker");
+  }
   const waitText = (selector, text) => page.waitForFunction(([s, value]) => document.querySelector(s)?.textContent.includes(value), [selector, text]);
   const shot = async label => {
     if (process.env.SITC_TEST_SCREENSHOTS) await page.screenshot({ path: join(process.env.SITC_TEST_SCREENSHOTS, "q-" + label + ".png"), animations: "disabled" });
@@ -110,6 +118,84 @@ try {
       return el?.clientWidth && el.scrollWidth - el.clientWidth <= 2;
     }, selector);
   }
+  async function checkSailingDetails() {
+    await page.goto(origin, { waitUntil: "domcontentloaded" });
+    await visible("#floatingCard.show");
+    await $("#departureDate").fill("2026-12-16");
+    await $("#destinationSearch").fill("JPTYO");
+    await $("#destinationSearch").press("Enter");
+    await visible(".schedule-card.active");
+    const selected = $(".schedule-card.active");
+    assert.deepEqual(await $("#floatRoute time").allTextContents(), await selected.locator(".port-block strong").allTextContents());
+    assert.equal(await $("#floatService").innerText(), await selected.locator(".route-tag").innerText());
+    assert.equal(await $("#floatDays").innerText(), await selected.locator(".duration strong").innerText());
+    await visible("#floatVessel button");
+    await fit("#floatingCard");
+    await shot("sailing-details");
+    if (process.env.SITC_TEST_SCREENSHOTS) {
+      await $("#floatingCard").screenshot({ path: join(process.env.SITC_TEST_SCREENSHOTS, "sailing-panel.png"), animations: "disabled" });
+    }
+    await click("#fitRouteButton");
+    await click("#bookingButton");
+    await visible("#rateQuoteDialog");
+    await click("#rateQuoteDialog .rq-close");
+    await click("#closeFloatButton");
+    await visible("#officialBookingButton");
+    assert.equal(await $("#floatRoute").isVisible(), false);
+    await click("#officialBookingButton");
+    await visible("#customerAccountBackdrop.show");
+    await click("#closeCustomerAccountButton");
+    await click(".schedule-card .schedule-top");
+    await visible("#floatRoute");
+    await click("#languageButton");
+    await click("#themeButton");
+    await page.setViewportSize({ width: 841, height: 680 });
+    await fit("#floatingCard");
+    await visible('#closeFloatButton[aria-label="Close sailing details"]');
+    await shot("sailing-details-en-dark");
+    await page.evaluate(() => localStorage.setItem("sitc-jiaxiang-test-agreements-v12", JSON.stringify([{
+      code: "DEMO-TEST", active: true, published_rates: {
+        Tokyo: { rate20: 100, rate40: 200, lss_included: true, remark: "Sample terms for this sailing. ".repeat(4) }
+      }
+    }])));
+    await $("#agreementInput").fill("DEMO-TEST");
+    await visible("#floatPriceGrid");
+    assert.deepEqual(await $("#floatPriceGrid strong").allTextContents(), ["USD 100", "—", "USD 200"]);
+    await waitText("#copyQuoteButton", "Copy quote");
+    await fit("#floatingCard");
+    await fit(".float-body");
+    const panel = await $("#floatingCard").boundingBox();
+    const actions = await $(".float-actions").boundingBox();
+    assert.ok(actions.y + actions.height <= panel.y + panel.height, "Long terms must leave room for the actions");
+    await $("#floatPriceGrid").scrollIntoViewIfNeeded();
+    await shot("sailing-details-terms");
+    await $(".schedule-card .schedule-top").nth(1).click();
+    assert.equal(await $("#floatBody").evaluate(body => body.scrollTop), 0);
+    await click("#clearAgreementButton");
+    await waitText("#copyQuoteButton", "Copy sailing");
+    await page.evaluate(() => localStorage.removeItem("sitc-jiaxiang-test-agreements-v12"));
+    await page.setViewportSize({ width: 390, height: 780 });
+    await visible("#mobileOfficialBookingButton");
+    assert.equal(await $("#floatingCard").isVisible(), false);
+    await fit("#scheduleView");
+    await shot("sailing-details-mobile");
+    await page.setViewportSize({ width: 1366, height: 850 });
+    await click("#languageButton");
+    await click("#themeButton");
+    await $("#destinationSearch").fill("THBKK");
+    await $("#destinationSearch").press("Enter");
+    await $("#departureDate").fill("2026-12-06");
+    await waitText("#floatTitle", "曼谷");
+    const legs = await $(".schedule-card.active .leg-box > div:first-child b").allInnerTexts();
+    assert.equal(await $("#floatVessel").innerText(), [...new Set(legs)].join(" → "));
+    await fit("#floatingCard");
+    await shot("sailing-details-transfer");
+    await $("#departureDate").fill("2099-12-31");
+    await $("#floatRoute").waitFor({ state: "hidden" });
+    assert.equal(await $("#floatService").innerText(), "");
+    await visible("#bookingButton");
+    await shot("sailing-details-no-date");
+  }
   async function liveView() {
     await page.goto(origin, { waitUntil: "domcontentloaded" });
     await visible("#scheduleView.active .schedule-card");
@@ -117,6 +203,7 @@ try {
     await waitText("#liveSource", "V21");
     await $("#liveDate").fill("2035-03-01");
   }
+  await checkSailingDetails();
   await liveView();
   assert.equal(await $("#map.live-network [data-live-port]").count(), 135);
   await shot("port-network");
@@ -147,6 +234,7 @@ try {
   await $("#liveMoment").focus();
   await $("#liveMoment").press("End");
   await waitText("#liveMomentText", "已抵达");
+  await checkMapControls("#liveTimeline");
   await click("#languageButton");
   await waitText("#liveMomentText", "Arrived");
   await click("#languageButton");
@@ -161,6 +249,7 @@ try {
   assert.match(quote, /SITC SAMPLE 3511N/);
   assert.match(quote, /20GP — \/ 40GP — \/ 40HC USD 745/);
   assert.match(quote, /14 DET/);
+  assert.match(quote, /仅按起运港和目的港匹配/);
   assert.doesNotMatch(quote, /DEMO0|673|cost40/);
   await click("#liveEstimate");
   await visible(".rq-dialog[open]");
@@ -170,6 +259,7 @@ try {
   assert.match(await $("#vesselResult").innerText(), /TEST PIER/);
   await visible("#vesselReplay");
   await visible("#map.live-route-active .ship-marker");
+  await checkMapControls("#vesselRoute");
   await click("#vesselReplay");
   assert.equal(await $("#map .ship-marker").count(), 0);
   await click("#vesselReplay");
@@ -285,7 +375,8 @@ try {
   await waitText("#ratesStatus", "已发布到本机");
   await click("#nav-agreements");
   await $('.agreement-card [data-a="code"]').first().fill("DEMO0");
-  await $('.agreement-card [data-r="rate20"]').first().fill("123");
+  const shanghaiPrice = $('.agreement-card [data-rate="Nagoya"] [data-r="rate20"]');
+  await shanghaiPrice.fill("123");
   await click("#importAgreement");
   await click("#agReference");
   await visible("#agSelect");
@@ -293,8 +384,17 @@ try {
   assert.doesNotMatch(await $(".ri-table").innerText(), /673/);
   await shot("agreement-preview");
   await click("#agApply");
-  assert.equal(await $('.agreement-card [data-r="rate20"]').first().inputValue(), "123");
-  await $('[data-sale="rate40"]').fill("815");
+  assert.equal(await shanghaiPrice.inputValue(), "123");
+  const importedPrice = $('[data-sale="rate40"]');
+  await importedPrice.fill("-5");
+  await importedPrice.press("Tab");
+  assert.equal(await importedPrice.getAttribute("aria-invalid"), "true");
+  const errorId = await importedPrice.getAttribute("aria-describedby");
+  await visible("#" + errorId);
+  assert.match(await $("#" + errorId).innerText(), /非负/);
+  await importedPrice.fill("815");
+  await importedPrice.press("Tab");
+  assert.equal(await importedPrice.getAttribute("aria-invalid"), null);
   await click("[data-save-agreement]");
   const saved = (await storage("sitc-jiaxiang-test-agreements-draft-v12"))[0];
   assert.equal(saved.draft_rates.__lanes[0].rate40, 815);
@@ -310,6 +410,14 @@ try {
   await click("#liveRateOnly");
   await waitText("#liveQuote", "市场价");
   assert.deepEqual(await $("#liveQuote dd").allTextContents(), ["300","500","500"]);
+  await $("#liveOrigin").fill("CNSHA");
+  await $("#liveDestination").fill("JPNGO");
+  await $("#liveAgreement").fill("DEMO0");
+  await click("#liveRateOnly");
+  await waitText("#liveQuote", "协议价");
+  assert.equal(await $("#liveQuote dd").first().innerText(), "123");
+  assert.equal(await $("#liveQuote dd").nth(1).innerText(), "—");
+  await visible("#liveCopy");
   await page.goto(origin + "/admin.html?mode=test#agreements", { waitUntil: "domcontentloaded" });
   await click('#nav-agreements');
   await click('.agreement-card [data-a="active"][value="false"]');

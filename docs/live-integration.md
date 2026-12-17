@@ -21,8 +21,10 @@
 | 船舶动态 | `/api/sitc/vessels/search`、`/api/sitc/vessel-movement` |
 | 东马市场价 | `GET /api/rates`，可传 `origin`、`destination` 和 `etd`。生产只读已发布的市场价，保留分箱型金额 |
 | 提单和导出 | `POST /api/tracking/query`、`/api/tracking/detail`、`/api/tracking/parse-file`、`/api/export/tracking-xlsx`、`/api/export/schedules-xlsx` |
-| 公开查协议价 | `POST /api/agreements/lookup`，请求体传 `code`、`origin`、`destination`、`etd`。仅返回该航线的卖价和对客条款 |
+| 公开查协议价 | `POST /api/agreements/lookup`，请求体传 `code`、`origin`、`destination`、`etd`。上海协议可附加 `service` 和 `via` 匹配航次条件。仅返回该航线的卖价和对客条款 |
 | 管理员导入 | `/api/rates/east-my` 和 `/api/agreements`，各自支持 `/preview` 和 `/template-xlsx` |
+
+上海实时查询与原上海页面共用协议矩阵和价格期规则。多起运港协议表按起运港、目的港匹配，报价前请核对中转港和码头条款。协议核验服务暂时不可用时，页面暂停复制和试算，避免误用市场价。
 
 ## 管理员核对与发布
 

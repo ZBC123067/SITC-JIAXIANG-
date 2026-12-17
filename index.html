@@ -587,72 +587,11 @@
     .track-leg-head span{color:var(--muted);font-size:var(--text-note)}
     .track-leg p{margin:5px 0 0;color:var(--muted);font-size:var(--text-note);line-height:var(--leading-tight)}
 
-    .floating-card{
-      position:absolute;z-index:900;right:18px;top:88px;width:min(420px,calc(100% - 36px));
-      padding:19px;border:1px solid var(--line);border-radius:26px;
-      background:var(--glass);box-shadow:var(--shadow);
-      backdrop-filter:saturate(180%) blur(28px);-webkit-backdrop-filter:saturate(180%) blur(28px);
-      opacity:0;pointer-events:none;transform:translateX(calc(100% + 45px)) scale(.97);
-      transition:opacity .38s cubic-bezier(.2,.8,.2,1),transform .38s cubic-bezier(.2,.8,.2,1)
-    }
-    .floating-card.show{opacity:1;pointer-events:auto;transform:translateX(0) scale(1)}
-    .float-head{display:flex;justify-content:space-between;gap:14px}
-    .float-head>div{min-width:0}
-    .float-kicker{color:color-mix(in srgb,var(--orange) 55%,var(--text));font-size:var(--text-note);font-weight:var(--weight-semibold)}
-    .floating-card h2{
-      margin:6px 0 4px;
-      overflow-wrap:anywhere
-    }
-    .float-sub{margin:0;color:var(--muted);font-size:var(--text-note);line-height:var(--leading-tight)}
     .close-btn{
       width:34px;height:34px;display:grid;place-items:center;flex:0 0 auto;border:1px solid var(--line);
       border-radius:50%;background:var(--glass-strong)
     }
     .close-btn svg{width:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
-    .price-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:15px}
-    .price-grid[hidden]{display:none}
-    .price-box{
-      min-height:77px;display:flex;flex-direction:column;justify-content:space-between;padding:12px;
-      border:1px solid var(--line);border-radius:17px;
-      background:color-mix(in srgb,var(--glass-strong) 77%,transparent)
-    }
-    .price-box span{color:var(--muted);font-size:var(--text-note);font-weight:var(--weight-medium)}
-    .price-box strong{font-size:var(--text-section);font-variant-numeric:tabular-nums}
-    .rate-terms{
-      display:grid;grid-template-columns:34px 1fr;gap:10px;align-items:start;
-      margin-top:10px;padding:12px;border:1px solid color-mix(in srgb,var(--blue) 24%,var(--line));
-      border-radius:17px;background:
-        linear-gradient(135deg,color-mix(in srgb,var(--blue) 10%,transparent),color-mix(in srgb,var(--blue) 4%,transparent))
-    }
-    .rate-terms-icon{
-      width:34px;height:34px;display:grid;place-items:center;border-radius:11px;
-      color:var(--blue);background:color-mix(in srgb,var(--blue) 12%,var(--surface))
-    }
-    .rate-terms-icon svg{
-      width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;
-      stroke-linecap:round;stroke-linejoin:round
-    }
-    .rate-terms-copy{min-width:0}
-    .rate-terms-copy span{
-      display:block;margin-bottom:4px;color:color-mix(in srgb,var(--blue) 70%,var(--text));font-size:var(--text-note);font-weight:var(--weight-medium)
-    }
-    .price-note{
-      display:block;margin:0;color:var(--text);font-size:var(--text-label);font-weight:var(--weight-medium);
-      line-height:var(--leading-body);overflow-wrap:anywhere
-    }
-    .float-route{
-      margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:17px;
-      background:color-mix(in srgb,var(--glass-strong) 72%,transparent)
-    }
-    .float-section-label{
-      display:block;margin-bottom:7px;color:var(--muted);font-size:var(--text-note);font-weight:var(--weight-medium)
-    }
-    .float-route strong{display:block;font-size:var(--text-body);line-height:var(--leading-tight);overflow-wrap:anywhere}
-    .float-route p{margin:5px 0 0;color:var(--muted);font-size:var(--text-note);line-height:var(--leading-body);overflow-wrap:anywhere}
-    .float-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}
-    .copy-btn,.fit-btn{min-height:48px;border-radius:16px;font-size:var(--text-label);font-weight:var(--weight-semibold)}
-    .copy-btn{border:1px solid var(--line);background:var(--glass-strong)}
-    .fit-btn{border:0;color:#fff;background:linear-gradient(180deg,#2696ff,var(--blue))}
 
     .map-tools{position:absolute;z-index:850;right:18px;bottom:106px;display:grid;gap:8px}
     .map-tool{
@@ -757,7 +696,6 @@
 
     @media(max-width:1180px){
       .route-status{display:none}
-      .floating-card{top:auto;bottom:14px}
     }
     @media(max-width:840px){
       .topbar{top:max(8px,env(safe-area-inset-top));left:8px;right:8px;min-height:55px;border-radius:18px}
@@ -769,12 +707,6 @@
       .workspace-head{padding:13px 14px 9px}
       .workspace h1{margin:7px 0 2px}
       .workspace-body{padding:10px}
-      .floating-card{
-        right:8px;bottom:max(8px,env(safe-area-inset-bottom));left:8px;width:auto;
-        max-height:54vh;overflow:auto;padding:15px;border-radius:23px;
-        transform:translateY(calc(100% + 45px)) scale(.98)
-      }
-      .floating-card.show{transform:translateY(0) scale(1)}
       .map-tools{right:10px;bottom:82px}
       .leaflet-control-zoom{margin-right:10px!important;margin-bottom:82px!important}
       .leaflet-control-attribution{display:none}
@@ -825,11 +757,6 @@
     html:not([data-theme="dark"]) .workspace-body{
       background:linear-gradient(180deg,rgba(225,238,246,.54),rgba(244,249,252,.82));
     }
-    html:not([data-theme="dark"]) .floating-card{
-      background:rgba(255,251,244,.96);
-      border-color:rgba(155,111,42,.22);
-      box-shadow:0 24px 72px rgba(83,61,25,.18);
-    }
     html:not([data-theme="dark"]) .schedule-query-card,
     html:not([data-theme="dark"]) .schedule-card{
       background:rgba(255,255,255,.94);
@@ -840,10 +767,6 @@
     }
     html[data-theme="dark"] .workspace-body{
       background:linear-gradient(180deg,rgba(18,28,36,.72),rgba(8,12,16,.82));
-    }
-    html[data-theme="dark"] .floating-card{
-      background:rgba(30,25,20,.94);
-      border-color:rgba(255,174,69,.20);
     }
 
     .agreement-state.is-hidden{display:none!important}
@@ -1141,12 +1064,6 @@
   .booking-row-price{grid-column:1/-1;grid-row:2;text-align:left}
 }
   </style>
-  <style id="sitc-booking-launch-polish">
-    #officialBookingAction[hidden] + .booking-launch-button{
-      background:linear-gradient(180deg,#ffb12c,#ff9100)!important;
-      box-shadow:0 12px 28px rgba(255,145,0,.25)!important;
-    }
-</style>
   <style id="sitc-account-inline-styles">
 .customer-account-button{min-width:40px;height:40px;display:flex;align-items:center;justify-content:center;gap:7px;padding:0 11px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.42);backdrop-filter:blur(18px);font-size:var(--text-label);font-weight:var(--weight-medium);transition:.2s ease}
 .customer-account-button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -1452,8 +1369,8 @@
 }
   </style>
   <link rel="stylesheet" href="./assets/mobile-v2.css?v=18.11" />
-  <link rel="stylesheet" href="./assets/online-booking.css?v=26" />
-  <link rel="stylesheet" href="./assets/ebooking.css?v=8" />
+  <link rel="stylesheet" href="./assets/online-booking.css?v=27" />
+  <link rel="stylesheet" href="./assets/ebooking.css?v=9" />
   <style id="mobileEmergencyLayout">
     /* Built-in mobile fallback: prevents the desktop map layout appearing when an old CSS/JS file is cached. */
     @media (max-width:840px), (pointer:coarse) and (hover:none) and (max-width:1180px){
@@ -1498,11 +1415,11 @@
       .workspace-body{padding-inline:10px!important}
     }
 </style>
-  <link rel="stylesheet" href="./assets/homepage.css?v=4" />
+  <link rel="stylesheet" href="./assets/homepage.css?v=5" />
   <link rel="stylesheet" href="./assets/rate-display.css?v=1" />
   <link rel="stylesheet" href="./assets/rate-quote.css?v=1" />
   <link rel="stylesheet" href="./assets/live.css?v=1" />
-  <link rel="modulepreload" href="./assets/live-ui.js?v=1" />
+  <link rel="modulepreload" href="./assets/live-ui.js?v=2" />
 </head>
 <body>
   <main class="app">
@@ -1581,14 +1498,7 @@
                 </div>
               </div>
               <div id="customerRegistration" hidden>
-                <fieldset class="official-transport" aria-describedby="customerRegionError">
-                  <legend><span data-i18n="registrationRegion">订舱地区</span> <span class="official-required" aria-hidden="true">*</span></legend>
-                  <label><input type="radio" name="customerRegion" value="TH"><span data-i18n="registrationTH">泰国</span></label>
-                  <label><input type="radio" name="customerRegion" value="ID"><span data-i18n="registrationID">印尼</span></label>
-                  <label><input type="radio" name="customerRegion" value="MY"><span data-i18n="registrationMY">西马</span></label>
-                </fieldset>
-                <p class="customer-field-error" id="customerRegionError" hidden></p>
-                <p class="official-field-help" data-i18n="registrationHelp">首次在本机使用此账号。确认后，将在 SITC 官网验证身份并绑定订舱地区。</p>
+                <p class="official-field-help" data-i18n="registrationHelp">首次在本机使用此账号。确认后，将在 SITC 官网验证身份。登录后在「网上订舱」的「我的 SITC 账号」里选择订舱地区。</p>
               </div>
               <div class="customer-remember-controls">
                 <label class="customer-remember">
@@ -1759,51 +1669,129 @@
       </div>
     </section>
 
-    <aside class="floating-card" id="floatingCard">
-      <div class="float-head">
-        <div>
-          <div class="float-kicker" id="floatKicker"></div>
-          <h2 id="floatTitle"></h2>
-          <p class="float-sub" id="floatSub"></p>
-        </div>
-        <button class="close-btn" id="closeFloatButton" type="button" aria-label="关闭">
-          <svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></svg>
-        </button>
-      </div>
-      <div class="price-grid" id="floatPriceGrid" hidden>
-        <div class="price-box"><span>20GP OF</span><strong id="floatRate20">—</strong></div>
-        <div class="price-box"><span>40GP OF</span><strong id="floatRate40GP">—</strong></div>
-        <div class="price-box"><span>40HC OF</span><strong id="floatRate40">—</strong></div>
-      </div>
-
-      <div class="rate-terms">
-        <div class="rate-terms-icon">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 5h16v14H4zM8 9h8M8 13h5"/>
-            <path d="m15 16 2 2 4-4"/>
+    <aside class="floating-card" id="floatingCard" aria-labelledby="floatKicker floatTitle">
+      <header class="float-head">
+        <svg class="float-harbour" viewBox="0 0 240 108" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="hullBlue" x2="0" y2="1">
+              <stop stop-color="#1360ad"/><stop offset="1" stop-color="#032f71"/>
+            </linearGradient>
+            <g id="quayCrane" stroke="currentColor" stroke-linejoin="round">
+              <path stroke-width="2.4" d="M0 76 7 46V17h2v29l10 30M-29 42l48-1v4h-48zM2 62h12"/>
+              <path d="M-28 42 7 18l12 23M-12 42 7 18M-20 45v11h4V45M7 46l-5 30m7-30 6 30"/>
+            </g>
+            <pattern id="containerLines" width="3" height="9" patternUnits="userSpaceOnUse">
+              <path stroke="#07396d" stroke-opacity=".25" d="M1 0v9"/>
+            </pattern>
+          </defs>
+          <g color="#a2e1ff" opacity=".46">
+            <path fill="currentColor" d="M36 80v-9h23V59h7v9h18v-5h12V52h6v10h13v-6h20v8h6v-9h7v13h43V56h12v-4h6v9h12V49h8v21h11v13Z"/>
+            <use href="#quayCrane" transform="translate(137 8) scale(.86)"/>
+            <use href="#quayCrane" transform="translate(171 -11) scale(1.16)"/>
+            <use href="#quayCrane" transform="translate(219 22) scale(.73)"/>
+          </g>
+          <path d="M74 22q5-1 7 3 1-5 7-7m-30 14q4-1 6 2 1-4 5-5" stroke="#d0f5ff" stroke-linecap="round" stroke-width="1.5"/>
+          <path fill="#55c6f8" opacity=".7" d="M4 89q45-14 84-10l152-3v32H4Z"/>
+          <path fill="#1582ce" d="m0 90 115-8 125 3v23H0Z"/>
+          <g stroke="#e3f8ff" stroke-width="1.3">
+            <path d="M67 48V31m-5 5h10m-9 5h7m117 26v-9m-3 4h6"/>
+            <path d="M62 43h12v6H62zM56 49h24v7H56zM59 56h18v15H59z" fill="#e5f7ff"/>
+          </g>
+          <path d="M57 51h4v3h-4zm6 0h4v3h-4zm6 0h4v3h-4zm6 0h4v3h-4zM61 59h13v2H61zm0 5h13v2H61z" fill="#0d4d96"/>
+          <path fill="#0a4a92" d="M44 68V56h8v12zM82 69V51h18v18zm59 0V51h18v18z"/>
+          <path fill="#73e3fb" d="M82 68v-8h18v8zm20 0V51h18v17zm39 0v-8h18v8z"/>
+          <path fill="#fff" d="M102 59v-8h18v8zm20 9v-8h17v8zm39 0v-8h17v8z"/>
+          <path fill="#2397df" d="M82 59v-8h18v8zm40 0V42h17v17zm39 0v-8h17v8z"/>
+          <path fill="url(#containerLines)" d="M82 68V51h40v-9h17v9h39v17Z"/>
+          <path fill="url(#hullBlue)" d="M34 68h131l11-4h35l-12 16-8 10H58L43 82Z"/>
+          <path stroke="#d2f3ff" stroke-width="2" d="M34 68h131l11-4h35"/>
+          <path fill="#31ccf6" d="M45 83h118l35-4-7 11H58Z"/>
+          <path stroke="#a1e8ff" stroke-width="2" stroke-dasharray="3 3" d="M55 74h23m104-3h12"/>
+          <path fill="#cdedff" d="M12 88q14-4 36-2l40 3 99-3q12-6 21-4l-8 3 23 1-38 6H59Z"/>
+          <path fill="#1067bc" d="M0 90q34-5 78 1 44 6 95-1t67 1v17H0Z"/>
+          <path stroke="#66d7ff" stroke-linecap="round" stroke-width="1.6" d="M48 94h15m76 2h22m7-1h7m15 3h26m-132 2h32"/>
+          <path fill="#073f90" opacity=".6" d="M0 103q49-7 107 0t133-5v10H0Z"/>
+        </svg>
+        <div class="float-kicker">
+          <svg class="float-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="5" r="3"/><path d="M12 8v13M8 11h8M3 14q1 7 9 7t9-7M2 17l1-3 3 1m12 0 3-1 1 3"/>
           </svg>
+          <span id="floatKicker"></span>
         </div>
-        <div class="rate-terms-copy">
-          <span id="floatRateLabel">运价</span>
-          <strong class="price-note" id="floatPriceNote"></strong>
-        </div>
+        <h2 id="floatTitle"></h2>
+        <p class="float-meta"><span id="floatSub"></span><span id="floatService"></span></p>
+        <button class="close-btn" id="closeFloatButton" type="button" aria-label="关闭船期详情">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </header>
+
+      <div class="float-body" id="floatBody">
+        <section class="float-route" id="floatRoute" hidden>
+          <div class="float-dates">
+            <div><span data-i18n="sailingDeparture">预计离港 ETD</span><time id="floatEtd"></time></div>
+            <div class="float-duration"><span id="floatDays"></span><i aria-hidden="true"></i></div>
+            <div><span data-i18n="sailingArrival">预计抵港 ETA</span><time id="floatEta"></time></div>
+          </div>
+          <div class="float-voyage">
+            <svg class="float-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 18 2 12l10-3 10 3-3 6M5 11V6h14v5M9 6V3h6v3m-3 3v7M2 20q2 2 5 0 2.5-2 5 0t5 0q3-2 5 0"/>
+            </svg>
+            <strong id="floatVessel"></strong>
+          </div>
+          <div class="float-stops">
+            <svg class="float-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/>
+            </svg>
+            <span id="floatRouteText"></span>
+          </div>
+        </section>
+
+        <section class="float-fare" aria-labelledby="floatRateLabel">
+          <div class="rate-terms">
+            <svg class="float-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 4h18v16H3zM7 9h10M7 14h4m3 1 2 2 4-5"/>
+            </svg>
+            <div>
+              <span id="floatRateLabel">运价</span>
+              <strong id="floatPriceNote"></strong>
+            </div>
+          </div>
+          <div class="price-grid" id="floatPriceGrid" hidden>
+            <div class="price-box"><span>20GP OF</span><strong id="floatRate20">—</strong></div>
+            <div class="price-box"><span>40GP OF</span><strong id="floatRate40GP">—</strong></div>
+            <div class="price-box"><span>40HC OF</span><strong id="floatRate40">—</strong></div>
+          </div>
+        </section>
       </div>
 
-      <div class="float-route">
-        <span class="float-section-label" data-i18n="schedulePlan">船期方案</span>
-        <strong id="floatVessel"></strong>
-        <p id="floatRouteText"></p>
-      </div>
       <section class="official-booking-action" id="officialBookingAction" hidden>
         <p class="official-booking-route" id="officialBookingRoute"></p>
-        <button class="official-booking-primary" type="button" id="officialBookingButton" aria-haspopup="dialog" data-booking-copy="launch">一键订舱</button>
+        <button class="official-booking-primary" type="button" id="officialBookingButton" aria-haspopup="dialog">
+          <svg class="float-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M9 15l2 2 4-4"/>
+          </svg>
+          <span data-booking-copy="launch">一键订舱</span>
+        </button>
       </section>
-      <button class="booking-launch-button" id="bookingButton" type="button" aria-haspopup="dialog" disabled>
+      <button class="official-booking-secondary" id="bookingButton" type="button" aria-haspopup="dialog" disabled>
+        <svg class="float-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="5" y="2" width="14" height="20" rx="2"/><path d="M9 6h6M9 10h.3m2.7 0h.3m2.7 0h.3M9 14h.3m2.7 0h.3m2.7 0h.3M9 18h.3m2.7 0h.3m2.7 0h.3"/>
+        </svg>
         <span data-i18n="estimateFreight">运费试算</span>
       </button>
       <div class="float-actions">
-        <button class="copy-btn" id="copyQuoteButton" type="button" data-i18n="copyQuote">复制报价</button>
-        <button class="fit-btn" id="fitRouteButton" type="button" data-i18n="fitRoute">查看完整航线</button>
+        <button id="copyQuoteButton" type="button">
+          <svg class="float-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8q0 2 2 2"/>
+          </svg>
+          <span id="floatCopyLabel" data-i18n="copyQuote">复制报价</span>
+        </button>
+        <button id="fitRouteButton" type="button">
+          <svg class="float-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2ZM9 3v16m6-14v16"/>
+          </svg>
+          <span data-i18n="fitRoute">查看完整航线</span>
+        </button>
       </div>
     </aside>
 
@@ -2364,12 +2352,12 @@
   <script src="./assets/assistant-cargo.js?v=1"></script>
   <script src="./assets/assistant-attachments.js?v=1"></script>
   <script src="./assets/assistant-review.js?v=12"></script>
-  <script src="./assets/ebooking-registration.js?v=1"></script>
-  <script src="./assets/ebooking.js?v=16"></script>
+  <script src="./assets/ebooking-registration.js?v=2"></script>
+  <script src="./assets/ebooking.js?v=17"></script>
   <script src="./assets/rate-engine.js?v=2"></script>
-  <script src="./assets/rate-display.js?v=2"></script>
+  <script src="./assets/rate-display.js?v=3"></script>
   <script src="./assets/rate-quote.js?v=2"></script>
-  <script src="./assets/online-booking.js?v=19"></script>
+  <script src="./assets/online-booking.js?v=20"></script>
   <script>
   (async () => {
     "use strict";
@@ -2466,18 +2454,16 @@
     TEXT.en.estimateBeforeLogin="Estimate freight without signing in";
     Object.assign(TEXT.zh,{
       registrationTitle:"本机账号注册",registrationSubmit:"确认注册并登录",registrationBack:"返回登录",
-      registrationRegion:"订舱地区",registrationTH:"泰国",registrationID:"印尼",registrationMY:"西马",
-      registrationHelp:"首次在本机使用此账号。确认后，将在 SITC 官网验证身份并绑定订舱地区。",
+      registrationHelp:"首次在本机使用此账号。确认后，将在 SITC 官网验证身份。登录后在「网上订舱」的「我的 SITC 账号」里选择订舱地区。",
       registrationRemember:"在此浏览器加密暂存注册信息（含密码），注册后记住账号和登录状态",
-      registrationRegionRequired:"请选择订舱地区。",registrationUnavailable:"无法暂存注册信息。可以继续注册，关闭后需重新填写。",
+      registrationUnavailable:"无法暂存注册信息。可以继续注册，关闭后需重新填写。",
       registrationClearFailed:"无法清除浏览器中的注册暂存，请清除本站的浏览器数据。"
     });
     Object.assign(TEXT.en,{
       registrationTitle:"Register on this computer",registrationSubmit:"Register and sign in",registrationBack:"Back to sign in",
-      registrationRegion:"Booking region",registrationTH:"Thailand",registrationID:"Indonesia",registrationMY:"West Malaysia",
-      registrationHelp:"This is the first use of this account here. Confirm to verify your identity with SITC and bind the booking region.",
+      registrationHelp:"This is the first use of this account here. Confirm to verify your identity with SITC. After signing in, choose the booking region under e-booking → My SITC account.",
       registrationRemember:"Encrypt this draft, including the password, in this browser. Remember my account and session after registration.",
-      registrationRegionRequired:"Choose a booking region.",registrationUnavailable:"The draft could not be saved. You can continue or re-enter the details next time.",
+      registrationUnavailable:"The draft could not be saved. You can continue or re-enter the details next time.",
       registrationClearFailed:"The draft could not be removed. Clear the browser data for this site."
     });
     TEXT.zh.copySailing="复制船期";
@@ -2490,6 +2476,9 @@
     TEXT.zh.noScheduleAfterDate="所选起始日期后暂无船期";
     TEXT.zh.noScheduleAfterDateHint="可调整日期，或到 SITC 官网查询后续航次。";
     TEXT.zh.schedulePlan="船期详情";
+    TEXT.zh.sailingDeparture="预计离港 ETD";
+    TEXT.zh.sailingArrival="预计抵港 ETA";
+    TEXT.zh.closeSailing="关闭船期详情";
     TEXT.en.publicRates="Market rate";
     TEXT.en.publicRatesHint="Shown when no agreement is entered";
     TEXT.en.baseRate="Market rate";
@@ -2508,6 +2497,9 @@
     TEXT.en.noScheduleAfterDate="No sailings on or after the start date";
     TEXT.en.noScheduleAfterDateHint="Change the date or check SITC for later departures.";
     TEXT.en.schedulePlan="Sailing details";
+    TEXT.en.sailingDeparture="Departure ETD";
+    TEXT.en.sailingArrival="Arrival ETA";
+    TEXT.en.closeSailing="Close sailing details";
 
     let onlineBooking, liveUi;
     const state = {
@@ -2899,6 +2891,7 @@
       document.querySelector(".nav-tabs").setAttribute("aria-label",t("featureNavigation"));
       $("clearAgreementButton").setAttribute("aria-label",t("clearAgreement"));
       $("clearAgreementButton").title=t("clearAgreement");
+      $("closeFloatButton").setAttribute("aria-label",t("closeSailing"));
       document.querySelectorAll("[data-i18n]").forEach(el=>el.textContent=t(el.dataset.i18n));
       document.querySelectorAll("[data-i18n-placeholder]").forEach(el=>el.placeholder=t(el.dataset.i18nPlaceholder));
       setCloudBadge(state.cloudMode==="online"?"online":state.cloudMode==="error"?"error":"",t(state.cloudMode==="online"?"cloudOnline":state.cloudMode==="error"?"cloudError":"cloudFallback"));
@@ -3319,6 +3312,9 @@
       });
       return nodes;
     }
+    function scheduleServices(schedule){
+      return [...new Set(schedule.legs.map(leg=>leg.service).filter(Boolean))].join(" → ");
+    }
     function vesselLink(leg,day,label){
       if(!leg?.vessel)return document.createTextNode(label);
       const button=document.createElement("button");
@@ -3357,7 +3353,7 @@
       }
       $("scheduleList").innerHTML=list.map(s=>{
         const nodes=scheduleTimeline(s).map(node=>`<div class="timeline-stop ${node.role}"><time>${escapeHtml(node.time||"—")}</time><strong>${escapeHtml(portName(node.port))}</strong><p>${escapeHtml(node.terminal)}</p>${node.leg?`<div class="leg-box"><div><b>${escapeHtml(scheduleLegVessel(node.leg)||t("vesselUnconfirmed"))}</b><small>${escapeHtml(node.leg.duration||"")}</small></div>${node.leg.service?`<div class="leg-service"><small>${state.lang==="zh"?"航线":"Service"}</small><b>${escapeHtml(node.leg.service)}</b></div>`:""}</div>`:""}</div>`).join("");
-        const services=[...new Set(s.legs.map(leg=>leg.service).filter(Boolean))].join(" → ");
+        const services=scheduleServices(s);
         const firstLeg=s.legs[0];
         const vessel=[firstLeg?.vessel,firstLeg?.voyage].filter(Boolean).join(" ");
         const transport=s.transfers?`${s.transfers} ${t("transit")}`:t("direct");
@@ -3411,6 +3407,12 @@
         card.classList.toggle("open",selected);
       });
     }
+    function showSailingDetails(){
+      const panel=$("floatingCard");
+      panel.classList.add("show");
+      panel.scrollTop=0;
+      $("floatBody").scrollTop=0;
+    }
     function selectSchedule(id,showCard=true,{fit=true}={}){
       const schedule=findSchedule(id);
       if(!schedule)return;
@@ -3423,7 +3425,7 @@
       else if(fit)fitRoute();
       updateSelectedScheduleCard(schedule.id);
       renderFloatingSchedule(schedule);
-      if(showCard)$("floatingCard").classList.add("show");
+      if(showCard)showSailingDetails();
       setStatus(t(desktopMapEnabled()&&!state.routePoints.length?"noRouteGeometry":"routeShown"));
     }
     function renderFloatingSchedule(schedule){
@@ -3435,6 +3437,12 @@
       $("floatSub").textContent=intermediate.length
         ?`${state.lang==="zh"?"经":"Via"} ${intermediate.map(portName).join(" · ")} · ${schedule.transfers} ${t("transit")}`
         :t("direct");
+      $("floatService").textContent=scheduleServices(schedule);
+      $("floatRoute").hidden=false;
+      $("floatEtd").textContent=schedule.etd;
+      $("floatEta").textContent=schedule.eta;
+      const dayUnit=state.lang==="zh"?"天":Number(schedule.days)===1?"day":"days";
+      $("floatDays").textContent=schedule.days==null?"":`${schedule.days} ${dayUnit}`;
       renderFloatingRate(rate);
       const names=new Set(), vessels=$("floatVessel");
       vessels.replaceChildren();
@@ -3445,7 +3453,7 @@
         names.add(name);
         vessels.append(vesselLink(leg,schedule.etd,name));
       }
-      $("floatRouteText").textContent=`${routePorts.map(portName).join(" → ")} · ETD ${schedule.etd} · ETA ${schedule.eta}`;
+      $("floatRouteText").textContent=routePorts.map(portName).join(" → ");
     }
     function renderFloatingPriceOnly(destination){
       setBookingButtonState();
@@ -3454,8 +3462,9 @@
       $("floatKicker").textContent=rate.locked?`${t("agreementLocked")} · ${rate.code}`:t("schedulePlan");
       $("floatTitle").textContent=nodes.map(portName).join(" → ");
       $("floatSub").textContent=t(SCHEDULES[destination]?.length?"noScheduleAfterDate":"noScheduleData");
+      $("floatService").textContent="";
+      $("floatRoute").hidden=true;
       renderFloatingRate(rate);
-      $("floatVessel").textContent="";$("floatRouteText").textContent="";
     }
     function renderFloatingRate(rate){
       const priced=rateView.hasPrice(rate);
@@ -3465,7 +3474,7 @@
       $("floatRate40GP").textContent=rateAmount(rate.of?.["40GP"]);
       $("floatRate40").textContent=rateAmount(rate.of?.["40HC"]);
       $("floatPriceNote").textContent=rateTerms(rate)||(!priced&&t("noRate"))||"—";
-      $("copyQuoteButton").textContent=t(priced?"copyQuote":"copySailing");
+      $("floatCopyLabel").textContent=t(priced?"copyQuote":"copySailing");
     }
     async function searchSchedules(options={}){
       const requestId=++state.scheduleSearchSequence;
@@ -3487,7 +3496,7 @@
         renderSchedules();
         drawPriceOnlyRoute(destination,{fit:true});
         renderFloatingPriceOnly(destination);
-        $("floatingCard").classList.add("show");
+        showSailingDetails();
         setStatus(`${portName(destination)} · ${t("noScheduleData")}`);
         return;
       }
@@ -3501,7 +3510,7 @@
         renderSchedules();
         drawPriceOnlyRoute(destination,{fit:true});
         renderFloatingPriceOnly(destination);
-        $("floatingCard").classList.add("show");
+        showSailingDetails();
         setStatus(`${portName(destination)} · ${t("noScheduleAfterDate")}`);
         return;
       }
@@ -3551,7 +3560,7 @@ ${pricing||t("noRate")}
       catch{
         const ta=document.createElement("textarea");ta.value=text;document.body.appendChild(ta);ta.select();document.execCommand("copy");ta.remove();
       }
-      showToast(t($("copyQuoteButton").textContent===t("copySailing")?"sailingCopied":"copied"));
+      showToast(t($("floatCopyLabel").textContent===t("copySailing")?"sailingCopied":"copied"));
     }
 
     function switchView(view,{redraw=true}={}){
@@ -4157,25 +4166,11 @@ ${pricing||t("noRate")}
       if(!$("customerAuthSubmitButton").disabled)$("customerAuthSubmitButton").textContent=t(registering?"registrationSubmit":"login");
       $("customerAuthForget").hidden=!(registering&&$("customerAuthRemember").checked||readRememberedCustomer());
     }
-    function showRegionError(message=""){
-      const error=$("customerRegionError");
-      error.hidden=!message;
-      error.textContent=message;
-      for(const radio of $("customerAuthForm").elements.customerRegion){
-        if(message)radio.setAttribute("aria-invalid","true");
-        else radio.removeAttribute("aria-invalid");
-      }
-    }
-    function setCustomerRegistration(loginId="",region=""){
+    // Registration needs only the SITC sign-in. The booking region is set later under My SITC account,
+    // so regions added later do not change this form.
+    function setCustomerRegistration(loginId=""){
       registeringLogin=loginId;
       editingRegistrationPassword=false;
-      if($("customerAuthForm").elements){
-        for(const radio of $("customerAuthForm").elements.customerRegion){
-          radio.checked=radio.value===region;
-          radio.required=Boolean(loginId);
-        }
-        showRegionError();
-      }
       registrationLabels();
     }
     async function clearRegistrationDraft(){
@@ -4188,7 +4183,7 @@ ${pricing||t("noRate")}
       if(!password)return clearRegistrationDraft();
       const revision=++registrationRevision;
       try{
-        await window.SitcRegistration.save({loginId:registeringLogin,password,region:$("customerAuthForm").elements.customerRegion.value});
+        await window.SitcRegistration.save({loginId:registeringLogin,password});
       }catch{
         if(revision===registrationRevision)setCustomerMessage("customerAuthMessage",t("registrationUnavailable"));
       }
@@ -4202,7 +4197,7 @@ ${pricing||t("noRate")}
       $("customerAuthPassword").value=draft.password;
       setPasswordVisible(false);
       $("customerAuthRemember").checked=true;
-      setCustomerRegistration(draft.loginId,draft.region);
+      setCustomerRegistration(draft.loginId);
     }
     function openCustomerAccount(){
       customerAccountOpener=document.activeElement;
@@ -4340,26 +4335,20 @@ ${pricing||t("noRate")}
       if(issues.loginId||issues.password){$(issues.loginId?"customerAuthAccount":"customerAuthPassword").focus();return}
       const loginId=$("customerAuthAccount").value.trim().toUpperCase();
       const registering=Boolean(registeringLogin)&&registeringLogin===loginId;
-      const region=registering?$("customerAuthForm").elements.customerRegion.value:"";
-      if(registering&&!region){
-        showRegionError(t("registrationRegionRequired"));
-        $("customerAuthForm").elements.customerRegion[0].focus();
-        return;
-      }
       const preference=$("customerAuthRemember"),forget=$("customerAuthForget");
       const remember=preference.checked;
       const revision=++registrationRevision;
+      let confirmRegistration=false;
       customerSessionRevision+=1;
       button.disabled=preference.disabled=forget.disabled=true;
       $("customerRegistrationBack").disabled=true;
-      if(registering)for(const radio of $("customerAuthForm").elements.customerRegion)radio.disabled=true;
       $("customerAuthAccount").readOnly=$("customerAuthPassword").readOnly=true;
       button.textContent=t("signingIn");
       setCustomerMessage("customerAuthMessage","");
       try{
         const result=await customerRequest("POST",{
           loginId,password:$("customerAuthPassword").value,remember,
-          ...(registering?{intent:"register",region}:{intent:"login"})
+          intent:registering?"register":"login"
         });
         if(result.registrationRequired===true){
           if(revision!==registrationRevision||registering||result.loginId!==loginId)return;
@@ -4368,7 +4357,8 @@ ${pricing||t("noRate")}
           setCustomerRegistration(loginId);
           if(remember)await saveRegistrationDraft();
           else await clearRegistrationDraft();
-          if(registeringLogin===loginId)$("customerAuthForm").elements.customerRegion[0].focus();
+          // The next step is to confirm the registration, so the button takes focus once it is enabled again.
+          confirmRegistration=registeringLogin===loginId;
           return;
         }
         clearCustomerPassword();
@@ -4394,14 +4384,13 @@ ${pricing||t("noRate")}
         if(next)next();
       }catch(error){
         for(const [key,message] of Object.entries(error.errors||{}))if(key==="loginId"||key==="password")showCustomerFieldError(key,message);
-        if(error.errors?.region)showRegionError(error.errors.region);
         setCustomerMessage("customerAuthMessage",error.message||String(error));
       }finally{
         button.disabled=preference.disabled=forget.disabled=false;
         $("customerRegistrationBack").disabled=false;
-        if(registering)for(const radio of $("customerAuthForm").elements.customerRegion)radio.disabled=false;
         $("customerAuthAccount").readOnly=$("customerAuthPassword").readOnly=false;
         button.textContent=t(registeringLogin?"registrationSubmit":"login");
+        if(confirmRegistration)button.focus();
       }
     }
     async function signOutCustomer(){
@@ -4473,8 +4462,7 @@ ${pricing||t("noRate")}
       // The embedded page takes the front page's light or dark theme, also when it is switched later.
       const syncTheme=()=>{try{const root=frame.contentDocument?.documentElement;if(root?.classList.contains("writeback-embed"))root.dataset.theme=document.documentElement.dataset.theme==="dark"?"dark":"light"}catch{}};
       frame.addEventListener("load",syncTheme);
-      // The dialog is as tall as the workspace, up to its maximum height; past that the workspace scrolls.
-      frame.addEventListener("load",()=>{try{const view=frame.contentWindow,body=frame.contentDocument.body;const fit=()=>{if(body.scrollHeight)frame.style.height=`${Math.ceil(body.scrollHeight)+2}px`};new view.ResizeObserver(fit).observe(body);new view.MutationObserver(fit).observe(body,{subtree:true,childList:true,attributes:true,characterData:true});view.addEventListener("resize",fit);fit()}catch{}});
+      // The dialog has a fixed height (ebooking.css), so the iLog tab buttons stay in place when switching; a longer tab scrolls inside.
       new MutationObserver(syncTheme).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
       dialog.addEventListener("click",event=>{if(event.target===dialog)dialog.close()});
       dialog.addEventListener("close",()=>button.focus());
@@ -4482,7 +4470,6 @@ ${pricing||t("noRate")}
         if(!localPreviewHost)return;
         if(dialog.open)dialog.close();
         frame.removeAttribute("src");
-        frame.style.removeProperty("height");
       });
       const landing=new URL(location.href);
       if(landing.searchParams.get("signin")==="ilog"){
@@ -4504,10 +4491,6 @@ ${pricing||t("noRate")}
       clearRegistrationDraft();
       setCustomerMessage("customerAuthMessage","");
       $("customerAuthAccount").focus();
-    });
-    $("customerRegistration").addEventListener("change",()=>{
-      showRegionError();
-      saveRegistrationDraft();
     });
     $("customerAuthPassword").addEventListener("change",()=>{
       if(!editingRegistrationPassword)return;
@@ -4691,6 +4674,7 @@ ${pricing||t("noRate")}
         setTiles();
         clearMapRoute();
         clearPermanentPortMarkers();
+        if(state.view==="live"||state.view==="vessel")liveUi?.redraw();
         return;
       }
       map.invalidateSize({pan:false});
@@ -4723,7 +4707,7 @@ ${pricing||t("noRate")}
       }
     });
     $("departureDate").value=shanghaiDay();
-    const liveReady=import("./assets/live-ui.js?v=1").then(({mount})=>{
+    const liveReady=import("./assets/live-ui.js?v=2").then(({mount})=>{
       liveUi=mount({
         map, state, getDataset:()=>rateDataset, openEstimate, today:shanghaiDay,
         desktopMapEnabled, clearMapRoute, updateRoutePath, updateRouteShip, fitRoute, setStatus,

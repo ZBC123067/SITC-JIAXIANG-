@@ -161,13 +161,19 @@
     }
   }
 
+  const cloudQueries = {
+    snapshots: () => client.from("dataset_snapshots").select("*").order("created_at", { ascending: false }).limit(20),
+    agreements: () => client.from("customer_agreements").select("*").order("customer_name"),
+    agreement: (id) => client.from("customer_agreements").select("*").eq("id", id).maybeSingle(),
+    history: () => client.from("audit_logs").select("*").order("created_at", { ascending: false }).limit(100),
+    bookings: () => client.from("booking_requests").select("*,booking_containers(*)").order("submitted_at", { ascending: false }).limit(500)
+  };
+  // Only for entering the console. It replaces the draft and redraws every tab, so after a save
+  // use the reloads below, which leave edits that are still unsaved in other tabs in place.
   async function loadAll() {
     if (testMode) { await enterTestAdmin(); return; }
     const [snapshotResult, agreementResult, historyResult, bookingResult] = await Promise.all([
-      client.from("dataset_snapshots").select("*").order("created_at", { ascending: false }).limit(20),
-      client.from("customer_agreements").select("*").order("customer_name"),
-      client.from("audit_logs").select("*").order("created_at", { ascending: false }).limit(100),
-      client.from("booking_requests").select("*,booking_containers(*)").order("submitted_at", { ascending: false }).limit(500)
+      cloudQueries.snapshots(), cloudQueries.agreements(), cloudQueries.history(), cloudQueries.bookings()
     ]);
     const criticalError = snapshotResult.error || agreementResult.error;
     if (criticalError) throw criticalError;
@@ -179,8 +185,31 @@
     bookings = bookingResult.error ? [] : (bookingResult.data || []);
     renderAll();
   }
+  async function reloadBookings() {
+    const { data, error } = await cloudQueries.bookings();
+    if (error) throw error;
+    bookings = data || [];
+    renderBookings();
+    renderStats();
+  }
+  // These two run after a save has succeeded. If one fails, the figures already shown stay,
+  // so a completed save is never reported as an error.
+  async function reloadPublished() {
+    try {
+      const { data, error } = await cloudQueries.snapshots();
+      if (!error) published = (data || []).find((item) => item.status === "published") || null;
+    } catch {}
+    renderStats();
+  }
+  async function reloadHistory() {
+    try {
+      const { data, error } = await cloudQueries.history();
+      if (!error) history = data || [];
+    } catch {}
+    renderHistory();
+  }
 
-  function renderAll() {
+  function renderStats() {
     const scheduleList = Object.values(draft?.schedules || {}).flat();
     const newBookings = bookings.filter((item) => item.status === "new").length;
     $("stats").innerHTML = [
@@ -193,6 +222,11 @@
     $("workspaceStatus").textContent = testMode
       ? "本地预览 · 草稿保存在当前浏览器"
       : `${user?.email || ""} · ${published?.published_at ? "已发布 " + formatDate(published.published_at) : "尚未发布"}`;
+  }
+  // Redraws every tab from the loaded data, discarding what is typed but not yet collected.
+  // Only for entering the console.
+  function renderAll() {
+    renderStats();
     ratesEditor.refresh();
     renderAgreements();
     renderAgreementPeriods();
@@ -203,6 +237,27 @@
 
   function renderAgreements() {
     $("agreementList").innerHTML = agreements.map(agreementCard).join("") || "<p>还没有客户协议。</p>";
+  }
+  // Adding or saving one agreement redraws only its own card. The other cards may hold unsaved edits.
+  function appendAgreementCard(index) {
+    const list = $("agreementList");
+    if (!index) list.replaceChildren();
+    list.insertAdjacentHTML("beforeend", agreementCard(agreements[index], index));
+    const card = list.lastElementChild;
+    renderAgreementPeriods([card]);
+    renderStats();
+    return card;
+  }
+  function replaceAgreementCard(index) {
+    const current = document.querySelector(`.agreement-card[data-index="${index}"]`);
+    const focused = current.contains(document.activeElement) ? document.activeElement : null;
+    const button = ["data-save-agreement", "data-publish-agreement"].find((name) => focused?.hasAttribute(name));
+    const lanesOpen = current.querySelector(".agreement-lanes")?.open;
+    current.outerHTML = agreementCard(agreements[index], index);
+    const card = document.querySelector(`.agreement-card[data-index="${index}"]`);
+    renderAgreementPeriods([card]);
+    if (lanesOpen) card.querySelector(".agreement-lanes")?.setAttribute("open", "");
+    if (button) card.querySelector(`[${button}]`).focus({ preventScroll: true });
   }
   function agreementCard(agreement, index) {
     const rates = agreement.draft_rates || {};
@@ -303,7 +358,7 @@
         };
         persistTestAgreement(agreements[index], publishAgreement);
         toast(publishAgreement ? "协议价格已发布到本机测试数据" : "协议草稿已保存");
-        renderAll();
+        replaceAgreementCard(index);
         return;
       }
       const { data, error } = await client.rpc("save_agreement_draft", {
@@ -316,7 +371,13 @@
         if (publishError) throw publishError;
       }
       toast(publishAgreement ? "协议价已发布" : "协议草稿已保存");
-      await loadAll();
+      // Read back the saved row for its id and timestamps. If it cannot be read, show what was submitted.
+      const id = data || agreement.id;
+      let saved = null;
+      try { saved = (await cloudQueries.agreement(id)).data; } catch {}
+      agreements[index] = saved || { ...agreements[index], ...agreement, id, draft_rates: agreement.rates };
+      replaceAgreementCard(index);
+      await reloadHistory();
     } catch (error) { toast(error.message); }
   }
 
@@ -488,13 +549,15 @@
         localStorage.setItem("sitc-jiaxiang-test-bookings-v12", JSON.stringify(bookings));
         toast("订舱状态已更新");
         renderBookings();
+        renderStats();
         return;
       }
       const { error } = await client.from("booking_requests").update({ status, status_notes: notes, updated_by: user.id, updated_at: new Date().toISOString() }).eq("id", id);
       if (error) throw error;
       await client.from("audit_logs").insert({ actor_id: user.id, actor_email: user.email, action: "update_status", entity_type: "booking", entity_id: id, notes: `${status}: ${notes}` });
       toast("订舱状态已更新");
-      await loadAll();
+      // The status is saved. If the list cannot be reloaded now, it updates on the next refresh.
+      await Promise.all([reloadBookings().catch(() => {}), reloadHistory()]);
     } catch (error) { toast(error.message); }
   }
   function csvCell(value) { const text = String(value ?? ""); return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text; }
@@ -529,8 +592,11 @@
       }
       const { error } = await client.rpc("save_dataset_draft", { p_data: draft, p_notes: notes });
       if (error) throw error;
-      msg("publishMessage", "草稿已保存，客户前台尚未改变。", "ok"); toast("草稿已保存"); await loadAll();
+      msg("publishMessage", "草稿已保存，客户前台尚未改变。", "ok"); toast("草稿已保存");
       ratesEditor.status("草稿已保存，发布后订舱前台才能读取。");
+      // Keep the draft just saved. Reloading it would also redraw the agreement cards and booking details.
+      renderStats();
+      await reloadHistory();
     } catch (error) { msg("publishMessage", error.message, "error"); ratesEditor.status(error.message, true); }
   }
   async function publish() {
@@ -550,8 +616,9 @@
       }
       const { error } = await client.rpc("publish_dataset", { p_data: draft, p_notes: notes });
       if (error) throw error;
-      msg("publishMessage", "已发布，客户刷新后会读取最新数据。", "ok"); toast("发布成功"); await loadAll();
+      msg("publishMessage", "已发布，客户刷新后会读取最新数据。", "ok"); toast("发布成功");
       ratesEditor.status("已发布，客户刷新后即可读取最新价格。");
+      await Promise.all([reloadPublished(), reloadHistory()]);
     } catch (error) { msg("publishMessage", error.message, "error"); ratesEditor.status(error.message, true); }
   }
 
@@ -679,7 +746,8 @@
   $("publishButton").onclick = publish;
   $("addAgreementButton").onclick = () => {
     const rates = {}; destinationKeys().forEach((destination) => { const rate=draft.base_rates[destination]; if(rate)rates[destination]={rate20:rate.rate20,rate40:rate.rate40}; });
-    agreements.push({ id: null, code: "NEW-CUSTOMER", customer_name: "New Customer", active: true, valid_from: null, valid_to: null, draft_rates: rates, published_rates: {} }); renderAgreements(); renderAgreementPeriods();
+    const index = agreements.push({ id: null, code: "NEW-CUSTOMER", customer_name: "New Customer", active: true, valid_from: null, valid_to: null, draft_rates: rates, published_rates: {} }) - 1;
+    appendAgreementCard(index);
   };
   $("addScheduleButton").onclick = () => {
     collectSchedules();
@@ -689,10 +757,14 @@
     if (event.target.matches("[data-schedule-jump]")) showSchedulePage(Number(event.target.value));
   });
   $("bookingStatusFilter").onchange = renderBookings;
-  $("refreshBookingsButton").onclick = () => {
-    if (!testMode) return loadAll();
-    bookings = readTestValue("sitc-jiaxiang-test-bookings-v12", []);
-    renderBookings();
+  $("refreshBookingsButton").onclick = async () => {
+    if (testMode) {
+      bookings = readTestValue("sitc-jiaxiang-test-bookings-v12", []);
+      renderBookings();
+      renderStats();
+      return;
+    }
+    try { await reloadBookings(); } catch (error) { toast(error.message); }
   };
   $("exportBookingsButton").onclick = exportBookingsCsv;
 
@@ -706,13 +778,7 @@
       let card = [...document.querySelectorAll(".agreement-card")].find(node =>
         node.querySelector('[data-a="code"]').value.trim().toUpperCase() === code);
       if (!card) {
-        const index = agreements.length;
-        const agreement = { id: null, code, customer_name: "", active: true, draft_rates: {}, published_rates: {} };
-        agreements.push(agreement);
-        if (!index) $("agreementList").replaceChildren();
-        $("agreementList").insertAdjacentHTML("beforeend", agreementCard(agreement, index));
-        card = $("agreementList").lastElementChild;
-        renderAgreementPeriods([card]);
+        card = appendAgreementCard(agreements.push({ id: null, code, customer_name: "", active: true, draft_rates: {}, published_rates: {} }) - 1);
       }
       if (!SitcAgreementImport.validate(card)) return "请先核对该协议中已有的多起运港价格。";
       const draftRates = agreements[Number(card.dataset.index)].draft_rates ||= {};

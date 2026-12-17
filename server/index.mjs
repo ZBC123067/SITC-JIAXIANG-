@@ -267,6 +267,10 @@ async function ilogContext(request, options) {
     account = await options.ebookingStore.own(actor.userId);
     if (!account) throw new ApiError(403, "当前管理员尚未关联 e-booking 账号，请先配置账号和订舱地区。");
   }
+  // iLog connections are scoped to the account's region, so a new account sets its region first.
+  if (!account.region) {
+    throw new ApiError(403, "请先在「网上订舱」的「我的 SITC 账号」里选择订舱地区，再使用 iLog。", undefined, "region-required");
+  }
   if (!ebookingRegions.includes(account.region)) throw new ApiError(403, "请核对当前 e-booking 账号的订舱地区。");
   const expected = request.headers["x-ebooking-account"];
   if ((request.method !== "GET" || expected !== undefined) && expected !== account.id) {
@@ -465,15 +469,17 @@ async function handleSignIn(request, response, parts, { store, sessions, auth })
     const { loginId, password, remember } = validateSignIn(input);
     const intent = input.intent ?? "login";
     if (!["login", "register"].includes(intent)) throw new ApiError(422, "请选择登录或注册。");
-    if (intent === "register" && !ebookingRegions.includes(input.region)) {
-      throw new ApiError(422, "请选择订舱地区。", { region: "请选择订舱地区。" }, "invalid-account");
+    // Registration needs no region; it is set later under My SITC account. A region sent by an older page must be valid.
+    const region = intent === "register" && input.region ? input.region : undefined;
+    if (region !== undefined && !ebookingRegions.includes(region)) {
+      throw new ApiError(422, "请选择有效的订舱地区。", { region: "请选择有效的订舱地区。" }, "invalid-account");
     }
     await auth.endAttempt(readCookie(request, attemptCookie));
     if (intent === "login" && !await store.hasLogin(loginId)) {
       setCookies(cookieHeader(attemptCookie, "", 0));
       return sendJson(response, 200, { registrationRequired: true, loginId });
     }
-    const { id, attempt } = auth.start(loginId, remember, intent === "register" ? input.region : undefined);
+    const { id, attempt } = auth.start(loginId, remember, region);
     try {
       // viewerLogin opens the official page and submits the form in the same isolated browser.
       const result = await assistantCall(() => attempt.browser.viewerLogin({ loginId, password, remember }));
@@ -579,6 +585,10 @@ async function handleEbooking(request, response, path, options) {
   if (action === "assistant" && parts.length === 4) {
     const browser = session();
     const region = account.region;
+    // Customer material is read in the format of the account's region, so these wait until a region is chosen.
+    if (!region && ["search", "tasks", "ai", "backup", "read", "import"].includes(parts[3])) {
+      throw new ApiError(409, "请先在「网上订舱」的「我的 SITC 账号」里选择订舱地区，再查询航次和读取客户资料。", undefined, "region-required");
+    }
     if (parts[3] === "search" && request.method === "POST") {
       // The account's region decides how customer material is read; the request cannot switch it.
       const input = await readJson(request, 64 * 1024);

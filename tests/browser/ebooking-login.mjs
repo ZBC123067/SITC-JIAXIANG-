@@ -10,8 +10,9 @@ const browser = await chromium.launch(process.env.SITC_TEST_BROWSER ? { executab
 const page = await browser.newPage({ serviceWorkers: 'block', locale: 'zh-CN', viewport: { width: 1360, height: 900 } });
 page.setDefaultTimeout(6500);
 const site = 'http://127.0.0.1:19571';
-const account = { id: randomUUID(), sitcLoginId: 'DEMO-MY-01', region: 'MY', sessionSaved: true };
-const draft = { loginId: account.sitcLoginId, password: 'test-only-' + randomUUID(), region: account.region };
+// A newly registered account has no booking region until one is chosen under My SITC account.
+const account = { id: randomUUID(), sitcLoginId: 'DEMO-MY-01', region: null, sessionSaved: true };
+const draft = { loginId: account.sitcLoginId, password: 'test-only-' + randomUUID() };
 const errors = [], submissions = [];
 let active = null, known = false, verificationDone = false, status = 'valid';
 let checks = 0, viewers = 0, logins = 0, bookings = 0;
@@ -21,7 +22,6 @@ const submit = byId('customerAuthSubmitButton');
 const registration = byId('customerRegistration');
 const password = byId('customerAuthPassword');
 const login = byId('customerAuthAccount');
-const malaysia = page.locator('input[name=customerRegion][value=MY]');
 const readDraft = () => page.evaluate(() => window.SitcRegistration.read());
 const waitSignedIn = () => page.waitForFunction(() => window.SitcCustomerAuth.signedIn());
 const openAccount = async () => {
@@ -95,7 +95,8 @@ try {
     await Promise.all([store.save(details), store.clear()]);
     return store.read();
   }, draft), null);
-  await page.evaluate(details => window.SitcRegistration.save(details), draft);
+  // A region kept by an older draft is dropped: registration no longer asks for one.
+  await page.evaluate(details => window.SitcRegistration.save({ ...details, region: 'MY' }), draft);
   assert.deepEqual(await readDraft(), draft);
   assert.equal(await page.evaluate(async () => {
     const db = await new Promise(resolve => {
@@ -134,22 +135,24 @@ try {
   await login.fill(draft.loginId);
   await password.fill(draft.password);
   await remember.check();
-  await submit.click();
+  await password.press('Enter');
   await registration.waitFor();
   assert.equal(await login.inputValue(), draft.loginId);
   assert.equal(await password.inputValue(), draft.password);
   assert.equal(await remember.isChecked(), true);
-  await submit.click();
-  await byId('customerRegionError').waitFor();
-  assert.equal(submissions.length, 1, 'Registration requires an explicit booking region');
+  // Registration asks only for the SITC sign-in. The booking region is chosen after signing in.
+  assert.equal(await registration.locator('input, select').count(), 0, 'Registration must not ask for a booking region');
+  assert.match(await registration.textContent(), /我的 SITC 账号/);
+  await page.waitForFunction(() => document.activeElement?.id === 'customerAuthSubmitButton');
+  assert.equal(submissions.length, 1);
   await password.fill(draft.password + '-edited');
   assert.equal(await readDraft(), null, 'Do not keep the old draft or save a partial password during editing');
   await password.blur();
   assert.equal((await readDraft())?.password, draft.password + '-edited');
   await password.fill(draft.password);
   await password.blur();
-  await malaysia.check();
-  await page.waitForFunction(async () => (await window.SitcRegistration.read())?.region === 'MY');
+  await page.waitForFunction(async secret => (await window.SitcRegistration.read())?.password === secret, draft.password);
+  assert.deepEqual(await readDraft(), draft);
   assert.equal(await page.evaluate(secret => [localStorage, sessionStorage].every(s => !JSON.stringify(s).includes(secret)), draft.password), true);
   await byId('closeCustomerAccountButton').click();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -157,7 +160,6 @@ try {
   await openAccount();
   await registration.waitFor();
   assert.equal(await password.inputValue(), draft.password);
-  assert.equal(await malaysia.isChecked(), true);
   assert.equal(await remember.isChecked(), true);
   assert.deepEqual(submissions.map(x => x.intent), ['login'], 'Reopening a draft must not register or log in');
   for (const lang of ['zh-CN', 'en']) {
@@ -177,13 +179,11 @@ try {
       }
     }
   }
-  await page.locator('input[name=customerRegion][value=ID]').check();
-  await malaysia.check();
   await page.setViewportSize({ width: 1360, height: 900 });
   await remember.uncheck();
   assert.equal(await readDraft(), null);
   await remember.check();
-  await page.waitForFunction(async () => (await window.SitcRegistration.read())?.region === 'MY');
+  await page.waitForFunction(async () => Boolean(await window.SitcRegistration.read()));
   await submit.click();
   await byId('customerSignInVerify').waitFor();
   assert.equal(await password.inputValue(), '');
@@ -208,6 +208,8 @@ try {
   await byId('ebookingBookings').waitFor();
   await page.waitForLoadState('networkidle');
   assert.ok(bookings > 0);
+  assert.match(await byId('ebookingAccountList').textContent(), /No booking region yet|未选择订舱地区/,
+    'A new account shows that its booking region is still to be chosen');
   await byId('closeEbooking').click();
 
   status = 'unverified';

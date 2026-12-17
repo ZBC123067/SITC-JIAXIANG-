@@ -235,24 +235,294 @@ html[data-theme] .schedule-query-card {
   color: var(--muted);
 }
 
-.floating-card,
-.floating-card.show {
-  transform: none;
+/* Sailing details. Leave room for the search panel and the map controls. */
+.floating-card {
+  --sea-panel: #fff;
+  --sea-ink: #102f52;
+  --sea-muted: #4e6983;
+  --sea-link: #065fbd;
+  --sea-line: #d7e6f4;
+  --sea-tint: #eff7ff;
+  --sea-gap: clamp(14px, 2vw, 20px);
+  position: absolute;
+  z-index: 900;
+  top: 88px;
+  right: 18px;
+  width: min(420px, calc(100% - 504px));
+  max-height: calc(100% - 118px);
+  padding: var(--sea-gap);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 20px;
+  background: var(--sea-panel);
+  color: var(--sea-ink);
+  box-shadow: 0 16px 50px rgb(7 54 107 / 22%), 0 0 0 1px rgb(20 76 126 / 10%);
+  overflow-wrap: anywhere;
+  opacity: 0;
+  visibility: hidden;
   transition: opacity 180ms ease;
 }
 
-.float-route p, .official-booking-route {
-  text-wrap: balance;
-  font-variant-numeric: tabular-nums;
+html[data-theme="dark"] .floating-card {
+  --sea-panel: #0c2036;
+  --sea-ink: #f1f8ff;
+  --sea-muted: #b1c9e1;
+  --sea-link: #84c8ff;
+  --sea-line: #294866;
+  --sea-tint: #132f4b;
+  box-shadow: 0 16px 50px rgb(0 12 30 / 42%), 0 0 0 1px #21446c;
 }
 
-/* Leave space for the 460px search panel and keep all actions reachable. */
-@media (min-width: 841px) {
-  .floating-card {
-    width: min(420px, calc(100% - 504px));
-    max-height: calc(100% - 102px);
+.floating-card.official-booking-available,
+.floating-card.show {
+  visibility: visible;
+  opacity: 1;
+}
+
+.floating-card.show {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 10px;
+  padding-top: 0;
+  padding-bottom: 6px;
+}
+
+.floating-card > * { grid-column: 1 / -1; min-width: 0; }
+
+/* Long fare terms can scroll while the actions remain in view. On short
+   screens the whole panel scrolls so that the itinerary has room. */
+@media (min-height: 650px) {
+  .floating-card.show { grid-template-rows: auto minmax(84px, 1fr); }
+  .float-body {
     overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--sea-muted) transparent;
+    margin-inline: calc(-1 * var(--sea-gap));
+    padding-inline: var(--sea-gap);
   }
+}
+
+.floating-card .float-icon {
+  flex: none;
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.float-head {
+  position: relative;
+  isolation: isolate;
+  margin-inline: calc(-1 * var(--sea-gap));
+  padding: 17px var(--sea-gap) 19px;
+  background: linear-gradient(115deg, #05336e, #075cb4 52%, #1995de);
+  color: white;
+}
+
+.float-harbour {
+  position: absolute;
+  z-index: -1;
+  bottom: 0;
+  right: 0;
+  width: 55%;
+  mask-image: linear-gradient(90deg, transparent, #000 20%);
+  pointer-events: none;
+}
+
+.float-kicker, .float-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #d9efff;
+  font-size: var(--text-note);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-tight);
+}
+.float-kicker { padding-right: 44px; }
+.float-head h2 {
+  max-width: 55%;
+  margin: 9px 0 8px;
+  word-break: keep-all;
+  text-wrap: balance;
+}
+.float-meta { margin: 0; max-width: 54%; flex-wrap: wrap; gap: 5px 10px; }
+#floatService:not(:empty) {
+  border-left: 1px solid rgb(255 255 255 / 46%);
+  padding-left: 10px;
+}
+#closeFloatButton {
+  position: absolute;
+  right: 12px;
+  top: 10px;
+  width: 36px;
+  height: 36px;
+  background: rgb(2 45 98 / 25%);
+  border-color: rgb(255 255 255 / 44%);
+}
+#closeFloatButton::before { content: ""; position: absolute; inset: -5px; }
+#closeFloatButton svg { width: 18px; }
+#closeFloatButton:hover { background: rgb(2 45 98 / 55%); }
+
+.float-route { margin-top: 16px; }
+.float-dates {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 13px;
+  border-bottom: 1px solid var(--sea-line);
+  color: var(--sea-muted);
+  font-size: var(--text-note);
+  line-height: var(--leading-tight);
+}
+.float-dates > :last-child { text-align: right; }
+.float-dates time {
+  display: block;
+  margin-top: 3px;
+  color: var(--sea-ink);
+  font-size: var(--text-section);
+  font-weight: var(--weight-semibold);
+}
+.float-duration {
+  text-align: center;
+  color: var(--sea-link);
+  font-weight: var(--weight-medium);
+}
+.float-duration i {
+  position: relative;
+  display: block;
+  height: 10px;
+  border-top: 1px dashed currentColor;
+  margin: 7px 3px 0;
+}
+.float-duration i::before, .float-duration i::after {
+  position: absolute;
+  content: "";
+  top: 0;
+  transform: translateY(-55%);
+}
+.float-duration i::before {
+  left: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.float-duration i::after {
+  right: -2px;
+  border-block: 4px solid transparent;
+  border-left: 7px solid currentColor;
+}
+
+.float-voyage, .float-stops, .rate-terms {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  line-height: var(--leading-tight);
+}
+.float-voyage { margin-top: 13px; }
+.float-voyage .live-link {
+  color: var(--sea-link);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 3px;
+}
+.float-voyage .live-link:hover { text-decoration-color: currentColor; }
+.float-stops {
+  margin-top: 7px;
+  font-size: var(--text-label);
+  color: var(--sea-muted);
+}
+.float-route .float-icon, .rate-terms .float-icon { color: var(--sea-link); margin-top: 1px; }
+
+.float-fare {
+  margin-top: 15px;
+  padding: 12px 14px;
+  background: var(--sea-tint);
+  border: 1px solid var(--sea-line);
+  border-radius: 12px;
+}
+#floatRateLabel, .price-box span {
+  color: var(--sea-link);
+  font-weight: var(--weight-medium);
+  font-size: var(--text-note);
+}
+#floatPriceNote {
+  display: block;
+  margin-top: 3px;
+  font-size: var(--text-label);
+  font-weight: var(--weight-medium);
+}
+#floatPriceGrid:not([hidden]) { display: grid; margin-top: 10px; }
+#floatPriceGrid .price-box {
+  display: flex;
+  flex-direction: column;
+  background: var(--sea-panel);
+  text-align: center;
+}
+
+/* Keep the booking shortcut available when the details are dismissed. */
+.floating-card.show .official-booking-action:not([hidden]) { display: contents; }
+#officialBookingRoute {
+  grid-column: 1 / -1;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--sea-muted);
+  font-size: var(--text-note);
+}
+.floating-card.show #officialBookingRoute { margin: 16px 0 10px; }
+#officialBookingButton, #bookingButton, .float-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 46px;
+  padding: 8px;
+  border-radius: 11px;
+}
+#officialBookingButton { grid-column: 1; background: #0065ce; }
+#officialBookingButton:hover { background: #0056b8; }
+#bookingButton { color: var(--sea-link); border-color: var(--sea-link); background: var(--sea-panel); }
+#officialBookingAction:not([hidden]) + #bookingButton { grid-column: 2; }
+#officialBookingAction[hidden] + #bookingButton { margin-top: 14px; }
+.float-actions {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 10px;
+  margin-top: 5px;
+}
+.float-actions::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  height: 18px;
+  align-self: center;
+  border-left: 1px solid var(--sea-line);
+}
+.float-actions button {
+  background: transparent;
+  border: 0;
+  font-size: var(--text-label);
+  font-weight: var(--weight-medium);
+  color: var(--sea-link);
+}
+#bookingButton:hover:not(:disabled), .float-actions button:hover { background: var(--sea-tint); }
+.floating-card button:focus-visible { outline: 2px solid var(--sea-link); outline-offset: 2px; }
+#closeFloatButton:focus-visible { outline-color: white; }
+
+@media (min-width: 841px) and (max-width: 1180px) {
+  .floating-card { top: auto; bottom: 30px; }
+}
+
+@media (min-width: 841px) and (max-width: 900px) {
+  #officialBookingButton:lang(en), #bookingButton:lang(en) { font-size: var(--text-label); }
+  :is(#officialBookingButton, #bookingButton):lang(en) .float-icon { display: none; }
 }
 
 @media (min-width: 841px) and (max-width: 1110px) {
