@@ -1370,7 +1370,7 @@
   </style>
   <link rel="stylesheet" href="./assets/mobile-v2.css?v=18.11" />
   <link rel="stylesheet" href="./assets/online-booking.css?v=27" />
-  <link rel="stylesheet" href="./assets/ebooking.css?v=8" />
+  <link rel="stylesheet" href="./assets/ebooking.css?v=9" />
   <style id="mobileEmergencyLayout">
     /* Built-in mobile fallback: prevents the desktop map layout appearing when an old CSS/JS file is cached. */
     @media (max-width:840px), (pointer:coarse) and (hover:none) and (max-width:1180px){
@@ -4491,8 +4491,7 @@ ${pricing||t("noRate")}
       // The embedded page takes the front page's light or dark theme, also when it is switched later.
       const syncTheme=()=>{try{const root=frame.contentDocument?.documentElement;if(root?.classList.contains("writeback-embed"))root.dataset.theme=document.documentElement.dataset.theme==="dark"?"dark":"light"}catch{}};
       frame.addEventListener("load",syncTheme);
-      // The dialog is as tall as the workspace, up to its maximum height; past that the workspace scrolls.
-      frame.addEventListener("load",()=>{try{const view=frame.contentWindow,body=frame.contentDocument.body;const fit=()=>{if(body.scrollHeight)frame.style.height=`${Math.ceil(body.scrollHeight)+2}px`};new view.ResizeObserver(fit).observe(body);new view.MutationObserver(fit).observe(body,{subtree:true,childList:true,attributes:true,characterData:true});view.addEventListener("resize",fit);fit()}catch{}});
+      // The dialog has a fixed height (ebooking.css), so the iLog tab buttons stay in place when switching; a longer tab scrolls inside.
       new MutationObserver(syncTheme).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
       dialog.addEventListener("click",event=>{if(event.target===dialog)dialog.close()});
       dialog.addEventListener("close",()=>button.focus());
@@ -4500,7 +4499,6 @@ ${pricing||t("noRate")}
         if(!localPreviewHost)return;
         if(dialog.open)dialog.close();
         frame.removeAttribute("src");
-        frame.style.removeProperty("height");
       });
       const landing=new URL(location.href);
       if(landing.searchParams.get("signin")==="ilog"){
