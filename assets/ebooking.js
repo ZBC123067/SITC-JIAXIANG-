@@ -13,7 +13,7 @@
       loginId: "SITC 登录 ID", loginIdHelp: "只能绑定你自己的 ebusiness.sitcline.com 登录 ID（注册时填写的账号）。每个用户只能绑定一个，绑定后不能修改。本站不保存 SITC 密码。",
       verified: "已通过官网登录验证", unverified: "未通过官网登录验证",
       displayName: "别名", optional: "选填", displayNameHelp: "便于区分账号，最多 40 个字符。",
-      region: "订舱地区", regionTH: "泰国", regionID: "印尼", regionMY: "马来西亚",
+      region: "订舱地区", regionTH: "泰国", regionID: "印尼", regionMY: "马来西亚", regionMissing: "未选择订舱地区",
       regionHelp: "按所选地区的格式导入客户资料。iLog 仅显示该地区和嘉祥香港的连接。",
       cancel: "取消", save: "保存", saving: "正在保存…", saved: "账号已保存。",
       edit: "修改", remove: "删除", confirmRemove: "确认删除", keep: "保留",
@@ -71,7 +71,7 @@
       loginId: "SITC login ID", loginIdHelp: "Only your own ebusiness.sitcline.com login ID (the one you registered with). One account per user; it cannot be changed after binding. SITC passwords are never stored here.",
       verified: "Verified on the SITC site", unverified: "Not yet verified on the SITC site",
       displayName: "Alias", optional: "Optional", displayNameHelp: "Helps tell accounts apart. Up to 40 characters.",
-      region: "Booking region", regionTH: "Thailand", regionID: "Indonesia", regionMY: "Malaysia",
+      region: "Booking region", regionTH: "Thailand", regionID: "Indonesia", regionMY: "Malaysia", regionMissing: "No booking region yet",
       regionHelp: "Customer imports use this region’s format. iLog shows connections for this region and Jiaxiang Hong Kong.",
       cancel: "Cancel", save: "Save", saving: "Saving…", saved: "Account saved.",
       edit: "Edit", remove: "Delete", confirmRemove: "Confirm delete", keep: "Keep",
@@ -544,7 +544,7 @@
         const choice = element("div", "ebooking-account-choice");
         const text = element("span", "ebooking-account-text");
         text.append(element("strong", "", account.sitcLoginId));
-        const meta = [account.displayName, t(`region${account.region}`), t(account.verified ? "verified" : "unverified"),
+        const meta = [account.displayName, account.region ? t(`region${account.region}`) : t("regionMissing"), t(account.verified ? "verified" : "unverified"),
           account.lastSignedInAt ? `${t("lastSignedIn")} ${new Date(account.lastSignedInAt).toLocaleString(locale() === "en" ? "en" : "zh-CN")}` : t("neverSignedIn")]
           .filter(Boolean).join(" · ");
         text.append(element("small", "", meta));

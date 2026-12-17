@@ -90,7 +90,7 @@ CREATE TABLE IF NOT EXISTS sitc_private.ebooking_accounts (
   owner_id text NOT NULL CHECK (btrim(owner_id) <> ''),
   sitc_login_id text NOT NULL UNIQUE CHECK (sitc_login_id ~ '^[A-Z0-9][A-Z0-9._@-]{1,63}$'),
   display_name text NOT NULL DEFAULT '' CHECK (length(display_name) <= 40),
-  region text NOT NULL CHECK (region IN ('TH', 'ID', 'MY')),
+  region text CHECK (region IN ('TH', 'ID', 'MY')),
   revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
   last_signed_in_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -99,6 +99,16 @@ CREATE TABLE IF NOT EXISTS sitc_private.ebooking_accounts (
 
 CREATE INDEX IF NOT EXISTS ebooking_accounts_owner_idx
   ON sitc_private.ebooking_accounts (owner_id, created_at);
+
+-- Registration no longer asks for a booking region: it is chosen after sign-in, so a new account may have none yet.
+-- Checked first, so a database that already allows it is left untouched on later startups.
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = 'sitc_private.ebooking_accounts'::regclass
+             AND attname = 'region' AND attnotnull) THEN
+    ALTER TABLE sitc_private.ebooking_accounts ALTER COLUMN region DROP NOT NULL;
+  END IF;
+END $$;
 
 REVOKE ALL ON TABLE sitc_private.ebooking_accounts FROM PUBLIC;
 
