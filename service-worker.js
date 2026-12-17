@@ -1,4 +1,4 @@
-const CACHE_NAME = "sitc-jiaxiang-18.1.0-shell-v46";
+const CACHE_NAME = "sitc-jiaxiang-18.1.0-shell-v47";
 const homePath = new URL("./", self.location.href).pathname;
 const LEAFLET_PATH = "./assets/vendor/leaflet-1.9.4/";
 const leafletAssetPrefix = new URL(LEAFLET_PATH, self.location.href).pathname;
@@ -66,7 +66,7 @@ const CORE_ASSETS = [
   LEAFLET_PATH + "images/marker-icon-2x.png",
   LEAFLET_PATH + "images/marker-icon.png",
   LEAFLET_PATH + "images/marker-shadow.png",
-  "./assets/admin.js?v=30",
+  "./assets/admin.js?v=31",
   "./assets/admin-agreement-import.js?v=2",
   "./assets/admin-ilog.css?v=24",
   "./assets/admin-ilog.js?v=20",
