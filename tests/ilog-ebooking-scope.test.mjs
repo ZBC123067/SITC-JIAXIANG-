@@ -82,6 +82,18 @@ test('local locked queue and live material preview stay in the bound session and
   assert.deepEqual(references, [[first.account.id, body.reference]]);
 });
 
+test('an account without a booking region chooses one before using iLog', async t => {
+  const { accounts, signIn, request } = await fixture(t);
+  const user = await signIn('NEW.TEST1');
+  assert.equal(user.account.region, null);
+  for (const path of ['connections', 'writebacks']) {
+    const blocked = await request(user, path, { status: 403 });
+    assert.equal(blocked.code, 'region-required');
+  }
+  await accounts.update(user.owner, user.account.id, { revision: user.account.revision, region: 'MY' });
+  assert.deepEqual((await request(user, 'connections')).regions, ['MY', 'HK']);
+});
+
 test('e-booking iLog routes require a session and restrict each account to its own region and Hong Kong', async t => {
   const { store, accounts, signIn, request } = await fixture(t);
   const user = await signIn('TH.TEST1', 'TH');

@@ -11,7 +11,9 @@
       range: "查询范围", week1: "1 周内", week2: "2 周内", week3: "3 周内", week4: "4 周内",
       sitcPage: "SITC 页面", resultsTitle: "船期查询结果", resultsCount: count => `选择一个可订航次（${count} 条）`,
       backToQuery: "返回查询条件", backToResults: "返回船期查询结果",
-      regionTH: "泰国", regionID: "印尼", regionMY: "西马", continueReview: "继续核对资料",
+      regionTH: "泰国", regionID: "印尼", regionMY: "西马", regionMissing: "未选择订舱地区",
+      regionMissingHint: "该账号尚未选择订舱地区。请先在「网上订舱」的「我的 SITC 账号」里选择，再查询航次和读取客户资料。",
+      continueReview: "继续核对资料",
       receiptPortRequired: "请填写接货地 POR。",
       copy: "复制查询条件", continue: "查官网舱位", close: "关闭", cancel: "取消", back: "返回",
       accountLegend: "订舱账号", accountMissing: "还没有绑定 e-booking 账号，请先在「网上订舱」账号管理中绑定。",
@@ -79,7 +81,9 @@
       range: "Search range", week1: "Within 1 week", week2: "Within 2 weeks", week3: "Within 3 weeks", week4: "Within 4 weeks",
       sitcPage: "SITC page", resultsTitle: "Sailing results", resultsCount: count => `Choose a bookable sailing (${count})`,
       backToQuery: "Back to search criteria", backToResults: "Back to sailing results",
-      regionTH: "Thailand", regionID: "Indonesia", regionMY: "West Malaysia", continueReview: "Continue review",
+      regionTH: "Thailand", regionID: "Indonesia", regionMY: "West Malaysia", regionMissing: "No booking region yet",
+      regionMissingHint: "This account has no booking region yet. Choose one under e-booking → My SITC account before searching sailings or reading customer material.",
+      continueReview: "Continue review",
       receiptPortRequired: "Enter the place of receipt (POR).",
       copy: "Copy search criteria", continue: "Check SITC space", close: "Close", cancel: "Cancel", back: "Back",
       accountLegend: "Booking account", accountMissing: "No e-booking account is bound yet. Bind one in account management first.",
@@ -225,6 +229,8 @@
       const value = copy[locale][key] || copy.zh[key] || "";
       return typeof value === "function" ? value(...args) : value;
     };
+    // A new account may not have chosen its booking region yet.
+    const regionLabel = region => region ? t(`region${region}`) : t("regionMissing");
     const disabledBeforeSubmit = new Map();
     let materialId = "";
     const review = globalThis.SitcAssistantReview.mount({ form, request: callAssistant, lockForm, onMaterial: applyMaterial,
@@ -332,10 +338,17 @@
           globalThis.SitcEbooking.selectAccount(item.id);
         });
         const text = document.createElement("span");
-        text.textContent = `${item.sitcLoginId} · ${t(`region${item.region}`)}`;
+        text.textContent = `${item.sitcLoginId} · ${regionLabel(item.region)}`;
         label.append(radio, text);
         return label;
       }));
+      // Searching and reading customer material follow the account's region, so a missing one is pointed out here.
+      if (account && !account.region) {
+        const hint = document.createElement("p");
+        hint.className = "official-field-error";
+        hint.textContent = t("regionMissingHint");
+        box.append(hint);
+      }
     }
 
     function clearMaterial() {
@@ -453,7 +466,7 @@
       assistantConnect.textContent = t(assistantConnect.dataset.bookingCopy);
       // Header meta as in the booking assistant: region, then the account used for SITC.
       byId("officialBookingMeta").hidden = !assistantEnabled;
-      byId("officialBookingRegion").textContent = account ? t(`region${account.region}`) : "";
+      byId("officialBookingRegion").textContent = account ? regionLabel(account.region) : "";
       byId("officialEbookingAccount").textContent = account ? account.sitcLoginId : t("noEbookingAccount");
       byId("officialSiteAccount").textContent = account ? globalThis.SitcEbooking.accountName(account) : t("noEbookingAccount");
       byId("officialRangeField").hidden = false;

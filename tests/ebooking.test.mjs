@@ -48,6 +48,40 @@ test('binds, edits and deletes e-booking accounts without storing a password', a
   await assert.rejects(store.remove(owner, account.id), { status: 404 });
 });
 
+test('a new account may wait for its booking region, which is then chosen as an edit', async t => {
+  const store = await memoryStore(t);
+  const account = await store.create(owner, { sitcLoginId: 'NOREGION01' });
+  assert.equal(account.region, null);
+  assert.equal((await store.claim('second-owner', 'NOREGION02')).region, null, 'Signing in binds the account without a region.');
+  for (const region of ['', null, 'CN']) {
+    await assert.rejects(store.update(owner, account.id, { region, revision: account.revision }),
+      { status: 422, errors: { region: '请选择订舱地区。' } });
+  }
+  const chosen = await store.update(owner, account.id, { region: 'ID', revision: account.revision });
+  assert.equal(chosen.region, 'ID');
+  assert.equal((await store.update(owner, account.id, { displayName: 'Jakarta', revision: chosen.revision })).region, 'ID',
+    'Renaming keeps the chosen region.');
+});
+
+test('an existing database lets accounts wait for their booking region', async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'ebooking-region-'));
+  const encryptionKey = randomBytes(32);
+  let db;
+  t.after(async () => {
+    await db?.close();
+    await rm(dataDir, { recursive: true, force: true });
+  });
+  db = await openIlogStore({ dataDir, encryptionKey });
+  // Databases created while registration asked for a region hold the column as NOT NULL.
+  await db.query('ALTER TABLE sitc_private.ebooking_accounts ALTER COLUMN region SET NOT NULL');
+  await db.close();
+  db = await openIlogStore({ dataDir, encryptionKey });
+  const { rows } = await db.query(`SELECT attnotnull FROM pg_attribute
+    WHERE attrelid = 'sitc_private.ebooking_accounts'::regclass AND attname = 'region'`);
+  assert.equal(rows[0].attnotnull, false);
+  assert.equal((await createEbookingStore(db.query).create(owner, { sitcLoginId: 'NOREGION01' })).region, null);
+});
+
 test('binds only the SITC login ID given at registration, once per user', async t => {
   const store = await memoryStore(t);
   await assert.rejects(store.create('user-a', { sitcLoginId: 'OTHER01', region: 'TH' }, { sitcLoginId: 'own01' }),
@@ -196,24 +230,54 @@ test('a verified remembered site session survives a server and database restart'
   }
 });
 
-test('first use waits for region confirmation and a verified SITC login before registering', async t => {
+test('first use registers after a verified SITC login, without asking for a booking region', async t => {
   const send = await routes(t, () => ({}));
   const login = { loginId: 'test-new', password: 'right', remember: true, intent: 'login' };
   const post = body => send('/session', { method: 'POST', body });
   assert.deepEqual(await (await post(login)).json(), { registrationRequired: true, loginId: 'TEST-NEW' });
+  // A region sent by an older page must still be one of the booking regions.
   assert.equal((await post({ ...login, intent: 'register', region: 'invalid' })).status, 422);
   assert.equal(send.signIns.length, 0);
   assert.equal(send.jar.size, 0);
-  assert.equal((await post({ ...login, intent: 'register', region: 'ID', password: 'slider' })).status, 200);
+  assert.equal((await post({ ...login, intent: 'register', password: 'slider' })).status, 200);
   assert.equal(await send.store.hasLogin('TEST-NEW'), false);
   send.signIns.browsers.at(-1).signedIn = true;
   const verified = await (await send('/session/status')).json();
-  assert.equal(verified.account.region, 'ID');
+  assert.equal(verified.account.region, null, 'The region is chosen after registration.');
+  const chosen = await (await send(`/accounts/${verified.account.id}`, {
+    method: 'PATCH', body: { region: 'ID', revision: verified.account.revision },
+  })).json();
+  assert.equal(chosen.account.region, 'ID');
   await send('/session', { method: 'DELETE' });
   const existing = await (await post(login)).json();
   assert.equal(existing.signedIn, true);
   assert.equal(existing.account.id, verified.account.id);
+  assert.equal(existing.account.region, 'ID');
   assert.equal((await (await post({ ...login, intent: 'register', region: 'TH' })).json()).account.region, 'ID');
+});
+
+test('an account chooses its booking region before searching sailings or reading customer material', async t => {
+  const calls = [];
+  const send = await routes(t, () => ({
+    async status() { return { open: true, signedIn: true }; },
+    async bookings() { calls.push('bookings'); return { page: 1, pageSize: 20, total: 0, bookings: [] }; },
+    async search(input) { calls.push(['search', input.region]); return { sailings: [] }; },
+    async readMaterials(input) { calls.push(['read', input.region]); return { document: {} }; },
+  }));
+  const { account } = await (await send('/session', {
+    method: 'POST', body: { loginId: 'TEST01', password: 'right', intent: 'register' },
+  })).json();
+  assert.equal(account.region, null);
+  assert.equal((await send(`/accounts/${account.id}/bookings`, { method: 'POST', body: { page: 1 } })).status, 200,
+    'Bookings do not depend on the region.');
+  for (const step of ['search', 'read']) {
+    const blocked = await send(`/accounts/${account.id}/assistant/${step}`, { method: 'POST', body: { origin: 'IDJKT', destination: 'CNSHA' } });
+    assert.equal(blocked.status, 409);
+    assert.equal((await blocked.json()).code, 'region-required');
+  }
+  await send(`/accounts/${account.id}`, { method: 'PATCH', body: { region: 'ID', revision: account.revision } });
+  await send(`/accounts/${account.id}/assistant/search`, { method: 'POST', body: { origin: 'IDJKT', destination: 'CNSHA' } });
+  assert.deepEqual(calls, ['bookings', ['search', 'ID']]);
 });
 
 test('customers sign in with the SITC account and password, which binds that account', async t => {
