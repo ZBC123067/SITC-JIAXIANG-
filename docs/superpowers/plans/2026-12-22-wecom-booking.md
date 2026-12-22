@@ -44,9 +44,9 @@
 
 **Interfaces:** `openDialogStore(options)` 提供 PostgreSQL / PGlite 事务与加密。末端调用 `createDialogService(options).message(input)`，通过 `createDialogServer(options)` 提供规格中的 HTTP 路由。
 
-- [ ] 红灯。以临时 PGlite 和本机 HTTP 测试 `assert.equal(unauthorized.status, 401)` 和 `assert.equal(duplicate.duplicate, true)`。运行 `node --test tests/booking-dialog-service.test.mjs`，预期缺模块失败。
-- [ ] 按企业、客户和对话身份隔离状态，事务内查重并存储收发消息、已确认请求、待办，分开服务身份和权限。重启验证 `assert.ok(!stale.booking_payload)`。
-- [ ] 同一命令验证通过，保存存储与服务改动。
+- [x] 红灯。以临时 PGlite 和本机 HTTP 测试 `assert.equal(unauthorized.status, 401)` 和 `assert.equal(duplicate.duplicate, true)`。运行 `node --test tests/booking-dialog-service.test.mjs`，预期缺模块失败。
+- [x] 按企业、客户和对话身份隔离状态，事务内查重并存储收发消息、已确认请求、待办，分开服务身份和权限。重启验证 `assert.ok(!stale.booking_payload)`。
+- [x] 同一命令验证通过，保存存储与服务改动。
 
 ### Task 3: 模拟订舱、原单补料与发送
 
