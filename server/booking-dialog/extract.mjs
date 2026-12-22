@@ -256,7 +256,8 @@ export function extract(state, raw, now) {
     if (hs || (asked.includes('fields.hsCode') && /^\d{4,10}$/.test(p))) set('fields.hsCode',(hs?.[1] || p).replaceAll('.',''));
     const pay = /预付|\b(?:freight prepaid|prepaid|PP)\b/i.test(p) ? 'PP' : /到付|\b(?:collect|CC)\b/i.test(p) ? 'CC' : '';
     if (pay) set('fields.payType',pay);
-    const packages = p.match(/(\d+)\s*(?:件|纸箱|托盘|cartons?|ctns?|pallets?|pkgs?)(?![a-z])/i);
+    const packages = p.match(/(\d+)\s*(?:件|纸箱|托盘|cartons?|ctns?|pallets?|pkgs?|packages?)(?![a-z])/i) ||
+      p.match(/^(?:总?件数|(?:number of )?packages?|package count)\s*[:为]?\s*(\d+)$/i);
     if (packages) set('fields.packages',packages[1]);
     const pack = p.match(/纸箱|木?托盘|编织袋|袋装|桶装|\b(?:cartons?|ctns?|pallets?|palt|pkgs?|drums?|bags?)\b/i)?.[0];
     if (pack) set('fields.packageType',packageNames[pack] || sitcPackageCode(pack));
@@ -297,6 +298,7 @@ export function extract(state, raw, now) {
   if (!written.size && !classify(text) && parts.length===1 && !/[?？]/.test(text)) {
     const [path] = asked;
     if (path==='fields.grossWeight' && /^\d+(?:\.\d+)?$/.test(text)) set(path,text);
+    if (path==='fields.packages' && /^\d+$/.test(text)) set(path,text);
     if (path==='fields.commodity' && text.length<=100 && !/订舱|book|确认|不对|谢谢|thanks|don't|cancel/i.test(text)) set(path,text);
     if (['fields.shipper','fields.actualShipper','fields.consignee'].includes(path) && asked.length===1 &&
         /^[\p{L}][\p{L}\d\s.&'-]{1,160}$/u.test(text)) set(path,text);
