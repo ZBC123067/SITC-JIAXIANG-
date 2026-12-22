@@ -139,6 +139,15 @@ export async function openDialogStore({ encryptionKey, connectionString, dataDir
           const rows = await query(sql + ' WHERE id=$1 AND lease=$2 RETURNING id', params);
           if (!rows.length) throw new Error('Expired booking job lease');
         },
+        async markSending(job) {
+          const bytes = encrypt('job.notify', job.id, { ...job.value, sending: true });
+          const rows = await query('UPDATE ' + jobs + ' SET envelope=$3 WHERE id=$1 AND lease=$2 RETURNING id', [
+            job.id,
+            job.lease,
+            bytes,
+          ]);
+          if (!rows.length) throw new Error('Expired booking message lease');
+        },
         async nextPart(job, due) {
           const bytes = encrypt('job.notify', job.id, { ...job.value, part: (job.value.part || 0) + 1 });
           const rows = await query(

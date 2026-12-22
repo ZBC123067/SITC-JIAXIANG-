@@ -66,6 +66,16 @@ function recordSources(state, old, paths, message) {
   else if (!isDeepStrictEqual(old.route, state.slots.route)) sources.route = entry('provider');
 }
 
+function withinSupplementScope(state) {
+  // Compare the entire document so that removing a row cannot evade a list of changed keys.
+  const protectedData = (slots) => {
+    const fields = { ...slots.fields };
+    for (const path of state.original.allowed) delete fields[path.slice('fields.'.length)];
+    return { ...slots, fields };
+  };
+  return state.baseline && isDeepStrictEqual(protectedData(state.baseline), protectedData(state.slots));
+}
+
 export async function advance(state, message, context) {
   const text = message.text.trim();
   const rawIntent = classify(text);
@@ -85,9 +95,15 @@ export async function advance(state, message, context) {
   state.lang = lang;
   if (['ready_to_submit', 'submitting', 'pending_verification', 'submitted', 'failed'].includes(state.stage)) {
     if (['cancel', 'modify_booking', 'human', 'dissatisfied'].includes(rawIntent)) return handoff(state, 'existing');
-    return turn(state, null, '');
+    return turn(state.stage === 'ready_to_submit' ? { ...state, stage: 'submitting' } : state, null, '');
   }
-  const confirming = rawIntent === 'confirm_booking' && canConfirm(state, message, context.now);
+  const confirming =
+    rawIntent === 'confirm_booking' && context.timestampTrusted !== false && canConfirm(state, message, context.now);
+  const deliveredAt = state.delivered?.at;
+  const noTimestamp =
+    state.stage === 'awaiting_confirmation' && rawIntent === 'confirm_booking' && context.timestampTrusted === false;
+  if (noTimestamp && state.untimedConfirmation) return handoff(state, 'confirmation-time');
+  state.untimedConfirmation = noTimestamp;
   const prior = state.revision++;
   delete state.delivered;
   if (rawIntent === 'human') return handoff(state, 'requested');
@@ -126,11 +142,15 @@ export async function advance(state, message, context) {
   });
   const intent =
     rawIntent === 'modify_booking' || modified ? 'modify_booking' : confirming ? 'confirm_booking' : 'new_booking';
-  if (state.original && (changed.some((k) => !state.original.allowed.includes(k)) || choice)) {
+  if (state.original && (!withinSupplementScope(state) || choice || state.rowChoice)) {
     state.slots = old;
     return handoff(state, 'existing');
   }
   const { human, account, missing } = await assess(state, changed, context, choice);
+  if (state.original && !withinSupplementScope(state)) {
+    state.slots = old;
+    return handoff(state, 'existing');
+  }
   recordSources(state, old, paths, message);
   if (human) return handoff(state, human);
   state.missing = missing;
@@ -147,6 +167,7 @@ export async function advance(state, message, context) {
   }
   if (confirming && !changed.length && account && state.slots.route && !state.rowChoice) {
     state.stage = 'ready_to_submit';
+    state.approval = { deliveredAt, confirmedAt: Date.parse(message.sent_at) };
     const payload = {
       request_id: randomUUID(),
       revision: prior,

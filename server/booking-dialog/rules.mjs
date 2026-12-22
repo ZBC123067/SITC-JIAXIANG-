@@ -116,6 +116,8 @@ export async function searchRoutes(slots, account, provider, now) {
 
 export async function assess(state, changes, context, choice) {
   const { slots: s } = state;
+  if (s.cargo.type !== 'DG' && s.cargo.dg?.some((row) => Object.values(row).some(yes)))
+    return { human: 'dangerous-goods-conflict' };
   const pol = s.fields.pol,
     pod = s.fields.pod;
   const account = bindingFor(s, context.bindings);

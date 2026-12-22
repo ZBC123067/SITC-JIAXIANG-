@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { WSClient } from '@wecom/aibot-node-sdk';
 import crypto from '@wecom/crypto';
-import { bindingsFor, problem, validateMessage } from './service.mjs';
+import { bindingsFor, candidateScope, problem, validateMessage } from './service.mjs';
 
 const permanent = () => Object.assign(new Error('Channel unavailable for this recipient'), { permanent: true });
 const deny = () => problem(403, 'invalid-callback');
@@ -114,7 +114,7 @@ export function createWecom({ store, kf, bot, sdk, request = fetch, now = Date.n
     return 'success';
   }
 
-  async function enqueue(tx, input) {
+  async function enqueue(tx, input, timestampTrusted = true) {
     // A simulation account is explicitly allow-listed. Never send test messages to other users.
     if (!allowed(input)) return;
     try {
@@ -124,7 +124,12 @@ export function createWecom({ store, kf, bot, sdk, request = fetch, now = Date.n
     }
     const stream = store.digest('incoming', input.channel, input.channel_account, input.sender_id, input.chat_id);
     if (await tx.put('inbound', store.digest(stream, input.message_id), { at: now() }, true))
-      await tx.enqueue('inbound', stream, input, now());
+      await tx.enqueue(
+        'inbound',
+        stream,
+        { input, timestampTrusted, scope: candidateScope(store, bindingsFor(bindings, input)) },
+        now()
+      );
   }
 
   async function sync({ token }) {
@@ -168,7 +173,8 @@ export function createWecom({ store, kf, bot, sdk, request = fetch, now = Date.n
       (m.chattype === 'group' && !m.chatid)
     )
       return;
-    const created = Number.isInteger(m.create_time) ? m.create_time * 1000 : now();
+    const timestampTrusted = Number.isInteger(m.create_time) && m.create_time > 0 && m.create_time < 1e10;
+    const created = timestampTrusted ? m.create_time * 1000 : now();
     const input = {
       channel: 'wecom_bot',
       channel_account: m.aibotid,
@@ -181,7 +187,7 @@ export function createWecom({ store, kf, bot, sdk, request = fetch, now = Date.n
       ...(m.quote ? { reply_to: m.quote.msgid || 'unknown-quote' } : {}),
     };
     pending = pending
-      .then(() => store.transaction((tx) => enqueue(tx, input)))
+      .then(() => store.transaction((tx) => enqueue(tx, input, timestampTrusted)))
       .catch(() => console.error('WeCom message persistence failed'));
   }
   const identity = (target) => ({ open_kfid: target.channel_account, external_userid: target.sender_id });

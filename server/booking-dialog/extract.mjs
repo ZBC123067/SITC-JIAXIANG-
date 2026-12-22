@@ -27,15 +27,15 @@ const numerals = {
 const count = (s) => String(numerals[s?.toLowerCase()] || s || '');
 const int = '(?:\\d{1,7}|[一二两三四五六七八九十]|one|two|three|four|five)';
 const sizes =
-  /(?:20|40|45)\s*['’尺]?\s*(?:GP|HQ|HC|RF|HR|RH|FR|OT|TK|FH|HH|OH|T1|高柜|高箱|普柜|平柜|普箱|冷柜|冷箱|框架箱|开顶柜)|大高柜|高柜|大柜|小柜/gi;
+  /(?:20|40|45)\s*(?:['’尺]|[- ]?(?:ft|feet|foot)\.?)?\s*(?:high[- ]?cubes?|standard|GP|HQ|HC|RF|HR|RH|FR|OT|TK|FH|HH|OH|T1|高柜|高箱|普柜|平柜|普箱|冷柜|冷箱|框架箱|开顶柜)|大高柜|高柜|大柜|小柜/gi;
 const sizeOf = (raw) => {
-  const s = raw.replace(/[\s'’尺]/g, '').toUpperCase();
+  const s = raw.replace(/(?:ft|feet|foot)\.?|[\s'’尺-]/gi, '').toUpperCase();
   if (['大柜', '大高柜', '高柜'].includes(s)) return '40HC';
   if (s === '小柜') return '20GP';
   return sitcEquipmentType(
     s
-      .replace(/高柜|高箱/, 'HC')
-      .replace(/普柜|平柜|普箱/, 'GP')
+      .replace(/高柜|高箱|HIGHCUBES?/, 'HC')
+      .replace(/普柜|平柜|普箱|STANDARD/, 'GP')
       .replace(/冷柜|冷箱|RH/, 'RF')
       .replace('框架箱', 'FR')
       .replace('开顶柜', 'OT')
@@ -59,15 +59,16 @@ export function language(raw, prior = 'zh') {
     .normalize('NFKC')
     .replace(portPattern, ' ')
     .replace(sizes, ' ')
+    .replace(/\b(?:HS\s*(?:CODE)?|UN|IMO|ETD)\s*\d+(?:[./-]\d+)*\b|(?<=\d)(?:KGS?|MT|CTNS|CBM|M3)\b/gi, ' ')
     .replace(
-      /\b(?:POL|POD|POR|POT|ETD|ETA|HS(?: CODE)?|UN|IMO|MSDS|CBM|KGS?|MT|CTNS|CY|PP|CC|DG|SOC|NOR|FT|[A-Z]{2}\w{3}\d*)\b/g,
+      /\b(?:POL|POD|POR|POT|ETD|ETA|HS(?:\s*CODE)?|UN|IMO|MSDS|CBM|KGS?|MT|CTNS|CY|PP|CC|DG|SOC|NOR|FT)\b/gi,
       ' '
     );
   if (
     /\b(?:please|book|from|change|cancel|confirm|need|weight|shipment|update|correct|shipper|consignee)\b/i.test(
       text
     ) &&
-    !/我要|订舱|改为|改成|帮我|请问|发货人|收货人/.test(text)
+    !/我要|订舱|改为|改成|帮我|请问|发货人|收货人|发往|到|至|开航|起运港|目的港/.test(text)
   )
     return 'en';
   if (han.test(text) || han.test(raw)) return 'zh';
@@ -166,6 +167,13 @@ function readPorts(part, asked, set, state) {
       set(key, '');
     }
   };
+  if (path && matches.length >= 2 && (edit.test(part) || /由|从|\bfrom\b/i.test(part))) {
+    const previous = core.getPath(state.slots, path);
+    if (matches.length !== 2 || (previous && previous !== ports.resolve(matches[0][0]).port?.code)) {
+      state.uncertain = true;
+    } else port(path, matches[1][0]);
+    return true;
+  }
   if (
     matches.length >= 2 &&
     /到|至|发往|→|->|[-–—/]|\bto\b/i.test(part.slice(matches[0].index + matches[0][0].length, matches[1].index))
@@ -202,7 +210,9 @@ function containerRows(text) {
     const left = before.match(
       new RegExp('(?:^|[^0-9./-])(' + int + ')\\s*(?:[x×*个只条]|containers? of)?\\s*$', 'i')
     );
-    const right = after.match(new RegExp('^\\s*[x×*]\\s*(' + int + ')(?!\\d)', 'i'));
+    const right =
+      after.match(new RegExp('^\\s*[x×*]\\s*(' + int + ')(?!\\d)', 'i')) ||
+      after.match(new RegExp('^\\s*(' + int + ')\\s*(?:个|只|条|柜|containers?\\b)', 'i'));
     const qty = left?.[1] || right?.[1];
     found.push({ type: sizeOf(m[0]), quantity: count(qty) });
     end = m.index + m[0].length + (right?.[0].length || 0);
@@ -215,7 +225,22 @@ function addContainers(state, text, set) {
   const parsed = containerRows(text);
   const row = text.match(/第\s*([一二两三四五六七八九十\d]+)\s*(?:行|组|种)|\brow\s*(\d+)/i);
   const selection = state.rowChoice && text.match(/^(?:第|row\s*)?([一二两三四五六七八九十\d]+)(?:行)?$/i);
-  const target = selection ? Number(count(selection[1])) - 1 : row ? Number(count(row[1] || row[2])) - 1 : null;
+  let target = selection ? Number(count(selection[1])) - 1 : row ? Number(count(row[1] || row[2])) - 1 : null;
+  if (parsed.length === 2 && edit.test(text)) {
+    const [a, b] = [...text.matchAll(sizes)];
+    const link = text.slice(a.index + a[0].length, b.index);
+    if (/^\s*(?:改为|改成|换成|调整为|变更为|to\b|with\b)/i.test(link)) {
+      const old = parsed.shift();
+      const candidates = rows
+        .map((r, i) => (r.type === old.type && (!old.quantity || r.quantity === old.quantity) ? i : -1))
+        .filter((i) => i >= 0);
+      if (candidates.length !== 1 || (target !== null && target !== candidates[0])) {
+        state.uncertain = true;
+        return;
+      }
+      target = candidates[0];
+    }
+  }
   if (selection && !parsed.length) parsed.push(state.rowChoice);
   const qty = text.match(
     new RegExp('(?:箱量|柜量|数量|qty|quantity|make it)\\s*(?:改为|改成|:|to)?\\s*(' + int + ')', 'i')
@@ -337,16 +362,40 @@ function tagged(line, state, set) {
   return true;
 }
 
+function splitParts(text) {
+  // Keep punctuation in company suffixes and English dates. Treat labelled
+  // fields on one line just like separate lines in a booking instruction.
+  return text
+    .replace(/\b((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2}),\s*(\d{4})\b/gi, '$1 $2')
+    .replace(
+      /(?:^|\s+)((?:起运港|最终目的港|目的港|开航日期|箱量|数量|箱型|货物描述|货描|货物属性|整票毛重|毛重|实际发货人|发货人|收货人|包装类型|运费付款方式|POL|POD|ETD|POR|POT|container(?: type)?|qty|quantity|cargo type|cargo description|commodity|gross weight|actual shipper|shipper|consignee|HS code|package type|pay type)\s*:)/gi,
+      '\n$1'
+    )
+    .split(/[,，](?!\s*(?:ltd|limited|inc|corp|llc|plc|llp)\b)|[;；。\n]+/i)
+    .map(compact)
+    .filter(Boolean);
+}
+
+function shortDescription(parts) {
+  const candidates = parts.filter(
+    (p) =>
+      /^[\p{L}][\p{L} \-]{0,60}$/u.test(p) &&
+      !p.match(portPattern) &&
+      !classify(p) &&
+      !/订舱|普货|冷藏|危险品|特殊|特种|付款|预付|到付|纸箱|托盘|大柜|小柜|今天|明天|后天|天气|谢谢|你好|\b(?:book|shipment|dry|cargo|general|hazardous|reefer|special|please|cartons?|pallets?|prepaid|collect|today|tomorrow|thanks|hello|joke)\b/i.test(
+        p
+      )
+  );
+  if (candidates.length === 1) return candidates[0];
+}
+
 export function extract(state, raw, now) {
   const s = state.slots;
   const text = core
     .sanitizeText(raw.normalize('NFKC'))
     .replace(/(\d),(?=\d{3}(?:\D|$))/g, '$1')
     .trim();
-  const parts = text
-    .split(/[,，;；。\n]+/)
-    .map(compact)
-    .filter(Boolean);
+  const parts = splitParts(text);
   const old = structuredClone(s);
   const written = new Set();
   const set = (path, value) => {
@@ -391,15 +440,25 @@ export function extract(state, raw, now) {
         /(?:毛重|净重|重量|货重|gross(?: weight)?|net weight|weight|g\.?w\.?)\s*(?:改为|改成|还是|为|是|:|to|is)?\s*(-?\d+(?:\.\d+)?)\s*(公斤|千克|吨|公吨|kgs?|kilograms?|mt|tonnes?|tons?|t\b)?/i
       ) || p.match(/(?:^|\s)(-?\d+(?:\.\d+)?)\s*(公斤|千克|吨|公吨|kgs?|kilograms?|mt|tonnes?|tons?|t\b)/i);
     if (weight) {
-      if (/每[柜箱]|per (?:container|box)/i.test(p)) {
+      if (
+        /每个?(?:集装箱|柜|箱)|\/\s*(?:个?柜|箱|集装箱|containers?|boxes?|cntr)|\b(?:each|per\s+(?:container|box|cntr))\b/i.test(
+          p
+        )
+      ) {
         state.perBox = true;
         set('fields.grossWeight', '');
       } else {
-        const net = /净重|net weight/i.test(p);
+        const net =
+          /净重|net weight/i.test(p) ||
+          (asked.length === 1 && asked[0] === 'fields.netWeight' && !/毛重|gross|g\.?w\.?/i.test(p));
         set(net ? 'fields.netWeight' : 'fields.grossWeight', numberKg(weight[1], weight[2]));
         if (!net) state.perBox = false;
       }
     }
+    const volume =
+      p.match(/(?:总体积|体积|(?:total\s+)?volume)\s*(?:改为|改成|:|to|is)?\s*(\d+(?:\.\d+)?)/i) ||
+      p.match(/^(\d+(?:\.\d+)?)\s*(?:立方米|方|m\^?3|cbm|cubic met(?:er|re)s?)$/i);
+    if (volume) set('fields.volume', volume[1]);
     const commodity = p.match(
       /^(?:货描|货物描述|货物名称|货物|品名|commodity(?: name)?|cargo desc(?:ription)?|goods)\s*(.+)$/i
     );
@@ -426,8 +485,13 @@ export function extract(state, raw, now) {
       /纸箱|木?托盘|编织袋|袋装|桶装|\b(?:cartons?|ctns?|pallets?|palt|pkgs?|drums?|bags?)\b/i
     )?.[0];
     if (pack) set('fields.packageType', packageNames[pack] || sitcPackageCode(pack));
-    if (/普货|普通货物|非危险品|\b(?:dry|general cargo|non-hazardous)\b/i.test(p)) cat('DRY');
-    else if (/危险品|危品|\b(?:dg|hazardous|dangerous goods)\b/i.test(p)) cat('DG');
+    const dry = /普货|普通货物|非危险品|\b(?:dry|general cargo|non[- ]hazardous)\b/i.test(p);
+    const hazardous = /危险品|危品|\b(?:dg|hazardous|dangerous goods)\b/i.test(
+      p.replace(/非危险品|non[- ]hazardous/gi, '')
+    );
+    if (dry && hazardous) state.uncertain = true;
+    if (dry) cat('DRY');
+    else if (hazardous) cat('DG');
     if (/特种箱|\bspecial (?:equipment|cargo)\b/i.test(p)) cat('SPECIAL');
     const cold = /冷[冻藏柜箱]|运行制冷|\breefer\b/i.test(p);
     if (core.norDeclaration(p) || cold) {
@@ -459,6 +523,7 @@ export function extract(state, raw, now) {
       !person &&
       !commodity &&
       !weight &&
+      !volume &&
       !hs &&
       !temperature &&
       !vent &&
@@ -478,6 +543,9 @@ export function extract(state, raw, now) {
     set('requested_etd', day);
   }
   addContainers(state, text, set);
+  if (!s.fields.commodity && written.has('cargo.type') && written.has('fields.grossWeight')) {
+    set('fields.commodity', shortDescription(parts));
+  }
   if (same && s.fields.shipper) set('fields.actualShipper', s.fields.shipper);
   if (s.cargo.dg?.length && (!s.cargo.type || s.cargo.type === 'DRY') && !written.has('cargo.type')) cat('DG');
   if (s.containers.some((row) => /FR$/.test(row.type)) && !s.cargo.type) cat('SPECIAL');
@@ -491,7 +559,8 @@ export function extract(state, raw, now) {
     )
   ) {
     const [path] = asked;
-    if (path === 'fields.grossWeight' && /^\d+(?:\.\d+)?$/.test(text)) set(path, text);
+    if (['fields.grossWeight', 'fields.netWeight', 'fields.volume'].includes(path) && /^\d+(?:\.\d+)?$/.test(text))
+      set(path, text);
     if (path === 'fields.packages' && /^\d+$/.test(text)) set(path, text);
     if (
       path === 'fields.commodity' &&

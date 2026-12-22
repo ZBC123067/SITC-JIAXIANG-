@@ -389,3 +389,155 @@ test('a negative change does not replace the last known order, and acceptance is
   assert.equal(stop.slots.containers[0].quantity, '2');
   assert.ok(!stop.booking_payload);
 });
+
+test('bilingual customers can give several labelled fields on one line without swapping POL and POD', async () => {
+  const zh = await chat().say(
+    '起运港：林查班 目的港：上海 开航日期：2099-01-08 箱型：40HQ 箱量：2 货物描述：家具 货物属性：普货 毛重：18000kg'
+  );
+  assert.equal(zh.slots.fields.pol, 'THLCH');
+  assert.equal(zh.slots.fields.pod, 'CNSHA');
+  assert.equal(zh.slots.fields.commodity, '家具');
+  assert.deepEqual(zh.slots.containers, [{ type: '40HC', quantity: '2', cargoType: 'DRY' }]);
+  assert.match(lines(zh)[0], /发货人/);
+  const en = await chat().say(
+    'Please book POL: IDJKT POD: CNSHA ETD: 2099-01-08 Container: 40HQ Qty: 2 Cargo type: dry Commodity: furniture Gross weight: 18 tons'
+  );
+  assert.equal(en.stage, 'awaiting_confirmation', en.ask_content);
+  assert.equal(en.slots.fields.grossWeight, '18000');
+  assert.doesNotMatch(en.ask_content, /\p{Script=Han}/u);
+});
+
+test('English dates, spelled-out high cubes and company suffixes survive a booking conversation', async () => {
+  const { say } = chat();
+  const turn = await say(
+    'I need two 40-foot high cube containers from Laem Chabang to Shanghai, January 8, 2099, dry cargo, commodity: chairs, 18 tons'
+  );
+  assert.equal(turn.slots.requested_etd, date);
+  assert.deepEqual(turn.slots.containers, [{ type: '40HC', quantity: '2', cargoType: 'DRY' }]);
+  assert.match(lines(turn)[0], /Shipper/);
+  const holder = await say(
+    'Shipper: ABC Trading Co., Ltd.; actual shipper: same as shipper; consignee: SEA Home, Inc.'
+  );
+  assert.equal(holder.slots.fields.shipper, 'ABC Trading Co., Ltd.');
+  assert.equal(holder.slots.fields.actualShipper, 'ABC Trading Co., Ltd.');
+  assert.equal(holder.slots.fields.consignee, 'SEA Home, Inc.');
+  const review = await say('Cartons, freight prepaid');
+  assert.equal(review.stage, 'awaiting_confirmation');
+  assert.match(review.ask_content, /SEA Home, Inc\./);
+  assert.doesNotMatch(review.ask_content, /\p{Script=Han}/u);
+});
+
+test('three short answers to cargo questions do not cause repeated questions in either language', async () => {
+  for (const [request, details, name] of [
+    ['我要订舱，雅加达到上海，2099-01-08，40尺高柜两个', '家具，普货，18吨', '家具'],
+    ['Book Jakarta to Shanghai, ETD 2099-01-08, two 40ft high cubes', 'dry cargo, chairs, 18,000 kg', 'chairs'],
+  ]) {
+    const { say } = chat();
+    const first = await say(request);
+    assert.equal(first.slots.containers[0]?.quantity, '2');
+    assert.ok(!first.missing_required.includes('containers.0.type'));
+    const next = await say(details);
+    assert.equal(next.slots.fields.commodity, name);
+    assert.equal(next.stage, 'awaiting_confirmation');
+  }
+});
+
+test('explicit dry cargo and any dangerous goods declaration are never confirmable together', async () => {
+  for (const text of [
+    '雅加达到上海，2099年1月8日，2个大柜，货描家具，普货，UN 0123，毛重18吨',
+    english.replace('dry cargo', 'dry cargo with IMO Class 3'),
+    english.replace('dry cargo', 'general cargo, UN 0123, non-hazardous'),
+    english.replace('dry cargo', 'dry cargo and dangerous goods'),
+  ]) {
+    const { say } = chat();
+    const r = await say(text);
+    assert.equal(r.stage, 'human', text);
+    assert.ok(!(await say('Confirm')).booking_payload);
+  }
+  const dg = chat();
+  await dg.say('Book Jakarta to Shanghai, DG UN 0123, IMO Class 3, 1x20GP');
+  assert.equal((await dg.say('change to dry cargo')).stage, 'human');
+});
+
+test('weights per box are not totals even with a suffix or in a separate clause', async () => {
+  for (const description of [
+    'gross weight 18 tons each',
+    'gross weight 18 tons/container',
+    '18t per box',
+    '毛重18吨/柜',
+    '每个集装箱18吨',
+    '18吨每箱',
+  ]) {
+    const { say } = chat();
+    const r = await say(english.replace('gross weight 18 tons', description));
+    assert.ok(r.missing_required.includes('fields.grossWeight'), description);
+    assert.ok(!r.slots.fields.grossWeight);
+    assert.equal((await say('Total gross weight: 36000 kg')).stage, 'awaiting_confirmation');
+  }
+});
+
+test('changing one container from an old quantity to a new one never silently adds them together', async () => {
+  for (const msg of ['Confirm, change 2 x 40HC to 3 x 40HC', '确认，2个大柜改为3个大柜']) {
+    const { say } = chat();
+    await say(english);
+    const updated = await say(msg);
+    assert.equal(updated.stage, 'awaiting_confirmation');
+    assert.ok(!updated.booking_payload);
+    assert.deepEqual(
+      updated.slots.containers.map((c) => c.quantity),
+      ['3']
+    );
+    const ok = await say('Confirm');
+    assert.equal(ok.booking_payload.slots.containers.length, 1);
+  }
+});
+
+test('an explicit POL correction is not a second route and changes the booking region', async () => {
+  for (const msg of [
+    '确认，起运港由雅加达改到林查班',
+    'Confirm, change port of loading from Jakarta to Laem Chabang',
+  ]) {
+    const { say } = chat();
+    await say(english);
+    const updated = await say(msg);
+    assert.equal(updated.stage, 'collecting');
+    assert.equal(updated.slots.fields.pol, 'THLCH');
+    assert.equal(updated.slots.fields.pod, 'CNSHA');
+    assert.equal(updated.slots.region, 'TH');
+    assert.ok(updated.missing_required.includes('fields.consignee'));
+    assert.ok(!updated.booking_payload);
+  }
+});
+
+test('neutral weight, customs, UN and equipment codes are case insensitive and preserve the prior language', async () => {
+  const { say } = chat();
+  await say('我要订舱');
+  for (const code of ['2 x 40HC, 12000 kg', 'HS Code 123456', 'ETD 2099-01-08', 'idjkt → cnsha', '40hc', '12 ctns']) {
+    const output = await say(code);
+    assert.match(output.ask_content, /\p{Script=Han}/u, code);
+  }
+  const en = await say('I need to change commodity to chairs');
+  assert.doesNotMatch(en.ask_content, /\p{Script=Han}/u);
+});
+
+test('compact shipping codes and amounts without spaces do not force English in a Chinese conversation', async () => {
+  const { say } = chat();
+  await say('我要订舱');
+  for (const value of ['2x40hc, 12000kg', 'HSCode123456', '10kgs', '12cbm', '18mt']) {
+    const result = await say(value);
+    assert.match(result.ask_content, /\p{Script=Han}/u, value);
+  }
+  const mixed = await chat().say('林查班到上海，ETD 2099-01-08，2x40HQ，gross weight 18 tons');
+  assert.match(mixed.ask_content, /货物属性/);
+});
+
+test('ready_to_submit is emitted only with an authorized payload, never on an additional confirm', async () => {
+  const { say } = chat();
+  await say(english);
+  const first = await say('Confirm');
+  assert.equal(first.stage, 'ready_to_submit');
+  assert.ok(first.booking_payload);
+  const repeated = await say('Confirm');
+  assert.notEqual(repeated.stage, 'ready_to_submit');
+  assert.ok(!repeated.booking_payload);
+});

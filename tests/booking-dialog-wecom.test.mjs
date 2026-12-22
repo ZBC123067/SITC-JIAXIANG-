@@ -42,6 +42,8 @@ const incoming = {
   text: { content: '我要订舱' },
 };
 async function fixture(t, reply) {
+  let time = seconds * 1000;
+  const now = () => time;
   const store = await openDialogStore({ encryptionKey: randomBytes(32) });
   t.after(() => store.close());
   const calls = [];
@@ -77,7 +79,17 @@ async function fixture(t, reply) {
     for (let i = 0; i < 20; i++) if (!(await worker.runOnce())) return;
     assert.fail('queue still active');
   };
-  return { channel, calls, sdk, drain, service, store };
+  return {
+    channel,
+    calls,
+    sdk,
+    drain,
+    service,
+    store,
+    provider: opts.provider,
+    bindings,
+    tick: (ms = 2000) => (time += ms),
+  };
 }
 
 test('signed URL verification accepts the right enterprise and rejects forged, expired or wrong-tenant callbacks', async (t) => {
@@ -275,4 +287,136 @@ test('channel opt-in, deployment credentials and per-region binding have to be e
   assert.doesNotThrow(() =>
     verifyConfig({ ...config, enableWecomTest: true, kf: { ...kf, openKfid: 'kf-demo' } }, 'api')
   );
+});
+
+function botText(id, content, created) {
+  return {
+    body: {
+      msgid: id,
+      aibotid: 'bot',
+      chattype: 'single',
+      from: { userid: 'staff' },
+      msgtype: 'text',
+      create_time: created,
+      text: { content },
+    },
+  };
+}
+
+test('an un-timestamped bot confirmation after reconnection cannot accept a newer revision', async (t) => {
+  const f = await fixture(t);
+  await f.channel.start();
+  t.after(() => f.channel.stop());
+  const send = async (id, text, known = true) => {
+    const time = f.tick() / 1000;
+    f.sdk.emit('message.text', botText(id, text, known ? time : undefined));
+    await f.channel.flush();
+    await f.drain();
+  };
+  await send('b1', 'Book Jakarta to Shanghai, ETD 2099-01-08, 2 x 40HQ, dry cargo, commodity: furniture, 18 tons');
+  await send('b2', 'Change quantity to 3');
+  await send('delayed', 'Confirm', false);
+  assert.equal(f.provider.calls.submit.length, 0);
+  assert.match(f.calls.at(-1).msg.markdown.content, /3 × 40HC/);
+  await send('b4', 'Confirm');
+  assert.equal(f.provider.calls.submit.length, 1);
+});
+
+test('bot disconnection defers persisted input and duplicate delivery still yields one reply', async (t) => {
+  const f = await fixture(t);
+  await f.channel.start();
+  t.after(() => f.channel.stop());
+  const msg = botText('b1', 'I want to book', seconds);
+  f.sdk.emit('message.text', msg);
+  await f.channel.flush();
+  f.sdk.isConnected = false;
+  await f.drain();
+  assert.equal(f.calls.length, 0);
+  f.tick(61000);
+  f.sdk.isConnected = true;
+  f.sdk.emit('message.text', msg);
+  await f.channel.flush();
+  await f.drain();
+  assert.equal(f.calls.filter((c) => c.path === 'bot').length, 1);
+});
+
+test('a channel message queued before a customer change is not attached to the replacement identity', async (t) => {
+  const f = await fixture(t);
+  await f.channel.start();
+  t.after(() => f.channel.stop());
+  f.sdk.emit('message.text', botText('b1', 'Book Jakarta to Shanghai, commodity: confidential', seconds));
+  await f.channel.flush();
+  f.bindings[1].customer = 'someone-else';
+  await f.drain();
+  assert.equal(f.calls.filter((c) => c.path === 'bot').length, 0);
+});
+
+test('lost bot acknowledgement is held for staff instead of sending another copy on reconnection', async (t) => {
+  const f = await fixture(t);
+  await f.channel.start();
+  t.after(() => f.channel.stop());
+  const send = f.sdk.sendMessage;
+  f.sdk.sendMessage = async (...args) => {
+    await send(...args);
+    throw Error('ack lost');
+  };
+  f.sdk.emit('message.text', botText('b1', 'I want to book', seconds));
+  await f.channel.flush();
+  await f.drain();
+  f.sdk.sendMessage = send;
+  f.tick(90000);
+  await f.drain();
+  assert.equal(f.calls.filter((c) => c.path === 'bot').length, 1);
+  const { tasks } = await f.service.tasks({ accounts: ['unassigned', 'office'] });
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].reason, 'notification');
+  assert.match(tasks[0].notification, /Port of loading/);
+});
+
+test('a restarted bot never replays a send with an unknown outcome or marks the review delivered', async (t) => {
+  const f = await fixture(t);
+  await f.channel.start();
+  t.after(() => f.channel.stop());
+  const fields = { channel: 'wecom_bot', channel_account: 'bot', sender_id: 'staff' };
+  await f.service.message({
+    ...fields,
+    message_id: 'i1',
+    sent_at: new Date(now()).toISOString(),
+    text: 'Book Jakarta to Shanghai, ETD 2099-01-08, 2 x 40HQ, dry cargo, commodity: furniture, 18 tons',
+  });
+  await f.store.transaction(async (tx) => {
+    const out = await tx.claim(now(), ['notify']);
+    await tx.markSending(out);
+  });
+  f.tick(61000);
+  await f.drain();
+  assert.equal(f.calls.filter((c) => c.path === 'bot').length, 0);
+  const check = await f.service.message({
+    ...fields,
+    message_id: 'i2',
+    sent_at: new Date(f.tick()).toISOString(),
+    text: 'confirm',
+  });
+  assert.equal(check.stage, 'awaiting_confirmation');
+  assert.ok(!check.booking_payload);
+  assert.equal(f.provider.calls.submit.length, 0);
+});
+
+test('a second bot confirmation with no reliable timestamp requests assistance instead of looping forever', async (t) => {
+  const f = await fixture(t);
+  await f.channel.start();
+  t.after(() => f.channel.stop());
+  for (const [i, text] of [
+    'Book Jakarta to Shanghai, ETD 2099-01-08, 2x40HC, dry cargo, commodity: furniture, 15000kg',
+    'Confirm',
+    'Confirm',
+  ].entries()) {
+    f.tick();
+    f.sdk.emit('message.text', botText('untimed-' + i, text, undefined));
+    await f.channel.flush();
+    await f.drain();
+  }
+  assert.equal(f.provider.calls.submit.length, 0);
+  assert.match(f.calls.at(-1).msg.markdown.content, /agent/);
+  assert.equal((await f.service.tasks({ accounts: ['office'] })).tasks.length, 1);
 });
