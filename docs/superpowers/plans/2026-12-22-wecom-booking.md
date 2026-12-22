@@ -54,9 +54,9 @@
 
 **Interfaces:** `createMockProvider(options)` 提供 search、submit、lookup 和 supplement。后台 `runOnce()` 领取一条任务，调用适配器后保存结果和原渠道通知。结果入口 `service.result(event)`。
 
-- [ ] 红灯。运行 `node --test tests/booking-dialog-worker.test.mjs`，未提供 worker 时失败。
-- [ ] 模拟进程中断后只读核对，检验 `assert.equal(provider.calls.submit.length, 1)`。验证先受理再出号、原申请补料、重放、拒绝、通知失败和两客户隔离，断言 `assert.equal(provider.calls.supplement.length, 1)`。
-- [ ] 同一命令通过后保存任务与回执改动。
+- [x] 红灯。运行 `node --test tests/booking-dialog-worker.test.mjs`，未提供 worker 时失败。
+- [x] 模拟进程中断后只读核对，检验 `assert.equal(provider.calls.submit.length, 1)`。验证先受理再出号、原申请补料、重放、拒绝、通知失败和两客户隔离，断言 `assert.equal(provider.calls.supplement.length, 1)`。
+- [x] 同一命令通过后保存任务与回执改动。
 
 ### Task 4: 渠道、启动与部署
 

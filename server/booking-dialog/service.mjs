@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { advance, handoff, turn } from './dialog.mjs';
 import { bindingFor, documentFor } from './rules.mjs';
 import { submissionFingerprint } from '../assistant-submission-store.mjs';
-import { t } from './messages.mjs';
+import { t, prompt } from './messages.mjs';
+import { createResultHandler } from './results.mjs';
 
 export const problem = (status,code)=>Object.assign(new Error(code),{status,code});
 const id = s=>typeof s==='string' && /^[a-zA-Z0-9@_.:+-]{1,180}$/.test(s);
@@ -26,6 +27,7 @@ export async function notify(tx,conv,response,now) {
   if (!response.ask_content) return;
   await tx.enqueue('notify',conv.stream,{
     target:conv.target,text:response.ask_content,stage:response.stage,session_id:response.session_id,revision:response.revision,
+    assignment:conv.assignment,customer:conv.customer,lang:conv.state.lang,
   },now);
 }
 
@@ -81,8 +83,20 @@ export function createDialogService({store,provider,bindings,tenant,now=Date.now
         await notify(tx,conv,response,time);
         return response;
       }
-      if (['cancelled','failed','submitted'].includes(conv.state.stage) && !/取消|改为|撤销|\b(?:cancel|change)\b/i.test(input.text)) {
+      const switchTo=input.text.trim().match(/^(?:补料|supplement)\s+([A-Z0-9-]+)$/i)?.[1];
+      if (switchTo && conv.waiting?.[switchTo] && !['human','submitting','ready_to_submit','pending_verification'].includes(conv.state.stage)) {
+        if (['collecting','awaiting_confirmation'].includes(conv.state.stage)) conv.paused=conv.state;
+        conv.state=conv.waiting[switchTo];
+        delete conv.waiting[switchTo];
+        delete conv.state.delivered;
+      } else if (conv.paused && ['cancelled','failed','submitted'].includes(conv.state.stage)) {
+        conv.state=conv.paused;
+        delete conv.paused;
+        delete conv.state.delivered;
+      } else if (['cancelled','failed','submitted'].includes(conv.state.stage) && !/取消|改为|撤销|\b(?:cancel|change)\b/i.test(input.text)) {
         conv.state={lang:conv.state.lang};
+        delete conv.assignment;
+        delete conv.customer;
       }
       let response;
       const state=conv.state;
@@ -91,6 +105,8 @@ export function createDialogService({store,provider,bindings,tenant,now=Date.now
         if (state.stage==='human') return {ignored:true};
         response=handoff(state,'authorization');
         response.slots={};
+      } else if (switchTo && state.extra) {
+        response=turn(state,null,prompt(state));
       } else if (state.stage==='human') {
         return turn(state,null,'');
       } else {
@@ -130,5 +146,6 @@ export function createDialogService({store,provider,bindings,tenant,now=Date.now
       return { resolved:true };
     });
   }
-  return { message,tasks,resolveTask,ready:async()=>{ await store.query('SELECT 1'); return {ready:true}; } };
+  const result=createResultHandler({store,bindings,now,problem,validBinding,notify,task});
+  return { message,result,tasks,resolveTask,ready:async()=>{ await store.query('SELECT 1'); return {ready:true}; } };
 }
