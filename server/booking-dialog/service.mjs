@@ -88,8 +88,15 @@ export function bindingsFor(bindings, target) {
       b.sender_id === target.sender_id && b.channel === target.channel && b.channel_account === target.channel_account
   );
 }
+// Until the origin is known no single regional account has been selected.
+// Lock the complete candidate set, including its owners and authorization versions.
+export function candidateScope(store, allowed) {
+  return 'candidates:' + store.digest(...allowed.map((b) => signature(store, b)).sort());
+}
 export function recipientMatches(store, bindings, { target, assignment, customer }) {
   if (!assignment && !customer) return true;
+  if (assignment?.startsWith('candidates:'))
+    return assignment === candidateScope(store, bindingsFor(bindings, target));
   return bindingsFor(bindings, target).some((b) => b.customer === customer && signature(store, b) === assignment);
 }
 export function validBinding(store, bindings, conv, record) {
@@ -148,7 +155,7 @@ export function createDialogService({
   if (!tenant || !Array.isArray(bindings)) throw problem(500, 'dialog-config');
   const streamOf = (msg) => store.digest(tenant, msg.channel, msg.channel_account, msg.chat_id || '', msg.sender_id);
   const current = (target) => bindingsFor(bindings, target);
-  async function message(input) {
+  async function message(input, { timestampTrusted = true } = {}) {
     const time = now();
     validateMessage(input, time);
     const { channel, channel_account, sender_id, chat_id } = input;
@@ -161,6 +168,25 @@ export function createDialogService({
       await tx.put('conversation', stream, { target, stream, state: {} }, true);
       const conv = await tx.get('conversation', stream, true);
       const when = Date.parse(input.sent_at);
+      const approval = conv.state.approval;
+      if (
+        approval &&
+        conv.state.request_id &&
+        conv.state.stage !== 'human' &&
+        when >= approval.deliveredAt &&
+        when <= approval.confirmedAt &&
+        classify(input.text) !== 'confirm_booking'
+      ) {
+        const r = await tx.get('request', conv.state.request_id, true);
+        if (r?.status === 'queued') await tx.put('request', r.request_id, { ...r, status: 'blocked' });
+        conv.state.lang = language(input.text, conv.state.lang);
+        const response = handoff(conv.state, 'late-correction');
+        response.slots = {};
+        await task(tx, conv, 'late-correction', time);
+        await tx.put('conversation', stream, conv);
+        await notify(tx, conv, response, time);
+        return response;
+      }
       if (when < (conv.last_at || 0)) return { ignored: true };
       conv.last_at = when;
       if (chat_id) {
@@ -210,8 +236,14 @@ export function createDialogService({
       let response;
       const state = conv.state;
       const binding = state.binding && bindingFor(state.slots, allowed);
-      if (state.binding && (!binding || conv.assignment !== signature(store, binding))) {
+      const expected = state.binding ? signature(store, binding) : candidateScope(store, allowed);
+      if (
+        (conv.assignment && conv.assignment !== expected) ||
+        (state.binding && !binding) ||
+        new Set(allowed.map((b) => b.customer)).size > 1
+      ) {
         if (state.stage === 'human') return { ignored: true };
+        state.lang = language(input.text, state.lang);
         response = handoff(state, 'authorization');
         response.slots = {};
       } else if (switchTo && state.extra && state.stage === 'collecting') {
@@ -219,11 +251,14 @@ export function createDialogService({
       } else if (state.stage === 'human') {
         return turn(state, null, '');
       } else {
-        response = await advance(state, input, { bindings: allowed, provider, now: time });
+        response = await advance(state, input, { bindings: allowed, provider, now: time, timestampTrusted });
         const selected = bindingFor(state.slots, allowed);
         if (selected) {
           conv.assignment = signature(store, selected);
           conv.customer = selected.customer;
+        } else if (!state.binding) {
+          conv.assignment = candidateScope(store, allowed);
+          conv.customer = allowed[0]?.customer;
         }
         if (response.booking_payload) response = await reserve(tx, conv, response, selected, store, time);
       }
@@ -250,6 +285,7 @@ export function createDialogService({
           throw problem(409, 'resume-blocked');
         conv.state.stage = input.action === 'resume' ? 'collecting' : 'cancelled';
         conv.state.complaints = 0;
+        delete conv.state.untimedConfirmation;
         conv.state.uncertain = false;
         delete conv.state.delivered;
         await tx.put('conversation', job.stream, conv);

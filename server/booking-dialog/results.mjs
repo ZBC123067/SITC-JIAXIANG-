@@ -81,6 +81,8 @@ export function supplementState(record, event) {
     lang: record.lang,
   };
   if (record.application_no || event.existing === true || record.operation === 'supplement') {
+    if (!record.application_no) return null;
+    state.baseline = structuredClone(record.slots);
     state.original = {
       request_id: record.original?.request_id || record.request_id,
       reference: record.application_no,
@@ -91,14 +93,25 @@ export function supplementState(record, event) {
   return state;
 }
 
-function feedback(r, e) {
+function feedback(r, e, alreadyIssued) {
   const l = r.lang;
   const title = summary(r.slots, l);
   const ref = r.application_no ? t(l, '申请号 ', 'Application number ') + r.application_no : '';
-  const booking = r.booking_no ? t(l, '正式订舱号 ', 'Booking number ') + r.booking_no : '';
+  const booking = !alreadyIssued && r.booking_no ? t(l, '正式订舱号 ', 'Booking number ') + r.booking_no : '';
   const lines = (...items) => items.filter(Boolean).join('\n');
   switch (e.status) {
     case 'submitted':
+      if (r.operation === 'supplement')
+        return lines(
+          booking,
+          ref,
+          title,
+          t(
+            l,
+            '原申请补料已提交，后续确认信息将另行通知',
+            'Supplement submitted. We’ll notify you separately once it’s confirmed.'
+          )
+        );
       return lines(
         booking,
         ref,
@@ -132,30 +145,47 @@ function feedback(r, e) {
 }
 
 export function createResultHandler({ store, bindings, now, problem, validBinding, notify, task }) {
+  // Application and booking numbers are owned by the complete chain of original
+  // request and supplements, and cannot be claimed by a second booking.
+  async function claimNumber(tx, account, number, root) {
+    if (!number) return;
+    const key = store.digest('number', account, number);
+    if (await tx.put('number', key, { root }, true)) return;
+    if ((await tx.get('number', key, true)).root !== root) throw problem(409, 'wrong-receipt');
+  }
   return async (event) => {
     validateResult(event, problem);
     const time = now();
     return store.transaction(async (tx) => {
-      const id = event.request_id;
-      const initial = await tx.get('request', id);
+      const initial = await tx.get('request', event.request_id);
       if (!initial) throw problem(404, 'request-not-found');
       const conv = await tx.get('conversation', initial.stream, true);
-      const r = await tx.get('request', id, true);
+      const source = await tx.get('request', event.request_id, true);
+      const root = source.original?.request_id || source.request_id;
+      const chain = (await tx.get('application', root, true)) || { latest: root };
+      const alreadyIssued = chain.booking_no;
+      const status = event.status;
       if (
-        r.revision !== event.revision ||
-        (event.account && event.account !== r.account) ||
-        (event.application_no && r.application_no && event.application_no !== r.application_no) ||
-        (event.booking_no && r.booking_no && event.booking_no !== r.booking_no)
+        source.revision !== event.revision ||
+        (event.account != null && event.account !== source.account) ||
+        (event.application_no && chain.application_no && event.application_no !== chain.application_no) ||
+        (event.booking_no && alreadyIssued && event.booking_no !== alreadyIssued)
       )
         throw problem(409, 'wrong-receipt');
-      if (!(await tx.put('event', store.digest('event', id, event.event_id), { time }, true)))
+      if (!(await tx.put('event', store.digest('event', root, event.event_id), { time }, true)))
         return { duplicate: true };
-      const status = event.status;
+      if (status === 'booking_number_issued' && alreadyIssued === event.booking_no) return { duplicate: true };
+      // A later official number can use the original request ID even when an
+      // authorized supplement is now the latest accepted version.
+      const useLatest = event.booking_no && source.status === 'needs_info' && source.request_id !== chain.latest;
+      const r = useLatest ? await tx.get('request', chain.latest, true) : source;
+      const id = r.request_id;
+      const before = r.status;
       if (
         r.status === 'queued' ||
         r.status === 'blocked' ||
         r.status === 'failed' ||
-        r.status === 'needs_info' ||
+        (r.status === 'needs_info' && !event.booking_no) ||
         (r.status === 'submitted' && status === 'pending_verification') ||
         (r.booking_no && status === 'failed')
       )
@@ -169,9 +199,17 @@ export function createResultHandler({ store, bindings, now, problem, validBindin
           (!event.application_no || r.application_no === event.application_no))
       )
         return { duplicate: true };
-      if (event.application_no) r.application_no = event.application_no;
-      if (event.booking_no) r.booking_no = event.booking_no;
+      await claimNumber(tx, r.account, event.application_no, root);
+      await claimNumber(tx, r.account, event.booking_no, root);
+      if (event.application_no) chain.application_no = event.application_no;
+      if (event.booking_no) chain.booking_no = event.booking_no;
+      if (chain.application_no) r.application_no = chain.application_no;
+      if (chain.booking_no && ['submitted', 'booking_number_issued'].includes(status))
+        r.booking_no = chain.booking_no;
       r.status = status === 'booking_number_issued' ? 'submitted' : status;
+      if (before === 'needs_info') r.status = 'needs_info';
+      if (['needs_info', 'submitted'].includes(r.status)) chain.latest = id;
+      await tx.put('application', root, chain);
       r.updated_at = time;
       await tx.put('request', id, r);
       const active = conv.state.request_id === id && conv.state.stage !== 'human';
@@ -189,10 +227,15 @@ export function createResultHandler({ store, bindings, now, problem, validBindin
         await task(tx, { ...conv, ...recipient, state: follow }, 'receipt-review', time, r.account);
         return { held: true };
       }
+      if (!active && conv.state.stage === 'awaiting_confirmation') {
+        // Invalidate a queued or in-flight review as well as a delivered one.
+        conv.state.revision++;
+        delete conv.state.delivered;
+      }
       let reply;
       if (status === 'needs_info') {
         const draft = supplementState(r, event);
-        if (!draft || (!draft.original && event.existing !== false)) {
+        if (!draft || (!draft.original && (event.existing !== false || before === 'submitted'))) {
           await task(tx, { ...conv, ...recipient, state: follow }, 'unmapped-material', time, r.account);
           if (active) conv.state.stage = 'human';
           reply = turn(
@@ -232,7 +275,7 @@ export function createResultHandler({ store, bindings, now, problem, validBindin
         if (active) conv.state.stage = r.status;
         if (status === 'failed' && !localized(event.reason, r.lang))
           await task(tx, { ...conv, ...recipient, state: follow }, 'failure', time, r.account);
-        reply = turn(follow, null, feedback(r, event));
+        reply = turn(follow, null, feedback(r, event, alreadyIssued));
         if ((r.status === 'submitted' && !r.booking_no) || r.status === 'pending_verification') {
           await tx.enqueue('lookup', r.stream, { request_id: id }, time + 60000);
         }

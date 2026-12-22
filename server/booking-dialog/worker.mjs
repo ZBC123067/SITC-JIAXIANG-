@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { validBinding, task, notify, recipientMatches } from './service.mjs';
+import { validBinding, task, notify, recipientMatches, candidateScope, bindingsFor } from './service.mjs';
 import { searchRoutes } from './rules.mjs';
 import { handoff } from './dialog.mjs';
 
@@ -35,6 +35,7 @@ function splitMessage(text) {
 
 export function createWorker({ store, service, provider, bindings, channel, now = Date.now }) {
   let lastHeartbeat = -Infinity;
+  const offline = (target) => target.channel === 'wecom_bot' && channel.connected?.() === false;
   const finish = (job, due) => store.transaction((tx) => tx.finish(job, due));
   const event = (record, result) => {
     for (const key of ['request_id', 'account', 'revision']) {
@@ -97,6 +98,7 @@ export function createWorker({ store, service, provider, bindings, channel, now 
     const v = job.value;
     const conv = await store.transaction((tx) => tx.get('conversation', job.stream));
     const s = conv.state;
+    if (v.stage === 'ready_to_submit' && s.stage === 'human') return finish(job);
     if (
       ['awaiting_confirmation', 'collecting'].includes(v.stage) &&
       (s.id !== v.session_id || s.revision !== v.revision || s.stage !== v.stage)
@@ -104,11 +106,17 @@ export function createWorker({ store, service, provider, bindings, channel, now 
       return finish(job);
     }
     if (!recipientMatches(store, bindings, v)) return hold(job, 'recipient-changed');
+    // The bot SDK allocates a fresh request ID on every send. Persist the
+    // attempt before calling it, so a timeout or restart cannot replay it.
+    if (v.sending) return hold(job, 'notification');
+    if (offline(v.target)) return finish(job, now() + 5000);
+    const bot = v.target.channel === 'wecom_bot';
     const prefix = provider.simulated ? (v.lang === 'en' ? '[TEST] ' : '[测试] ') : '';
     const parts = splitMessage(v.text);
     const index = v.part || 0;
     const number = parts.length > 1 ? '(' + (index + 1) + '/' + parts.length + ') ' : '';
     const messageId = store.digest('outbound', job.id, index).slice(0, 32);
+    if (bot) await store.transaction((tx) => tx.markSending(job));
     let sent;
     try {
       sent = await channel.send(v.target, prefix + number + parts[index], messageId);
@@ -116,7 +124,7 @@ export function createWorker({ store, service, provider, bindings, channel, now 
       if (index + 1 < parts.length) return store.transaction((tx) => tx.nextPart(job, now()));
       if (v.stage === 'human' && channel.handoff) await channel.handoff(v.target);
     } catch (e) {
-      if (e.permanent || job.attempts >= 4) return hold(job, 'notification');
+      if (bot || e.permanent || job.attempts >= 4) return hold(job, 'notification');
       return finish(job, now() + 1000 * 2 ** job.attempts);
     }
     await store.transaction(async (tx) => {
@@ -141,6 +149,7 @@ export function createWorker({ store, service, provider, bindings, channel, now 
     if (record.status !== 'queued') return finish(job);
     if (channel.canResume) {
       const conv = await store.transaction((tx) => tx.get('conversation', job.stream));
+      if (offline(conv.target)) return finish(job, now() + 5000);
       if (!(await channel.canResume(conv.target))) return hold(job, 'channel-takeover');
     }
     if (record.operation === 'submit') {
@@ -205,8 +214,11 @@ export function createWorker({ store, service, provider, bindings, channel, now 
   async function handle(job) {
     if (job.kind === 'notify') return send(job);
     if (job.kind === 'inbound') {
-      if (channel.canResume && !(await channel.canResume(job.value))) return finish(job);
-      await service.message(job.value);
+      const { input, scope, timestampTrusted } = job.value;
+      if (!input || scope !== candidateScope(store, bindingsFor(bindings, input))) return finish(job);
+      if (offline(input)) return finish(job, now() + 5000);
+      if (channel.canResume && !(await channel.canResume(input))) return finish(job);
+      await service.message(input, { timestampTrusted });
       return finish(job);
     }
     if (job.kind === 'sync') {

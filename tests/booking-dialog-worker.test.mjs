@@ -466,3 +466,157 @@ test('a failed notification for an older order keeps the original request and op
   assert.equal((await f.service.tasks({ accounts: ['unassigned'] })).tasks.length, 0);
   assert.equal(f.provider.calls.submit.length, 1);
 });
+
+test('customer identity is protected before a port has selected an office, including queued messages', async (t) => {
+  const f = await fixture(t);
+  const draft = await f.say('Book, commodity: prior-secret, gross weight 18 tons, dry cargo, 2 x 40HC');
+  assert.equal(draft.stage, 'collecting');
+  f.bindings[0].customer = 'replacement';
+  f.bindings[0].version = '2';
+  await f.drain();
+  assert.doesNotMatch(JSON.stringify(f.deliveries), /prior-secret/);
+  const other = await f.say('Jakarta to Shanghai, ETD 2099-01-08');
+  assert.equal(other.stage, 'human');
+  assert.doesNotMatch(JSON.stringify(other), /prior-secret/);
+  assert.ok(!(await f.say('confirm')).booking_payload);
+  assert.equal(f.provider.calls.submit.length, 0);
+});
+
+test('a correction sent between review and confirmation but received late blocks the queued write', async (t) => {
+  const f = await fixture(t);
+  await f.say(order);
+  await f.drain();
+  const earlier = new Date(f.tick()).toISOString();
+  const confirmed = await f.say('confirm');
+  assert.ok(confirmed.booking_payload);
+  const correction = await f.say('Change quantity to 3', 'a', { sent_at: earlier });
+  assert.equal(correction.stage, 'human');
+  await f.drain();
+  assert.equal(f.provider.calls.submit.length, 0);
+  assert.doesNotMatch(f.deliveries.at(-1).text, /Booking submitted/);
+  const { tasks } = await f.service.tasks({ accounts: ['office'] });
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].request_id, confirmed.booking_payload.request_id);
+});
+
+test('supplement allow-list also catches deletion of a row which was not explicitly rewritten', async (t) => {
+  const f = await fixture(t, {
+    submitResult: { status: 'needs_info', application_no: 'EGBKBOX', missing: [missing[0]] },
+  });
+  const p = await f.confirm(order.replace('2 x 40HQ', '2 x 40HQ + 1 x 20GP + 1 x 40GP'));
+  assert.equal(p.slots.containers.length, 3);
+  await f.drain();
+  const edited = await f.say('HS code 012345, change to 2 x 40HQ + 1 x 20GP');
+  assert.equal(edited.stage, 'human');
+  assert.equal(edited.slots.containers.length, 3);
+  await f.say('Confirm');
+  await f.drain();
+  assert.equal(f.provider.calls.supplement.length, 0);
+  assert.equal(f.provider.calls.submit.length, 1);
+});
+
+test('net weight and volume answers use the requested field without changing gross weight', async (t) => {
+  const f = await fixture(t, {
+    submitResult: { status: 'needs_info', application_no: 'EGBKMASS', missing: [{ path: 'fields.netWeight' }] },
+  });
+  const p = await f.confirm();
+  await f.drain();
+  const net = await f.say('1000 kg');
+  assert.equal(net.slots.fields.netWeight, '1000');
+  assert.equal(net.slots.fields.grossWeight, p.slots.fields.grossWeight);
+  assert.equal(net.stage, 'awaiting_confirmation');
+  await f.drain();
+  const supplement = (await f.say('Confirm')).booking_payload;
+  await f.drain();
+  await f.event(supplement, 'needs_info', { application_no: 'EGBKMASS', missing: [{ path: 'fields.volume' }] });
+  await f.drain();
+  const cubic = await f.say('12 m³');
+  assert.equal(cubic.slots.fields.volume, '12');
+  assert.equal(cubic.stage, 'awaiting_confirmation');
+  const next = await f.say('总体积 13 立方米');
+  assert.equal(next.slots.fields.volume, '13');
+  assert.equal(next.stage, 'awaiting_confirmation');
+});
+
+test('an upstream number may belong to only one original application within an office', async (t) => {
+  const f = await fixture(t, { submitResult: { status: 'submitted' } });
+  const first = await f.confirm();
+  await f.drain();
+  const other = await f.confirm(order.replace('18 tons', '15000 kg'), 'Confirm', 'b');
+  await f.drain();
+  await f.event(first, 'submitted', { application_no: 'EGBKSAME' });
+  await assert.rejects(f.event(other, 'submitted', { application_no: 'EGBKSAME' }), { status: 409 });
+  await f.event(first, 'booking_number_issued', { booking_no: 'BKSITSAME' });
+  await assert.rejects(f.event(other, 'booking_number_issued', { booking_no: 'BKSITSAME' }), { status: 409 });
+  await f.drain();
+  assert.doesNotMatch(JSON.stringify(f.deliveries.filter((x) => x.target.sender_id === 'b')), /EGBKSAME|BKSITSAME/);
+});
+
+test('one formal number survives supplements and original-request callbacks without a second notification', async (t) => {
+  const f = await fixture(t);
+  const first = await f.confirm();
+  await f.drain();
+  const application_no = f.deliveries.at(-1).text.match(/EGBK[A-Z0-9]+/)[0];
+  await f.event(first, 'booking_number_issued', { booking_no: 'BKSITFIRST' });
+  await f.drain();
+  await f.event(first, 'needs_info', { application_no, missing: [missing[0]] });
+  await f.drain();
+  await f.say('HS Code 022225');
+  await f.drain();
+  const update = (await f.say('Confirm')).booking_payload;
+  await f.drain();
+  assert.equal(f.provider.calls.supplement.length, 1);
+  f.tick(61000);
+  await f.drain();
+  assert.equal(f.deliveries.filter((x) => /BKSIT/.test(x.text)).length, 1);
+  assert.equal((await f.event(first, 'booking_number_issued', { booking_no: 'BKSITFIRST' })).duplicate, true);
+  await assert.rejects(f.event(update, 'booking_number_issued', { booking_no: 'BKSITSECOND' }), { status: 409 });
+  assert.equal(f.provider.calls.submit.length, 1);
+});
+
+test('an original request can receive a first formal number after its supplement is accepted', async (t) => {
+  const f = await fixture(t, {
+    submitResult: { status: 'needs_info', application_no: 'EGBKISSUE', missing: [missing[0]] },
+  });
+  const first = await f.confirm();
+  await f.drain();
+  await f.say('HS Code 101010');
+  await f.drain();
+  const update = (await f.say('Confirm')).booking_payload;
+  await f.drain();
+  await f.event(first, 'booking_number_issued', { booking_no: 'BKSITISSUE', application_no: 'EGBKISSUE' });
+  assert.equal((await f.event(update, 'booking_number_issued', { booking_no: 'BKSITISSUE' })).duplicate, true);
+  f.tick(62000);
+  await f.drain();
+  assert.equal(f.deliveries.filter((x) => /BKSIT/.test(x.text)).length, 1);
+  assert.match(f.deliveries.at(-1).text, /BKSITISSUE/);
+});
+
+test('an existing application without a usable reference requires manual review immediately', async (t) => {
+  const f = await fixture(t, { submitResult: { status: 'needs_info', existing: true, missing } });
+  await f.confirm();
+  await f.drain();
+  assert.match(f.deliveries.at(-1).text, /agent/i);
+  assert.doesNotMatch(f.deliveries.at(-1).text, /undefined/);
+  assert.equal((await f.service.tasks({ accounts: ['office'] })).tasks[0].reason, 'unmapped-material');
+  assert.ok(!(await f.say('Confirm')).booking_payload);
+  assert.equal(f.provider.calls.submit.length, 1);
+});
+
+test('a material notice invalidates the pending delivery of another draft until the customer reviews it again', async (t) => {
+  const f = await fixture(t);
+  const p = await f.confirm();
+  await f.drain();
+  const application_no = f.deliveries.at(-1).text.match(/EGBK[A-Z0-9]+/)[0];
+  const review = await f.say(order.replace('Shanghai', 'Ningbo'));
+  assert.equal(review.stage, 'awaiting_confirmation');
+  await f.event(p, 'needs_info', { application_no, missing });
+  await f.drain();
+  assert.match(f.deliveries.at(-1).text, /supplement EGBK/);
+  const late = await f.say('Confirm');
+  assert.equal(late.stage, 'awaiting_confirmation');
+  assert.ok(!late.booking_payload);
+  await f.drain();
+  assert.match(f.deliveries.at(-1).text, /NINGBO/);
+  assert.equal(f.provider.calls.submit.length, 1);
+});

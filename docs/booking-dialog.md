@@ -92,6 +92,8 @@ Send-BookingDialogExample "家具普货，整票毛重 18 吨"
 
 其他状态包括 `submitted`、`booking_number_issued`、`pending_verification`、`failed`。回执未知时后台按原请求号只读核对。上游已收单而进程中断也采用该流程。通知失败单独处理，禁止根据发信失败再次提交订舱。
 
+同一代办账号下的申请号、正式订舱号绑定到原票及其补料。已经受理却找不到原申请号时交人工核实。若只要求补 HS Code，箱行、港口及其他未获准字段都不能随补料更改。
+
 ## 一台 Linux 服务器常驻运行
 
 一个 API 进程接收回调和内部 HTTP 请求，一个后台进程负责消息拉取、长连接、查舱、派发、回执核对和通知。两个进程共用独立的测试 PostgreSQL 数据库和同一份私有配置。常驻服务不需要打开浏览器。本机 PGlite 目录不可被多个进程共用。
@@ -122,6 +124,7 @@ curl -fsS http://127.0.0.1:4180/health/worker
 - 微信客服使用 `kf` 的企业 ID、专用客服 ID、凭据、回调 Token 及 EncodingAESKey。`channel` 使用 `wecom_kf`，`channel_account` 填 `openKfid`，`sender_id` 填测试客户的 external_userid。将[反向代理片段](../deploy/booking-dialog/wecom-kf.nginx.conf)放到专用 HTTPS 虚拟主机，在企业后台登记 `https://测试域名/callbacks/wecom/kf`。只公开该路径，并在授权测试环境完成 URL 验证、消息拉取和人工转接。
 - 智能机器人使用 `bot.botId` 和 `bot.secret`。`channel` 使用 `wecom_bot`，入口账号填 botId，发送人填授权测试成员 userid。由后台进程使用[企业微信 SDK](https://github.com/WecomTeam/aibot-node-sdk)发起长连接。仅用机器人时无需公开 HTTP。
 - 配置齐备后再把 `enableWecomTest` 设为布尔值 `true`。这只启用实际微信通道，订舱仍为模拟。仅处理文本。没有授权附件接口时，MSDS 等必需文件交给人工核验，聊天里声称已发送不能通过校验。
+- 智能机器人断线时保留未处理消息。若消息已经尝试发出但收不到回执，业务员可在待办中按原票核实，系统不会自动重发这条消息。复核清单过长会分段发送，全部分段送达后才可确认。缺少可信发送时间的确认会触发重新复核，连续两次无法核实时转人工。
 
 ### 运维与恢复
 
