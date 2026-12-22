@@ -13,6 +13,7 @@
 | 浏览公开信息 | [GitHub Pages](https://zbc123067.github.io/SITC-JIAXIANG-/) | 加载随站船期、地图和前端页面。静态站点无法运行本项目的 Node.js 接口。 |
 | 在自己的电脑上操作 | `npm run preview` | 本机数据库、独立 e-booking 会话、订舱助手和 iLog 配置预览。仅监听本机回环地址。 |
 | 部署企业服务 | `npm start` | PostgreSQL 存储、Supabase 权限校验、企业授权的 SITC 查询和 iLog 读写。客户登录与官网操作需要独立的授权接入。 |
+| [企业微信订舱模拟](docs/booking-dialog.md) | `npm run booking:demo` | 离线验证中英文追问、分行补料、整单复核、模拟受理及出号。常驻部署使用独立 API 和后台进程。 |
 
 ## 本机快速开始
 

@@ -64,6 +64,6 @@
 
 **Interfaces:** `createWecom(options)` 负责验证回调、按游标拉取消息、收取长连接事件、回复、转接。独立命令提供常驻服务及离线演示。
 
-- [ ] 红灯。用模拟 HTTP 和 SDK 事件编写 `assert.equal(delivered.length, 1)`，运行 `node --test tests/booking-dialog-wecom.test.mjs`，预期缺模块失败。
-- [ ] 实现回调、收发、重连、人工接管、健康检查与后台恢复。给出 systemd 单元、配置、模拟演示命令、生产接入边界及回滚方法。
-- [ ] 同一命令、演示和 `npm test` 均通过，`git diff --check` 无错误，再保存渠道和部署改动。
+- [x] 红灯。用模拟 HTTP 和 SDK 事件编写 `assert.equal(delivered.length, 1)`，运行 `node --test tests/booking-dialog-wecom.test.mjs`，预期缺模块失败。
+- [x] 实现回调、收发、重连、人工接管、健康检查与后台恢复。给出 systemd 单元、配置、模拟演示命令、生产接入边界及回滚方法。
+- [x] 同一命令、演示和 `npm test` 均通过，`git diff --check` 无错误，再保存渠道和部署改动。

@@ -1,0 +1,28 @@
+[Unit]
+Description=SITC booking dialog (%i)
+After=network-online.target postgresql.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=booking-dialog
+Group=booking-dialog
+WorkingDirectory=/opt/sitc-jiaxiang
+Environment=NODE_ENV=production
+Environment=BOOKING_DIALOG_CONFIG_FILE=/etc/booking-dialog/config.json
+ExecStart=/usr/bin/node server/booking-dialog/main.mjs --%i
+Restart=always
+RestartSec=5
+TimeoutStopSec=60
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

@@ -14,6 +14,7 @@ The release notes and detailed guides are available in Simplified Chinese.
 | --- | --- | --- |
 | Public website | [GitHub Pages](https://zbc123067.github.io/SITC-JIAXIANG-/) | Browse the bundled schedules and maps. The static site cannot run the Node.js APIs. |
 | Local preview | `npm run preview` | Use a local database, a separate browser session for each e-booking account, the booking assistant, and a preview of iLog settings. The server listens only on the loopback interface. |
+| [WeCom booking simulation](docs/booking-dialog.md) | `npm run booking:demo` | Run a bilingual conversation, review, confirmation and simulated booking receipts offline. A separate API and worker support server deployment. |
 | Production server | `npm start` | Use PostgreSQL storage, Supabase access controls, authorized SITC queries, and iLog connections. Customer sign-in and actions on the SITC website require separate authorization. |
 
 ## Quick start
