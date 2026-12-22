@@ -1,0 +1,48 @@
+{
+  "mode": "simulation",
+  "tenant": "sandbox",
+  "port": 4180,
+  "connectionString": "postgresql://booking_dialog@127.0.0.1:5432/booking_dialog_test",
+  "key": "",
+  "tokens": {
+    "messages": "",
+    "results": "",
+    "operators": [
+      { "id": "demo-operator", "token": "", "accounts": ["demo-ID", "demo-TH", "unassigned"] }
+    ]
+  },
+  "bindings": [
+    {
+      "channel": "wecom_kf",
+      "channel_account": "kf-demo",
+      "sender_id": "customer-demo",
+      "customer": "demo",
+      "region": "ID",
+      "account": "demo-ID",
+      "userId": "operator-ID",
+      "version": "1"
+    },
+    {
+      "channel": "wecom_kf",
+      "channel_account": "kf-demo",
+      "sender_id": "customer-demo",
+      "customer": "demo",
+      "region": "TH",
+      "account": "demo-TH",
+      "userId": "operator-TH",
+      "version": "1"
+    }
+  ],
+  "enableWecomTest": false,
+  "kf": {
+    "corpId": "",
+    "openKfid": "",
+    "secret": "",
+    "token": "",
+    "encodingAESKey": ""
+  },
+  "bot": {
+    "botId": "",
+    "secret": ""
+  }
+}

@@ -22,15 +22,15 @@
 | 参与者 | 微信消息 |
 | --- | --- |
 | 客户 | 林查班到上海，2027 年 1 月 8 日开，两个大柜，家具普货，整票毛重 18 吨。 |
-| 机器人 | 已记下林查班 → 上海，2027-01-08，2 × 40HC，家具普货，18,000 公斤。<br>请补充以下信息<br>1. 发货人公司全称<br>2. 收货人公司全称<br>3. 实际发货人全称（相同可回复“同发货人”） |
+| 机器人 | 已记下 林查班 → 上海 · 2027-01-08 · 2 × 40HC · 家具 · 普货 · 18,000 kg<br>请补充以下信息<br>1. 发货人公司全称<br>2. 收货人公司全称<br>3. 实际发货人全称（相同可回“同发货人”） |
 | 客户 | 发货人 Siam Home，实际发货人相同，收货人 Shanghai Home。 |
-| 机器人 | 已记下发货人和实际发货人 Siam Home、收货人 Shanghai Home。<br>还缺两项<br>1. 包装类型（如纸箱、托盘）<br>2. 运费付款方式（预付或到付） |
+| 机器人 | 已记下 发货人公司全称 Siam Home · 收货人公司全称 Shanghai Home · 实际发货人全称 Siam Home<br>还缺以下信息<br>1. 包装类型（如纸箱、托盘）<br>2. 运费付款方式（预付或到付） |
 | 客户 | 纸箱，预付。 |
 | 机器人 | 核实可订航次及动态必填项后，展示下方完整清单。 |
 | 客户 | 可以，改成 3 个大柜，整票毛重还是 18 吨。 |
 | 机器人 | 更新箱量，保留整票毛重，重新列出完整清单，等待再次确认。 |
 | 客户 | 确认 |
-| 机器人 | 已收到确认，正在处理林查班到上海的 3 × 40HC 订舱请求。 |
+| 机器人 | 已收到确认，正在处理订舱请求。 |
 
 ### 回复语言和缺项格式
 
@@ -54,6 +54,22 @@ Please provide
 1. Port of loading
 2. Final destination port
 3. Preferred departure date
+```
+
+业务端用中英文返回补料原因时，按当前语言显示。客户先用英文订舱，收到的补料提示如下。
+
+```text
+Additional details for EGBKDEMO9
+Please provide
+1. HS code (at least 6 digits) — Destination customs declaration
+2. Number of packages — Required for the packing list
+```
+
+客户改用中文回复“件数是 12”，下一条只列仍然缺失的资料。数字和编码保持原样，原因也切换到中文。
+
+```text
+还缺以下信息
+1. HS Code（至少 6 位数字） — 目的港申报需要
 ```
 
 英文复核末行使用 “Please review all the booking details above. Reply ‘Confirm’ to submit, or tell me what to change.” 接受明确的英文确认、修改、取消、转人工和质疑。英文成功消息使用 “Booking submitted. We’ll notify you separately once it’s confirmed.” 并附原单摘要和可用编号。
@@ -198,7 +214,7 @@ Please provide
     "fields.packageType", "fields.packageDesc", "fields.payType"
   ],
   "need_ask": true,
-  "ask_content": "已记下林查班 → 上海，2027-01-08，2 × 40HC，家具普货，18,000 公斤。\n请补充以下信息\n1. 发货人公司全称\n2. 收货人公司全称\n3. 实际发货人全称（相同可回复“同发货人”）"
+  "ask_content": "已记下 林查班 → 上海 · 2027-01-08 · 2 × 40HC · 家具 · 普货 · 18,000 kg\n请补充以下信息\n1. 发货人公司全称\n2. 收货人公司全称\n3. 实际发货人全称（相同可回“同发货人”）"
 }
 ```
 
