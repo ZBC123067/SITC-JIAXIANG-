@@ -4,7 +4,7 @@
 
 SITC JIAXIANG helps shippers check sailing schedules from Shanghai, estimate freight charges, and track bills of lading. Booking teams can review customer instructions, check space on the SITC website, and send locked bookings and their shipping instructions to an authorized iLog organization.
 
-**V18.1.0 · 15 December 2026** · [View sailing schedules](https://zbc123067.github.io/SITC-JIAXIANG-/) · [Release notes](CHANGELOG.md) · [Booking guide](docs/assistant-parity.md) · [Deployment guide](docs/server-deployment.md)
+**V18.2.0 · 23 December 2026** · [View sailing schedules](https://zbc123067.github.io/SITC-JIAXIANG-/) · [Release notes](CHANGELOG.md) · [Booking assistant 0.8.47](docs/assistant-parity.md) · [Deployment guide](docs/server-deployment.md)
 
 The release notes and detailed guides are available in Simplified Chinese.
 
@@ -30,7 +30,8 @@ npm run preview
 
 Open the [local homepage](http://127.0.0.1:4173/), choose a destination, and select a departure date. The [bundled Shanghai schedule](data/fallback-public.json) comes from the December 2026 workbook and covers departures from **1 December 2026 through 10 January 2027**. If the search returns no sailings, check the date range and the loaded dataset. Administrators publish subsequent schedule and rate updates.
 
-- **Windows launcher** — After installing dependencies, you can double-click [启动网站.cmd](启动网站.cmd). It reuses a running server, so stop the old server before restarting after an upgrade. Opening the HTML file directly cannot start the sign-in service.
+- **Windows launcher** — Extract the server package with dependencies or run `npm ci` in a source checkout. Double-click [启动网站.cmd](启动网站.cmd). The launcher reuses a running server only when both versions match.
+- **Existing installations** — Stop the old service, back up the installation and preserve `.env`, `.local-data` and `server/data/agreements-table.json` or any configured external stores. Update the program files, restart and refresh the page. The separate extension is optional.
 - **Local storage** — Preview works without an `.env` file. Back up the entire `.local-data/` directory before upgrading. It contains the database, encryption key, and account sessions. Set `ILOG_PREVIEW_DIR` and `PORT` to isolate a test instance.
 - **Preview without sign-in** — Set `SITC_LOCAL_ASSISTANT=0` and run `npm run preview` to disable the local assistant and e-booking sign-in. The Windows launcher requires sign-in to be enabled.
 
@@ -44,7 +45,7 @@ Use the [admin console](http://127.0.0.1:4173/admin.html) to manage schedules, r
 
 ### Book through SITC
 
-1. Open **e-booking → New booking** or select **One-click booking**. On mobile, open **More** first. When you first use an existing SITC account, confirm the booking region and complete verification yourself.
+1. Open **e-booking → New booking** or select **One-click booking**. On mobile, open **More** first. Complete SITC verification yourself and confirm your booking region under **My SITC account**.
 2. Paste customer instructions or import Excel, Word, text-based PDF, or TXT files. For multiple bookings, split the documents by customer and review each shipment’s ports, departure date, container types and quantities, and attachments.
 3. Select **Check SITC space**. The public schedule shows routes. To confirm availability, check both the space status and the standard booking button on the same row of the SITC website. The assistant filters out `No Space` rows. If copied results omit the button status, check the original row before confirming.
 4. Select a sailing and review all required fields on the SITC form before submitting. If the outcome is unclear, check the booking receipt or **My bookings** before trying again.

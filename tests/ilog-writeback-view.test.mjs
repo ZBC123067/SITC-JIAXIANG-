@@ -13,6 +13,14 @@ test('single and batch writebacks list only the current e-booking region followe
   }
 });
 
+test('Shanghai and encrypted tasks require the corresponding server grants', () => {
+  const data = { ebookingAccount: { ...account, region: 'MY' }, regions: ['MY', 'HK', 'SH'], bookingSourceAvailable: true };
+  assert.deepEqual(targets(assignmentFields('writeback-row-0', data)), ['MY', 'HK', 'SH']);
+  assert.match(writebackView(data), /下载加密任务/);
+  assert.doesNotMatch(writebackView({ ...data, ebookingAccount: null }), /下载加密任务/);
+  assert.doesNotMatch(writebackView({ ...data, bookingSourceAvailable: false }), /下载加密任务/);
+});
+
 test('unknown accounts and mismatched region responses never expose a fallback target', () => {
   for (const data of [undefined, { regions: ['TH', 'HK'] },
     { ebookingAccount: account, regions: ['MY', 'HK'] },

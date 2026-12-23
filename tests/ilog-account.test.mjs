@@ -103,6 +103,10 @@ test('company clients prefer regional settings, then shared local settings outsi
 test('company clients never fill a partial configuration from another source', () => {
   const local = { ILOG_LOCAL_CLIENT_ID: 'local', ILOG_LOCAL_CLIENT_SECRET: 'local-secret' };
   assert.equal(companyClients(local).HK, undefined);
+  assert.equal(companyClients(local).SH, undefined);
+  assert.equal(companyClients({ ...local, ILOG_SH_CLIENT_ID: 'sh', ILOG_SH_CLIENT_SECRET: 'mock' }).SH.clientId, 'sh');
+  assert.throws(() => companyClients({ ...local, ILOG_SH_CLIENT_ID: 'local', ILOG_SH_CLIENT_SECRET: 'mock' }), /上海专用/);
+  assert.throws(() => companyClients({ ...local, ILOG_SH_CLIENT_ID: 'sh' }), /ILOG_SH_CLIENT_SECRET/);
   assert.throws(() => companyClients({ ...local, ILOG_MY_CLIENT_ID: 'my' }), /ILOG_MY_CLIENT_SECRET/);
   assert.throws(() => companyClients({ ILOG_HK_CLIENT_SECRET: 'mock' }), /ILOG_HK_CLIENT_ID/);
   assert.throws(() => companyClients({ ...local, ILOG_LOCAL_CLIENT_SECRET: ' ' }), /ILOG_LOCAL_CLIENT_SECRET/);

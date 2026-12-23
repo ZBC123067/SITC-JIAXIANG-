@@ -1,4 +1,5 @@
 import { describeRows, fieldError, showMessage, regionNames } from './admin-writeback-view.js';
+import { showPasswordStrength } from './ilog-connection-fields.js';
 
 export const siStates = { submitted: '补料已提交', submitting: '补料提交中', uncertain: '补料待核对', rejected: '补料未提交' };
 const captions = {
@@ -45,12 +46,60 @@ export function mountOrders({ get, api, run, signal, access, current, refresh, i
   const instructions = get('instructions');
   const feedback = get('instructions-status');
   const holder = get('receipts');
+  const sourceForm = get('source-form');
   const validate = () => fieldError(reference, /^[a-z0-9][a-z0-9_./-]{0,63}$/i.test(reference.value.trim())
     ? '' : '请填写完整编号，只能包含字母、数字、连字符、下划线、点或斜线。');
   const resetResults = () => {
     results.replaceChildren();
     showMessage(status, '');
   };
+  if (sourceForm) {
+    const input = get('source-pass'), eye = get('source-eye'), feedback = get('source-status');
+    const update = () => showPasswordStrength(input, get('source-strength'), get('source-level'), eye, '口令');
+    const validatePassword = () => fieldError(input, input.value.trim().length >= 10 && input.value.length <= 256
+      ? '' : '请输入 10 至 256 位独立口令。');
+    const reset = () => {
+      input.value = '';
+      input.type = 'password';
+      fieldError(input, '');
+      update();
+    };
+    input.addEventListener('input', () => {
+      update();
+      if (input.hasAttribute('aria-invalid')) validatePassword();
+    }, { signal });
+    input.addEventListener('blur', validatePassword, { signal });
+    eye.addEventListener('click', () => {
+      input.type = input.type === 'password' ? 'text' : 'password';
+      update();
+    }, { signal });
+    get('source').addEventListener('toggle', event => { if (!event.target.open) reset(); }, { signal });
+    form.addEventListener('input', () => { reset(); showMessage(feedback, ''); }, { signal });
+    sourceForm.addEventListener('submit', event => {
+      event.preventDefault();
+      if (isBusy() || !access().bookingSourceAvailable) return;
+      const numberOk = validate(), passwordOk = validatePassword();
+      if (!numberOk) return reference.focus();
+      if (!passwordOk) return input.focus();
+      const region = form.elements.namedItem('order-region').value;
+      const number = reference.value.trim();
+      run(feedback, '正在核对原单与补料…', async () => {
+        try {
+          const data = await api('booking-source', { region, reference: number, password: input.value });
+          if (signal.aborted) return;
+          if (data.backup?.format !== 'SITC_JIAXIANG_BACKUP' || data.region !== access().ebookingAccount.region)
+            throw new Error('任务或订舱地区未核实，请重新读取。');
+          const link = document.createElement('a');
+          link.href = URL.createObjectURL(new Blob([JSON.stringify(data.backup)], { type: 'application/json' }));
+          link.download = 'SITC-iLog-' + new Date().toISOString().slice(0, 10) + '.json';
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+          showMessage(feedback, ['已生成单票任务。请用同一 SITC 账号在本机「新建订舱 → 任务备份与迁移」中导入。',
+            ...(data.warnings || [])].join(' '));
+        } finally { reset(); }
+      });
+    }, { signal });
+  }
   if (!access().lookupAvailable) status.textContent = '部署并连接 iLog 后可查询原单。';
   reference.addEventListener('blur', validate, { signal });
   form.addEventListener('input', () => {
@@ -150,6 +199,7 @@ export function mountOrders({ get, api, run, signal, access, current, refresh, i
   function updateControls() {
     const busy = isBusy();
     for (const item of form.elements) item.disabled = busy || !access().lookupAvailable;
+    if (sourceForm) for (const item of sourceForm.elements) item.disabled = busy || !access().bookingSourceAvailable;
     get('order-current').hidden = !current();
     holder.querySelectorAll('button').forEach(item => { item.disabled = busy; });
   }

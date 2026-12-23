@@ -229,7 +229,8 @@ function connectionStore(run, encryptionKey, accountId, regions) {
   // or an account can be removed while a sign-in or preflight is in progress.
   const query = (sql, values = []) => run(sql, [accountId, regions, ...values]);
   const allowed = region => `${region} = ANY($2::text[]) AND ($1::uuid IS NULL OR EXISTS (
-    SELECT 1 FROM sitc_private.ebooking_accounts a WHERE a.id = $1 AND (${region} = 'HK' OR a.region = ${region})))`;
+    SELECT 1 FROM sitc_private.ebooking_accounts a WHERE a.id = $1 AND (${region} = 'HK' OR a.region = ${region}
+      OR (${region} = 'SH' AND a.region = ANY($2::text[])))))`;
   const ownerMatch = accountId ? '= $1::uuid' : 'IS NULL';
   const visible = name => `${name}.ebooking_account_id ${ownerMatch} AND ${allowed(name + '.region')}`;
   const connectionScope = visible('ilog_connections');

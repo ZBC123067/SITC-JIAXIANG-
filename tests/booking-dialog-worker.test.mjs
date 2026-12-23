@@ -620,3 +620,128 @@ test('a material notice invalidates the pending delivery of another draft until 
   assert.match(f.deliveries.at(-1).text, /NINGBO/);
   assert.equal(f.provider.calls.submit.length, 1);
 });
+
+test('contradictory space and disabled or unknown booking buttons block selection and dispatch', async (t) => {
+  const f = await fixture(t);
+  const search = f.provider.search;
+  let flags = { status: 'No Space', availability: 'space', bookingEnabled: true };
+  f.provider.search = async (query) => {
+    const result = await search(query);
+    Object.assign(result.sailings[0], flags);
+    return result;
+  };
+  for (const row of [flags, { availability: 'no-space' }, { bookingEnabled: false }, { bookingEnabled: undefined }]) {
+    flags = row;
+    const answer = await f.say(order);
+    assert.ok(!answer.slots.route);
+    await f.say('cancel');
+  }
+  flags = {};
+  await f.confirm();
+  flags = { status: 1 };
+  await f.drain();
+  assert.equal(f.provider.calls.submit.length, 0);
+});
+
+test('changes in the business preflight between approval and dispatch block the write', async (t) => {
+  const f = await fixture(t);
+  let required = [];
+  f.provider.review = async () => ({ required });
+  await f.confirm();
+  required = ['fields.hsCode'];
+  await f.drain();
+  assert.equal(f.provider.calls.submit.length, 0);
+  assert.equal((await f.service.tasks({ accounts: ['office'] })).tasks.length, 1);
+});
+
+test('a correction without a verb invalidates the queued approval', async (t) => {
+  const f = await fixture(t);
+  await f.confirm();
+  assert.equal((await f.say('3 x 40HQ, gross weight 20 tons')).stage, 'human');
+  await f.drain();
+  assert.equal(f.provider.calls.submit.length, 0);
+});
+
+test('a second unverifiable reply to the same obsolete review requires assistance', async (t) => {
+  const f = await fixture(t);
+  await f.say(order);
+  await f.drain();
+  const stale = { reply_to: 'older' };
+  assert.equal((await f.say('Confirm', 'a', stale)).stage, 'awaiting_confirmation');
+  await f.drain();
+  assert.equal((await f.say('Confirm', 'a', stale)).stage, 'human');
+  await f.drain();
+  assert.equal(f.provider.calls.submit.length, 0);
+});
+
+async function correctionFixture(t) {
+  const f = await fixture(t);
+  const root = await f.confirm();
+  await f.drain();
+  await f.event(root, 'needs_info', { missing: [missing[0]], version: 42 });
+  await f.drain();
+  await f.say('HS Code 101010');
+  await f.drain();
+  return { ...f, root };
+}
+
+test('a rejection under the original request cancels a pending material update', async (t) => {
+  const f = await correctionFixture(t);
+  await f.event(f.root, 'failed', { reason: 'Request closed' });
+  await f.drain();
+  assert.match(f.deliveries.at(-1).text, /Request closed/);
+  assert.ok(!(await f.say('Confirm')).booking_payload);
+  await f.drain();
+  assert.equal(f.provider.calls.supplement.length, 0);
+});
+
+test('the dispatcher verifies the original application version even after an update is queued', async (t) => {
+  const f = await correctionFixture(t);
+  assert.equal((await f.say('Confirm')).booking_payload.original.version, 42);
+  await f.event(f.root, 'needs_info', { missing: [missing[1]], version: 43 });
+  await f.drain();
+  assert.equal(f.provider.calls.supplement.length, 0);
+  assert.match(f.deliveries.at(-1).text, /packages/i);
+});
+
+test('subsequent original-request callbacks use the accepted supplement and reject stale material versions', async (t) => {
+  const f = await correctionFixture(t);
+  await f.say('Confirm');
+  await f.drain();
+  assert.equal(f.provider.calls.supplement.length, 1);
+  await f.event(f.root, 'needs_info', { missing: [missing[1]], version: 43 });
+  await f.drain();
+  await assert.rejects(f.event(f.root, 'needs_info', { missing: [missing[0]], version: 42 }), { status: 409 });
+  const answer = await f.say('packages: 10');
+  assert.equal(answer.slots.fields.hsCode, '101010');
+  await f.drain();
+  const next = (await f.say('Confirm')).booking_payload;
+  assert.equal(next.original.version, 43);
+  assert.equal(next.original.request_id, f.root.request_id);
+  await f.drain();
+  assert.equal(f.provider.calls.supplement.length, 2);
+  assert.equal(f.provider.calls.submit.length, 1);
+});
+
+test('a new application after explicit non-creation keeps the declined request link', async (t) => {
+  const f = await fixture(t, { submitResult: { status: 'needs_info', existing: false, missing: [missing[0]] } });
+  const first = await f.confirm();
+  await f.drain();
+  await f.say('HS Code 123456');
+  await f.drain();
+  const next = (await f.say('Confirm')).booking_payload;
+  assert.equal(next.operation, 'submit');
+  assert.equal(next.previous_request_id, first.request_id);
+  const saved = await f.store.transaction((tx) => tx.get('request', next.request_id));
+  assert.equal(saved.previous_request_id, first.request_id);
+});
+
+test('manual review keeps the business field and reason for unmapped material', async (t) => {
+  const requested = [{ path: 'fields.inspection', reason: 'Port inspection' }];
+  const f = await fixture(t, { submitResult: { status: 'needs_info', application_no: 'EGBKCHECK', missing: requested } });
+  await f.confirm();
+  await f.drain();
+  const { tasks } = await f.service.tasks({ accounts: ['office'] });
+  assert.deepEqual(tasks[0].unresolved, ['fields.inspection']);
+  assert.deepEqual(tasks[0].material, requested);
+});

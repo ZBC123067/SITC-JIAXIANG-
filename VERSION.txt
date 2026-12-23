@@ -1,9 +1,10 @@
-SITC JIAXIANG Booking V18.1.0
-发布日期  2026-12-15
-订舱助手  0.8.20
+SITC JIAXIANG Booking V18.2.0
+打包日期  2026-12-23
+订舱助手  0.8.47
 
-本版更新了上海出口船期和航线地图，支持运价导入与试算、
-e-booking 独立登录、托书分票、官网订舱复核及 iLog 回写与费用核对。
+本版更新中转航段复核、支线日期提示、回执跟踪和 iLog 查单转任务，
+修复订舱对话中的日期、重量、补料、重复确认和发单前复核问题。
+本地升级请先备份旧目录，保留私有配置、协议表和原任务数据库。
 
 GitHub Pages 提供静态页面。登录和业务接口需要 Node.js 服务及相应授权。
-更新记录  https://github.com/ZBC123067/SITC-JIAXIANG-/blob/main/CHANGELOG.md
+更新记录  CHANGELOG.md

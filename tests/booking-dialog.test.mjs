@@ -21,7 +21,8 @@ function chat(overrides = {}) {
         assert.ok(actor.userId.startsWith('operator-'));
         return {
           sailings: [
-            { ...query, id: 'route-1', etd: query.startDate, vessel: 'DEMO', voyage: '001N', bookable: true },
+            { ...query, id: 'route-1', etd: query.startDate, vessel: 'DEMO', voyage: '001N', bookable: true,
+              status: 'Space', bookingEnabled: true },
           ],
         };
       },
@@ -166,6 +167,8 @@ test('DG, SOC, special and hanging requirements follow the active sections', asy
 test('multiple bookable sails require a choice, unavailable sailings cannot be confirmed', async () => {
   const rows = [false, true, true].map((bookable, i) => ({
     bookable,
+    status: bookable ? 'Space' : 'No Space',
+    bookingEnabled: bookable,
     id: String(i),
     vessel: 'SEA ' + i,
     voyage: '001N',
@@ -467,6 +470,8 @@ test('weights per box are not totals even with a suffix or in a separate clause'
     '毛重18吨/柜',
     '每个集装箱18吨',
     '18吨每箱',
+    '18吨，按每柜',
+    '18 tons, per container',
   ]) {
     const { say } = chat();
     const r = await say(english.replace('gross weight 18 tons', description));
@@ -474,6 +479,20 @@ test('weights per box are not totals even with a suffix or in a separate clause'
     assert.ok(!r.slots.fields.grossWeight);
     assert.equal((await say('Total gross weight: 36000 kg')).stage, 'awaiting_confirmation');
   }
+});
+
+test('a per-container correction clears an earlier total and dates may include spaces', async () => {
+  const { say } = chat();
+  const review = await say('雅加达到上海，2099 年 1 月 8 日开，2个大柜，家具普货，毛重18吨');
+  assert.equal(review.slots.requested_etd, date);
+  assert.equal(review.stage, 'awaiting_confirmation');
+  const correction = await say('改成3个大柜，每柜18吨');
+  assert.equal(correction.stage, 'collecting');
+  assert.ok(correction.missing_required.includes('fields.grossWeight'));
+  assert.ok(!correction.slots.fields.grossWeight);
+  const total = await say('整票毛重 54 吨');
+  assert.equal(total.slots.fields.grossWeight, '54000');
+  assert.equal(total.stage, 'awaiting_confirmation');
 });
 
 test('changing one container from an old quantity to a new one never silently adds them together', async () => {

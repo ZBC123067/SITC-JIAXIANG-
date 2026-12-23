@@ -69,20 +69,8 @@
     return source;
   }
 
-  // iLog's cargo-type dictionary (GET /base-data/cargo-types, identical for 嘉祥香港 and 嘉祥泰国): code, English, Chinese.
-  // SITC shows the same Chinese names (普通, 全危, 冻货 …) or English labels; extra SITC spellings follow each code.
-  const ilogCargoTypes = [
-    ['ORDI', 'DRY', '普通', 'GENERAL', 'GENERAL CARGO', '普货', '普通货', '普通货物', 'ORDINARY'],
-    ['REEF', 'REEF', '冻货', 'REEFER', 'RF', '冷柜', '冻柜'], ['SDGR', 'SDGR', '半危', 'SEMI-HAZ'],
-    ['DNGR', 'DNGR', '全危', 'HAZARDOUS', 'DG'], ['HG-1', 'HG-1', '单挂衣', 'HG-1(ONE BAR)'], ['HG-2', 'HG-2', '双挂衣', 'HG-2(TWO BARS)'],
-    ['EMPT', 'EMPT', '空箱', 'EMPTY'], ['DO', 'DO', '半开门', 'DOOR OPEN'], ['SCRP', 'SCRAPS', '废品'],
-    ['FROW', 'FR(OW)', 'FR超宽'], ['FRFV', 'FR(FV)', 'FR超高和超宽'], ['OTOH', 'OT(OH)', 'OT超高', '0T超高'], ['FROH', 'FR(OH)', 'FR超高'],
-    ['WAST', 'WASTE PAPER', '废纸'], ['EMDG', 'EMPTY&DG', '空箱半危'], ['FR-4', 'FR-4(OL)', 'FR(OL)[FR超长]'],
-    ['FR-5', 'FR-5(OL AND OW)', 'FR-5[FR超长和超宽]'], ['FR-6', 'FR-6(OL AND OW AND OH)', 'FR-6[FR超长超宽超高]'],
-    ['FR-7', 'FR-7(OL AND OH)', 'FR-7[FR超长和超高]'], ['SWAU', 'SWAU', '小卷箱'], ['CWFU', 'CWFU', '大卷箱'], ['SCCC', 'SCCC', '大小卷混合']
-  ];
-  const cargoKey = value => upper(value).replace(/\s+/g, '');
-  const cargoCodes = new Map(ilogCargoTypes.flatMap(([code, ...names]) => [code, ...names].map(name => [cargoKey(name), code])));
+  const { boxCargoType, cargoLabel } = typeof module === 'object' && module.exports
+    ? require('./ilog-cargo-types.cjs') : root.ShipmentIlogCargoTypes;
 
   // The SITC 货类 of a box row as iLog's code. A value iLog does not know is left out (iLog keeps its own default) and
   // named by warnings(); it never stops the write.
@@ -128,10 +116,6 @@
   }
 
   const reeferType = value => /^\d{2}(?:RF|RH|RE|HR|R1)$/i.test(upper(value));
-
-  function boxCargoType(value) {
-    return text(value) ? cargoCodes.get(cargoKey(value)) || '' : '';
-  }
 
   // iLog matches voyages with their direction letter (2633N). A bare number takes the letter from the booking list.
   function voyageWithDirection(voyage, listed) {
@@ -669,7 +653,7 @@
   }
 
   // 0.7.23: the field checks are shared with the 预填表 (ilog-prefill.js), so it marks exactly what the write would refuse.
-  const checks = { field, numeric, sailingDate, location, equipmentType, releaseCode, partnerPayload, cargoPayload };
+  const checks = { field, numeric, sailingDate, location, equipmentType, releaseCode, partnerPayload, cargoPayload, cargoLabel };
   const api = { checks, build, buildInstructions, agreementFields, isAgreementPlaceholder, unwritten, warnings, reeferNote, specialNotes, routingNotes, termNotes, expectedReadback, compareReadback, formReadback };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.ShipmentIlogApiWrite = api;

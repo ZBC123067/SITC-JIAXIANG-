@@ -2,12 +2,14 @@
   'use strict';
   const bookingOptions=typeof module==='object'&&module.exports?require('./booking-options.js'):root.SitcBookingOptions;
   const thaiDG=typeof module==='object'&&module.exports?require('./thai-dg.js'):root.SitcThaiDG;
-  const VERSION = '0.8.20';
+  const VERSION = '0.8.47';
   const SCHEDULE_RANGE_WEEKS=Object.freeze([1,2,3,4]),DEFAULT_SCHEDULE_RANGE_WEEKS=2,DEFAULT_WORKBENCH_RANGE_WEEKS=4;
   const REGIONS = Object.freeze({
     TH: {label:'泰国', name:'泰国', source:'微信群消息',dateOrder:'AUTO'},
     ID: {label:'印尼', name:'印尼', source:'Excel',dateOrder:'AUTO'},
-    MY_WEST: {label:'西马', name:'西马', source:'Word / 文本',dateOrder:'AUTO'}
+    MY_WEST: {label:'西马', name:'西马', source:'Word / 文本',dateOrder:'AUTO'},
+    // 0.8.39: 上海 books from 上海 iLog (业务编号 or 船东提单号) under the standard rules, like 香港 / 印尼 / 西马's iLog.
+    SH: {label:'上海', name:'上海', source:'iLog 订舱',dateOrder:'AUTO'}
   });
   const fieldLabels = {pol:'起始港',pod:'目的港（最终收货港）',etd:'预计开航日期',etdRaw:'原始开航日期',vessel:'船名航次',actualShipper:'实际发货人',bookingParty:'订舱方',shipper:'发货人名称',consignee:'收货人名称',notify:'通知方',commodity:'货描',commodityName:'品名名称',shippingMark:'唛头',packages:'件数',packageType:'包装类型',packageDesc:'包装描述',grossWeight:'总毛重 KG',netWeight:'总净重 KG',volume:'总体积 CBM',hsCode:'HS CODE',payType:'付款方式',transportTerms:'运输条款',billType:'提单类型',freeTime:'F/T审批号',remark:'备注',priceRemark:'价格备注',testOnly:'仅供测试'};
   const TH_FORM_GROUPS=[
@@ -119,7 +121,7 @@
   const positive = value=>Number.isFinite(Number(value))&&Number(value)>0;
   function regionCode(input) {
     const key=norm(input||'TH');
-    const code=({TH:'TH',THAILAND:'TH',泰国:'TH',ID:'ID',INDONESIA:'ID',印尼:'ID',印度尼西亚:'ID',MY:'MY_WEST',MYWEST:'MY_WEST',MALAYSIA:'MY_WEST',WESTMALAYSIA:'MY_WEST',西马:'MY_WEST',马来西亚:'MY_WEST'})[key];
+    const code=({TH:'TH',THAILAND:'TH',泰国:'TH',ID:'ID',INDONESIA:'ID',印尼:'ID',印度尼西亚:'ID',MY:'MY_WEST',MYWEST:'MY_WEST',MALAYSIA:'MY_WEST',WESTMALAYSIA:'MY_WEST',西马:'MY_WEST',马来西亚:'MY_WEST',SH:'SH',SHANGHAI:'SH',上海:'SH'})[key];
     if(!code) throw Error('不支持的地区 region: '+input);
     return code;
   }
@@ -376,6 +378,63 @@
     const date=new Date(value+'T00:00:00Z');return !isNaN(date)&&date.toISOString().slice(0,10)===value;
   }
   function validPortCode(value){return /^[A-Z]{2}[A-Z0-9]{3}$/i.test(string(value));}
+  // A normalized name can identify more than one port. Only unique names can confirm a code.
+  const transferPortIndexes=new WeakMap();
+  function transferPortIndex(rows) {
+    if(transferPortIndexes.has(rows))return transferPortIndexes.get(rows);
+    const known=new Map();
+    for(const port of rows||[]){
+      for(const name of [port.code,port.name,port.localName]){
+        const key=norm(name);
+        if(key)known.set(key,known.has(key)&&known.get(key)!==port.code?'':port.code);
+      }
+    }
+    if(rows)transferPortIndexes.set(rows,known);
+    return known;
+  }
+  // Preserve the letter's POT text and evidence. Only split when a route is needed.
+  function transferPortNames(value) {
+    const source=string(value).normalize('NFKC');
+    if(!source||/^(?:N\/?A|NOT APPLICABLE|-)$/i.test(source))return [];
+    const ports=typeof module==='object'&&module.exports?require('./sitc-ports.js'):root.SitcPorts;
+    const known=transferPortIndex(ports?.all);
+    const pairedCode=(left,right)=>{
+      const a=norm(left),b=norm(right),code=known.get(a);
+      return a!==b&&code&&(a===code||b===code)&&known.get(b)===code?code:'';
+    };
+    const names=[];
+    let start=0,lastEnd=0;
+    const append=end=>{
+      const raw=source.slice(start,end),part=raw.trim();
+      if(!part)return;
+      const pos=start+raw.indexOf(part),separator=source.slice(lastEnd,pos),symbol=separator.trim();
+      lastEnd=pos+part.length;
+      const previous=names.at(-1);
+      if(previous&&/^[,\/&-]$/.test(symbol)){
+        const code=(symbol===','||symbol==='-')&&pairedCode(previous,part);
+        if(code){names[names.length-1]=code;return;}
+        const joined=previous+separator+part;
+        // Punctuation also occurs inside names (ORMOC/TACLOBAN, PASIR GUDANG - JOHOR)
+        // and before countries (SHANGHAI, CHINA). SINGAPORE can itself be the next port.
+        const country=symbol===','&&ports?.qualifiedName(joined)?.explicit&&!known.has(norm(part));
+        const hyphen=separator==='-'&&!known.has(norm(previous))&&!known.has(norm(part));
+        if(known.has(norm(joined))||country||hyphen){
+          names[names.length-1]=joined;
+          return;
+        }
+      }
+      const pair=part.match(/^([^()]+)\(([^()]+)\)$/u);
+      names.push(pair&&pairedCode(pair[1],pair[2])||part);
+    };
+    // Match parenthesized terminal names as a unit so SP-ITC and similar names survive.
+    for(const match of source.matchAll(/\([^()]*\)|\[[^\[\]]*\]|[\/\\|,;、+&~→⇒➜➝➔=>–—\r\n\t-]+/gu)){
+      if(match[0].startsWith('(')||match[0].startsWith('['))continue;
+      append(match.index);
+      start=match.index+match[0].length;
+    }
+    append(source.length);
+    return names;
+  }
   function dateValue(value,order='AUTO',today=new Date()) {
     value=string(value).normalize('NFKC');
     if(validDate(value))return value;
@@ -830,6 +889,71 @@
     const name=vesselCellText(value),match=/^(.+?)(?:\s*\/\s*|\s+)([^ /]+)$/.exec(name);
     return match&&vesselCellText(match[1])&&isVoyageNumber(match[2])?match[1].trim()+' '+match[2]:'';
   }
+  function hasTransferPlaceholder(value){
+    return /(?:^|[^a-z0-9])T\s*\/\s*S(?![a-z])/i.test(string(value).normalize('NFKC'));
+  }
+  function isTransferSailing(value){
+    const match=/^(.+?)\s+(\S+)$/.exec(string(value).normalize('NFKC').trim());
+    if(!match||hasTransferPlaceholder(value)||!isVoyageNumber(match[2])||!/\p{L}/u.test(match[1]))return false;
+    // A feeder service can have a real ship. Only the name itself is checked.
+    return !['FEEDER','TS','TBA','TBD','TBN','NA','UNKNOWN','待定','支线'].includes(norm(match[1]));
+  }
+  // T/S is a service designation, never a vessel name. Only a verified
+  // feeder at the end of a domestic connection can use it.
+  function isDomesticFeederRow(legs,index){
+    if(!Array.isArray(legs)||index<1||index!==legs.length-1)return false;
+    const leg=legs[index],previous=legs[index-1];
+    return !!(previous&&leg?.feeder===true&&leg.vessel==='T/S'&&typeof leg.carrier==='string'&&
+      leg.carrier.trim()&&!hasTransferPlaceholder(leg.carrier)&&norm(leg.carrier)!=='FEEDER'&&
+      /^CN[A-Z0-9]{3}$/.test(leg.from)&&/^CN[A-Z0-9]{3}$/.test(leg.to)&&
+      leg.from!==leg.to&&previous.to===leg.from);
+  }
+  function isDomesticFeeder(legs,index){
+    if(!isDomesticFeederRow(legs,index))return false;
+    const leg=legs[index],previous=legs[index-1];
+    if(![previous.eta,leg.etd,leg.eta].every(validDate)||leg.etd>leg.eta||previous.eta>leg.etd)return false;
+    if([previous.etaTime,leg.etdTime,leg.etaTime].some(t=>t&&!/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(t)))return false;
+    if(leg.etd===leg.eta&&leg.etdTime&&leg.etaTime&&leg.etdTime>=leg.etaTime)return false;
+    return previous.eta<leg.etd||!!(previous.etaTime&&leg.etdTime&&previous.etaTime<leg.etdTime);
+  }
+  // The date on the original Batam–Shanghai booking can survive a change
+  // of POD to Xiamen. This identifies the date, not proof of a corrected POD.
+  // The portal must separately verify the original form and its read-only field.
+  function matchesFirstLegPodEta(route,page){
+    const legs=page?.transferLegs;
+    if(!Array.isArray(legs)||legs.length!==3||!legs.every(Boolean)||
+       route?.mode!=='DIRECT'||route.polCode!=='IDBAT'||route.podCode!=='CNSHA'||route.delCode!=='CNSHA'||
+       !page.transfer||page.pol!=='IDBAT'||page.pod!=='CNXMN'||page.del!=='CNFOC')return false;
+    const [first,second,last]=legs;
+    const day=stamp=>string(stamp).slice(0,10);
+    return first.from==='IDBAT'&&first.to==='CNSHA'&&second.from==='CNSHA'&&second.to==='CNXMN'&&
+      last.from==='CNXMN'&&last.to==='CNFOC'&&[first,second].every(leg=>!leg.feeder&&isTransferSailing(leg.vessel))&&
+      (last.feeder?isDomesticFeeder(legs,2):isTransferSailing(last.vessel))&&
+      norm(page.vessel)===norm(first.vessel)&&norm(route.vessel)===norm(first.vessel)&&
+      day(page.etd)===first.etd&&route.etd===first.etd&&
+      validDate(first.eta)&&validDate(second.eta)&&first.eta<second.eta&&
+      day(route.podEta||route.eta)===first.eta&&day(page.podEta)===first.eta&&
+      (!page.eta||day(page.eta)===last.eta);
+  }
+  function firstLegArrivalNotice(page){
+    return 'SITC 表头仍为抵沪日 '+page.transferLegs[0].eta+'，抵厦日应为 '+page.transferLegs[1].eta+'。已暂停提交。表头更新后点「复核表头日期」，通过后才能提交。';
+  }
+  // Date-only rule for the third leg. The first two sailings have already
+  // been read back from SITC. Never replace a time returned by the carrier.
+  function estimateXiamenFeederDates(legs){
+    if(!isDomesticFeederRow(legs,2))return null;
+    const [first,second,branch]=legs;
+    if(branch.from!=='CNXMN'||branch.to!=='CNFOC'||branch.etd||branch.eta||
+       !isTransferSailing(first?.vessel)||!isTransferSailing(second.vessel)||
+       first.to!==second.from||!validDate(second.eta))return null;
+    const date=new Date(second.eta+'T00:00:00Z');
+    const advance=days=>{
+      date.setUTCDate(date.getUTCDate()+days);
+      return date.toISOString().slice(0,10);
+    };
+    const etd=advance(1),eta=advance(3);
+    return validDate(etd)&&validDate(eta)?{etd,eta}:null;
+  }
   function importVesselCell(doc,cell,at,rightOf,source){
     const inline=/^([^:：=＝]+)\s*[:：=＝]\s*(.+)$/.exec(cell.value);
     if(inline&&fieldFor(inline[1])==='fields.vessel'){
@@ -899,7 +1023,7 @@
         const val=byPosition.get(`${cell.row}:${cell.col+1}`);if(val&&/^Y(?:ES)?$/i.test(val.value))add(doc,'fields.notify',doc.fields.consignee,{...meta,raw:'Same as Consignee: '+val.value});continue;
       }
       let field=fieldFor(cell.value);if(!field)continue;
-      const next=byPosition.get(`${cell.row}:${cell.col+1}`);
+      const next=at(cell.row,['fields.pol','fields.pod','routing.providedPOT'].includes(field)?rightOf(cell):cell.col+1);
       // The DG template has headers and one or more value rows rather than adjacent pairs.
       if(field==='@containerType'&&(!next||fieldFor(next.value))) {
         const headers=positioned.filter(c=>c.row===cell.row),qty=headers.find(c=>fieldFor(c.value)==='@quantity'),cargo=headers.find(c=>fieldFor(c.value)==='@cargo');
@@ -1145,9 +1269,12 @@
     if(f.transportTerms&&!bookingOptions.matches('fields.transportTerms',f.transportTerms))add('dictionary','fields.transportTerms','运输条款 '+f.transportTerms+' 不能直接映射网站实际选项。');
     if(f.payType&&!['PP','CC'].includes(f.payType))add('dictionary','fields.payType','付款方式需要匹配实际网站预付/到付字典。');
     for(const key of ['grossWeight','netWeight','volume','packages']){
+      const value=string(f[key]);
+      if(!value)continue;
       const integer=key==='packages',decimal=integer?/^\d+$/:/^\d+(?:\.\d+)?$/;
-      if(f[key]&&(!decimal.test(f[key])||!positive(f[key])))
-        add('number','fields.'+key,fieldLabels[key]+'必须为有效正'+(integer?'整数':'数')+'。');
+      const net=key==='netWeight',number=Number(value);
+      if(!decimal.test(value)||!Number.isFinite(number)||(!net&&number===0))
+        add('number','fields.'+key,fieldLabels[key]+(net?'可留空，填写时须为 0 或正数。':'必须为有效正'+(integer?'整数':'数')+'。'));
     }
     if(f.hsCode&&!normalizeHsCode(f.hsCode))add('format','fields.hsCode','请核对 HS CODE，只填写一个明确的商品编码。');
     for(let i=0;i<doc.containers.length;i++) {
@@ -1226,7 +1353,7 @@
         }
       }
     }
-    if((doc.evidence['fields.netWeightEqualsGross']||[]).some(x=>/^Y(?:ES)?$/i.test(x.raw))&&f.netWeight&&f.grossWeight&&Number(f.netWeight)!==Number(f.grossWeight))add('weight-equality-conflict','fields.netWeight','模板声明净重等于毛重，但提供数值不同；不得推测吨或千克转换。');
+    if((doc.evidence['fields.netWeightEqualsGross']||[]).some(x=>/^Y(?:ES)?$/i.test(x.raw))&&positive(f.netWeight)&&f.grossWeight&&Number(f.netWeight)!==Number(f.grossWeight))add('weight-equality-conflict','fields.netWeight','模板声明净重等于毛重，但提供数值不同；不得推测吨或千克转换。');
     for(const conflict of doc.conflicts||[]){
       const scoped=conflict.path==='cargo.reeferMode'&&String(conflict.source).startsWith('仅部分箱行注明冻代干');
       add('conflict',conflict.path,scoped?conflict.source+'，请核对整票冷柜运行方式。':'来源冲突：'+conflict.previous+' / '+conflict.next);
@@ -1293,6 +1420,19 @@
   Object.assign(api,{sectionEnabled,reeferRows,reeferFields,socFields,hangingFields,matchesMSDS});
   api.specialRequired=Object.freeze([...specialRequired]);
   api.completeVesselVoyage=completeVesselVoyage;
+  api.packageUnit=packageUnit;
+  api.hasTransferPlaceholder=hasTransferPlaceholder;
+  api.isTransferSailing=isTransferSailing;
+  api.isDomesticFeederRow=isDomesticFeederRow;
+  api.isDomesticFeeder=isDomesticFeeder;
+  api.estimateXiamenFeederDates=estimateXiamenFeederDates;
+  api.matchesFirstLegPodEta=matchesFirstLegPodEta;
+  api.firstLegArrivalNotice=firstLegArrivalNotice;
+  api.skippedTransferMessage=(number,from,to)=>{
+    const kept=number>1?`已保留 ${number-1} 程，`:'';
+    return `第 ${number} 程 ${from}→${to} 未找到可衔接的实船，已跳过。${kept}请补齐航段后再保存。`;
+  };
+  api.transferPortNames=transferPortNames;
   root.ShipmentCore=api;
   if(typeof module==='object'&&module.exports)module.exports=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

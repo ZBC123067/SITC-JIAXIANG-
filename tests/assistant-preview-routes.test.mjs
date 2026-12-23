@@ -32,7 +32,7 @@ test('the local assistant routes import and review before an explicitly confirme
   const pick = { id: 'id' };
   const materials = { id: 'id', customerText: 'THLCH-CNSHA', files: [] };
   const settings = await endpoint.open();
-  assert.equal(settings.headers.get('x-sitc-assistant-version'), '0.8.20');
+  assert.equal(settings.headers.get('x-sitc-assistant-version'), '0.8.47');
   assert.deepEqual(await settings.json(), { enabled: true });
   assert.equal(calls.length, 0);
   assert.equal((await endpoint.send('connect', {}, 'https://other.example.test')).status, 403);

@@ -190,7 +190,7 @@
         control.step = kind === "integer" ? "1" : "any";
         if (kind === "integer") control.min = "1";
         if (kind === "positive") control.min = "0.000001";
-        if (kind === "offset") control.min = "0";
+        if (kind === "offset" || kind === "nonnegative") control.min = "0";
       } else control.type = "text";
       control.maxLength = max;
       control.value = selected;

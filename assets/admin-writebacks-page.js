@@ -51,7 +51,7 @@ async function openWorkspace(authSession, previewOwner) {
   $('adminView').classList.remove('hidden');
   $('logoutButton').classList.toggle('hidden', !client);
   try {
-    const { mountIlogWritebacks } = await import('./admin-writebacks.js?v=25');
+    const { mountIlogWritebacks } = await import('./admin-writebacks.js?v=26');
     if (!session.signal.aborted) {
       await mountIlogWritebacks({ client, signal: session.signal, userId, historyOwner: userId || previewOwner });
     }

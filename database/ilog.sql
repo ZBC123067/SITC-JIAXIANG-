@@ -13,7 +13,7 @@ REVOKE ALL ON TABLE sitc_private.ilog_login_sessions FROM PUBLIC;
 CREATE INDEX IF NOT EXISTS ilog_login_sessions_expiry ON sitc_private.ilog_login_sessions (expires_at);
 
 CREATE TABLE IF NOT EXISTS sitc_private.ilog_connections (
-  region text NOT NULL CONSTRAINT ilog_connections_supported_region CHECK (region IN ('HK', 'TH', 'ID', 'MY')),
+  region text NOT NULL CONSTRAINT ilog_connections_supported_region CHECK (region IN ('HK', 'TH', 'ID', 'MY', 'SH')),
   office_id text NOT NULL CHECK (btrim(office_id) <> ''),
   client_id text NOT NULL CHECK (btrim(client_id) <> ''),
   secret_envelope text NOT NULL CHECK (secret_envelope <> ''),
@@ -38,7 +38,7 @@ ALTER TABLE sitc_private.ilog_connections
 
 CREATE TABLE IF NOT EXISTS sitc_private.ilog_writebacks (
   id uuid PRIMARY KEY,
-  region text NOT NULL CONSTRAINT ilog_writebacks_supported_region CHECK (region IN ('HK', 'TH', 'ID', 'MY')),
+  region text NOT NULL CONSTRAINT ilog_writebacks_supported_region CHECK (region IN ('HK', 'TH', 'ID', 'MY', 'SH')),
   office_id text NOT NULL CHECK (btrim(office_id) <> ''),
   booking_no text NOT NULL CHECK (btrim(booking_no) <> ''),
   master_bl_no text NOT NULL CHECK (btrim(master_bl_no) <> ''),
@@ -66,20 +66,24 @@ ALTER TABLE sitc_private.ilog_writebacks
   ADD COLUMN IF NOT EXISTS si_state text CHECK (si_state IN ('submitting', 'submitted', 'uncertain', 'rejected')),
   ADD COLUMN IF NOT EXISTS si_digest text CHECK (si_digest ~ '^[0-9a-f]{64}$');
 
--- Replace only the original two-region checks. Avoid rescanning receipt history on every startup.
+-- Upgrade both earlier constraint names once. No stored connections or receipts are replaced.
 DO $$
 BEGIN
   IF EXISTS (SELECT FROM pg_constraint WHERE conrelid = 'sitc_private.ilog_connections'::regclass
-             AND conname = 'ilog_connections_region_check') THEN
+             AND (conname = 'ilog_connections_region_check' OR
+               (conname = 'ilog_connections_supported_region' AND pg_get_constraintdef(oid) NOT LIKE '%''SH''%'))) THEN
     ALTER TABLE sitc_private.ilog_connections
-      DROP CONSTRAINT ilog_connections_region_check,
-      ADD CONSTRAINT ilog_connections_supported_region CHECK (region IN ('HK', 'TH', 'ID', 'MY'));
+      DROP CONSTRAINT IF EXISTS ilog_connections_region_check,
+      DROP CONSTRAINT IF EXISTS ilog_connections_supported_region,
+      ADD CONSTRAINT ilog_connections_supported_region CHECK (region IN ('HK', 'TH', 'ID', 'MY', 'SH'));
   END IF;
   IF EXISTS (SELECT FROM pg_constraint WHERE conrelid = 'sitc_private.ilog_writebacks'::regclass
-             AND conname = 'ilog_writebacks_region_check') THEN
+             AND (conname = 'ilog_writebacks_region_check' OR
+               (conname = 'ilog_writebacks_supported_region' AND pg_get_constraintdef(oid) NOT LIKE '%''SH''%'))) THEN
     ALTER TABLE sitc_private.ilog_writebacks
-      DROP CONSTRAINT ilog_writebacks_region_check,
-      ADD CONSTRAINT ilog_writebacks_supported_region CHECK (region IN ('HK', 'TH', 'ID', 'MY'));
+      DROP CONSTRAINT IF EXISTS ilog_writebacks_region_check,
+      DROP CONSTRAINT IF EXISTS ilog_writebacks_supported_region,
+      ADD CONSTRAINT ilog_writebacks_supported_region CHECK (region IN ('HK', 'TH', 'ID', 'MY', 'SH'));
   END IF;
 END $$;
 

@@ -76,6 +76,15 @@ function withinSupplementScope(state) {
   return state.baseline && isDeepStrictEqual(protectedData(state.baseline), protectedData(state.slots));
 }
 
+export function existingChange(state, text, now, intent = classify(text)) {
+  if (['cancel', 'modify_booking', 'human', 'dissatisfied'].includes(intent)) return true;
+  if (intent === 'confirm_booking' || !['ready_to_submit', 'submitting', 'pending_verification'].includes(state.stage))
+    return false;
+  const copy = structuredClone(state);
+  const { changed } = extract(copy, text, now);
+  return changed.length > 0 || copy.uncertain || copy.rowChoice || copy.testOnly;
+}
+
 export async function advance(state, message, context) {
   const text = message.text.trim();
   const rawIntent = classify(text);
@@ -94,16 +103,18 @@ export async function advance(state, message, context) {
   if (state.stage === 'human') return turn(state, null, '');
   state.lang = lang;
   if (['ready_to_submit', 'submitting', 'pending_verification', 'submitted', 'failed'].includes(state.stage)) {
-    if (['cancel', 'modify_booking', 'human', 'dissatisfied'].includes(rawIntent)) return handoff(state, 'existing');
+    if (existingChange(state, text, context.now, rawIntent)) return handoff(state, 'existing');
     return turn(state.stage === 'ready_to_submit' ? { ...state, stage: 'submitting' } : state, null, '');
   }
   const confirming =
     rawIntent === 'confirm_booking' && context.timestampTrusted !== false && canConfirm(state, message, context.now);
   const deliveredAt = state.delivered?.at;
-  const noTimestamp =
-    state.stage === 'awaiting_confirmation' && rawIntent === 'confirm_booking' && context.timestampTrusted === false;
-  if (noTimestamp && state.untimedConfirmation) return handoff(state, 'confirmation-time');
-  state.untimedConfirmation = noTimestamp;
+  // A fresh review can resolve ordering ambiguity. Repeated unverifiable replies
+  // require a person. Expiration after a day is a new review cycle.
+  const unverifiable = !confirming && state.stage === 'awaiting_confirmation' &&
+    rawIntent === 'confirm_booking' && (deliveredAt == null || deliveredAt >= context.now - 86400000);
+  if (unverifiable && state.untimedConfirmation) return handoff(state, 'confirmation-time');
+  state.untimedConfirmation = unverifiable;
   const prior = state.revision++;
   delete state.delivered;
   if (rawIntent === 'human') return handoff(state, 'requested');
@@ -175,6 +186,7 @@ export async function advance(state, message, context) {
       operation: state.original ? 'supplement' : 'submit',
       slots: structuredClone(state.slots),
       ...(state.original ? { original: structuredClone(state.original) } : {}),
+      ...(state.previous_request_id ? { previous_request_id: state.previous_request_id } : {}),
     };
     return turn(
       state,

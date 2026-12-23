@@ -35,6 +35,8 @@ export function validateResult(event, problem) {
     !validId(event.request_id) ||
     !validId(event.event_id) ||
     !Number.isSafeInteger(event.revision) ||
+    (event.version != null && !validId(event.version) &&
+      !(Number.isSafeInteger(event.version) && event.version >= 0)) ||
     !supported.has(event.status) ||
     (event.reason && !safeReason(event.reason)) ||
     (event.application_no != null &&
@@ -48,7 +50,7 @@ export function validateResult(event, problem) {
         !event.missing.length ||
         event.missing.length > 50 ||
         event.missing.some(
-          (x) => !x || typeof x.path !== 'string' || x.path.length > 100 || (x.reason && !safeReason(x.reason))
+          (x) => !x || !safeText(x.path) || !x.path || x.path.length > 100 || (x.reason && !safeReason(x.reason))
         )))
   ) {
     throw problem(400, 'invalid-result');
@@ -82,14 +84,15 @@ export function supplementState(record, event) {
   };
   if (record.application_no || event.existing === true || record.operation === 'supplement') {
     if (!record.application_no) return null;
+    state.material_request_id = record.request_id;
     state.baseline = structuredClone(record.slots);
     state.original = {
       request_id: record.original?.request_id || record.request_id,
       reference: record.application_no,
-      version: event.version || record.revision,
+      version: event.version ?? record.revision,
       allowed: Object.keys(extra),
     };
-  }
+  } else if (event.existing === false) state.previous_request_id = record.request_id;
   return state;
 }
 
@@ -175,17 +178,28 @@ export function createResultHandler({ store, bindings, now, problem, validBindin
       if (!(await tx.put('event', store.digest('event', root, event.event_id), { time }, true)))
         return { duplicate: true };
       if (status === 'booking_number_issued' && alreadyIssued === event.booking_no) return { duplicate: true };
-      // A later official number can use the original request ID even when an
-      // authorized supplement is now the latest accepted version.
-      const useLatest = event.booking_no && source.status === 'needs_info' && source.request_id !== chain.latest;
+      // The carrier may continue to address the root request after a supplement.
+      // Apply its next material request to the last accepted data, never a pending edit.
+      const materialUpdate = status === 'needs_info' || status === 'failed';
+      const useLatest = (event.booking_no || materialUpdate) && source.request_id === root && root !== chain.latest;
       const r = useLatest ? await tx.get('request', chain.latest, true) : source;
       const id = r.request_id;
       const before = r.status;
+      const newerMaterial = status === 'needs_info' && event.version != null &&
+        String(event.version) !== String(chain.version);
+      if (materialUpdate && event.version != null && chain.businessVersion != null) {
+        const prior = String(chain.businessVersion);
+        const next = String(event.version);
+        if ((/^\d+$/.test(prior) && /^\d+$/.test(next) && BigInt(next) < BigInt(prior)) ||
+            (status === 'needs_info' && prior === next && before !== 'needs_info'))
+          throw problem(409, 'stale-result');
+      }
       if (
+        (materialUpdate && before === 'needs_info' && id !== chain.latest) ||
         r.status === 'queued' ||
         r.status === 'blocked' ||
         r.status === 'failed' ||
-        (r.status === 'needs_info' && !event.booking_no) ||
+        (r.status === 'needs_info' && !event.booking_no && !materialUpdate) ||
         (r.status === 'submitted' && status === 'pending_verification') ||
         (r.booking_no && status === 'failed')
       )
@@ -194,7 +208,7 @@ export function createResultHandler({ store, bindings, now, problem, validBindin
         (r.booking_no &&
           event.booking_no === r.booking_no &&
           ['submitted', 'booking_number_issued'].includes(status)) ||
-        (r.status === status &&
+        (r.status === status && !newerMaterial &&
           !event.booking_no &&
           (!event.application_no || r.application_no === event.application_no))
       )
@@ -207,12 +221,25 @@ export function createResultHandler({ store, bindings, now, problem, validBindin
       if (chain.booking_no && ['submitted', 'booking_number_issued'].includes(status))
         r.booking_no = chain.booking_no;
       r.status = status === 'booking_number_issued' ? 'submitted' : status;
-      if (before === 'needs_info') r.status = 'needs_info';
+      if (before === 'needs_info' && event.booking_no) r.status = 'needs_info';
+      if (status === 'needs_info') {
+        chain.version = event.version ?? r.revision;
+        if (event.version != null) chain.businessVersion = event.version;
+      }
       if (['needs_info', 'submitted'].includes(r.status)) chain.latest = id;
       await tx.put('application', root, chain);
       r.updated_at = time;
       await tx.put('request', id, r);
-      const active = conv.state.request_id === id && conv.state.stage !== 'human';
+      const replacesDraft = materialUpdate && (conv.state.original?.request_id === root ||
+        conv.state.previous_request_id === root) &&
+        ['collecting', 'awaiting_confirmation', 'ready_to_submit'].includes(conv.state.stage);
+      if (replacesDraft && conv.state.stage === 'ready_to_submit') {
+        const pending = await tx.get('request', conv.state.request_id, true);
+        if (pending?.status === 'queued')
+          await tx.put('request', pending.request_id, { ...pending, status: 'blocked' });
+      }
+      if (materialUpdate && conv.waiting) delete conv.waiting[r.application_no || root];
+      const active = (conv.state.request_id === id || replacesDraft) && conv.state.stage !== 'human';
       const follow = {
         id: r.session_id,
         request_id: id,
@@ -223,6 +250,10 @@ export function createResultHandler({ store, bindings, now, problem, validBindin
         binding: r.account,
       };
       const recipient = { assignment: r.assignment, customer: r.customer };
+      if (status === 'needs_info') {
+        follow.unresolved = event.missing.map(({ path }) => path);
+        follow.material = event.missing.map(({ path, reason }) => ({ path, ...(reason ? { reason } : {}) }));
+      }
       if (!validBinding(store, bindings, conv, r) || conv.state.stage === 'human') {
         await task(tx, { ...conv, ...recipient, state: follow }, 'receipt-review', time, r.account);
         return { held: true };
@@ -237,7 +268,10 @@ export function createResultHandler({ store, bindings, now, problem, validBindin
         const draft = supplementState(r, event);
         if (!draft || (!draft.original && (event.existing !== false || before === 'submitted'))) {
           await task(tx, { ...conv, ...recipient, state: follow }, 'unmapped-material', time, r.account);
-          if (active) conv.state.stage = 'human';
+          if (active) {
+            conv.state.stage = 'human';
+            delete conv.state.delivered;
+          }
           reply = turn(
             { ...follow, stage: 'human' },
             'human',
@@ -253,6 +287,7 @@ export function createResultHandler({ store, bindings, now, problem, validBindin
           const header = t(r.lang, '请补充原申请 ', 'Additional details for ') + ref;
           draft.supplementRef = ref;
           if (active || ['submitted', 'failed', 'cancelled', 'idle'].includes(conv.state.stage)) {
+            draft.revision = Math.max(draft.revision, (conv.state.revision || 0) + 1);
             Object.assign(conv, recipient, { state: draft });
             reply = turn(draft, null, header + '\n' + prompt(draft));
           } else {
@@ -272,7 +307,14 @@ export function createResultHandler({ store, bindings, now, problem, validBindin
           }
         }
       } else {
-        if (active) conv.state.stage = r.status;
+        if (active) {
+          conv.state.stage = r.status;
+          if (replacesDraft) {
+            conv.state.request_id = id;
+            delete conv.state.delivered;
+            delete conv.state.approval;
+          }
+        }
         if (status === 'failed' && !localized(event.reason, r.lang))
           await task(tx, { ...conv, ...recipient, state: follow }, 'failure', time, r.account);
         reply = turn(follow, null, feedback(r, event, alreadyIssued));

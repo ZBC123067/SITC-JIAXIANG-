@@ -79,7 +79,8 @@ export async function browserOperation(action, payload) {
   };
   const normalizePorts = booking => {
     for (const key of ['pol', 'pod']) booking.fields[key] = resolvePort(booking.fields[key]);
-    for (const key of ['providedPOR', 'providedPOT']) booking.routing[key] = resolvePort(booking.routing[key]);
+    booking.routing.providedPOR = resolvePort(booking.routing.providedPOR);
+    booking.routing.providedPOT = core.transferPortNames(booking.routing.providedPOT).map(resolvePort).join(' / ');
     return booking;
   };
   if (action === 'inspect') {
@@ -140,18 +141,29 @@ export async function browserOperation(action, payload) {
     if (action === 'prepare-schedule-link') return portal.prepareScheduleLink(payload.document, payload.query);
     return portal.search(payload.document, payload.query, payload.linked);
   }
-  if (action === 'select') return portal.selectSchedule(payload.route, payload.taskId);
+  if (action === 'select') return portal.selectSchedule(payload.route, payload.taskId, payload.firstLegOnly === true);
+  if (action === 'prepare-connection') {
+    if (payload.review === 'header') return portal.reviewFirstLegHeader(payload);
+    if (payload.review === 'feeder') return portal.reviewFirstLegFeeder(payload);
+    return portal.prepareFirstLegTransfer(payload);
+  }
   if (action === 'capture') return portal.capture(payload);
   if (['fill', 'review', 'submit', 'draft', 'upload-msds'].includes(action)) {
     const context = portal.inspectPage();
-    const task = workflow.applySchedule({
+    const base = {
       id: payload.taskId, document: payload.document,
       // Verify the query already run on SITC without recomputing defaults from the letter.
       scheduleQuery: { ...payload.query, manualStart: true, rangeManual: true, vesselManual: true, potManual: true },
       customerSchedule: payload.customerSchedule, execution: { state: 'idle' }, logs: [],
-    }, payload.route, context, 0);
+    };
+    const firstLeg = payload.route.evidence?.firstLeg;
+    const task = firstLeg ? workflow.applyFirstLegSchedule(base, firstLeg, context, 0)
+      : workflow.applySchedule(base, payload.route, context, 0);
+    if (firstLeg && JSON.stringify(task.route.legs) !== JSON.stringify(payload.route.legs))
+      throw new Error('中转航段发生变化，请重新核对本票。');
     const verified = { taskId: payload.taskId, document: task.document, route: task.route,
-      requireExactLetterVessel: payload.requireExactLetterVessel, letterVessel: payload.letterVessel };
+      requireExactLetterVessel: payload.requireExactLetterVessel, letterVessel: payload.letterVessel,
+      letterEtd: payload.customerSchedule?.etd, allowFirstLegDateShift: payload.allowFirstLegDateShift };
     if (action === 'upload-msds') return portal.uploadPrepared(verified, payload.attachment);
     if (action === 'review') return portal.reviewPrepared(verified);
     if (action === 'draft') return portal.saveDraftPrepared(verified);
@@ -173,7 +185,7 @@ function routeConflict(document, request) {
     [fields.pol, route.polCode, route.evidence.query?.pol, '起运港'],
     [fields.pod, route.delCode || route.podCode, route.evidence.query?.pod, '最终目的港'],
     [routing.providedPOR, route.porCode, route.evidence.query?.por, '接货地 POR'],
-    [routing.providedPOT, query.pot || request.document.routing?.providedPOT, route.evidence.query?.pot, '中转港 POT'],
+    [routing.providedPOT, request.document.routing?.providedPOT || query.pot, route.evidence.query?.pot, '中转港 POT'],
   ];
   const mismatch = portFields.find(([value, code, evidence]) => clean(value) && !matchesPort(value, code, evidence));
   if (mismatch) return mismatch[3];
@@ -329,14 +341,18 @@ function sameRoute(left, right) {
       .every(key => (left[key] || '') === (right[key] || ''));
 }
 
-// When the booking letter names a transshipment port SITC's search does not offer, the assistant books two direct legs
-// and the SITC form then sails on leg 1. Later checks, review and submission use that vessel, as the assistant does.
+// Keep the exact itinerary read from the same unsaved form, including its actual
+// discharge port. The original final delivery port is never replaced.
 function withLegVessel(request, filled) {
   const vessel = clean(filled?.potVessel, 80);
   if (!vessel) return request;
-  const legs = Array.isArray(filled.potLegs) ? { legs: filled.potLegs } : {};
-  return { ...request, route: { ...request.route, vessel, ...legs },
-    document: { ...request.document, fields: { ...request.document.fields, vessel } } };
+  const legs = Array.isArray(filled.potLegs) ? filled.potLegs : [];
+  const etd = readDay(filled.potEtd) || request.route.etd;
+  if (etd !== request.route.etd && (!request.allowFirstLegDateShift || request.customerSchedule?.etd)) throw refreshRequired();
+  const itinerary = legs.length ? { legs, eta: legs.at(-1).eta,
+    podCode: filled.potPodCode || request.route.podCode, podEta: filled.potPodEta || request.route.podEta } : {};
+  return { ...request, route: { ...request.route, vessel, etd, ...itinerary },
+    document: { ...request.document, fields: { ...request.document.fields, vessel, etd } } };
 }
 
 function checkedBooking(selection, route) {
@@ -349,7 +365,11 @@ function checkedBooking(selection, route) {
       readDay(selection.etd) !== readDay(route.etd) || !sameVessel(selection.vessel, route.vessel)) throw refreshRequired();
   return { vessel: clean(selection.vessel), etd: clean(selection.etd), eta: clean(selection.eta),
     pol: clean(selection.pol), pod: clean(selection.pod), por: clean(selection.por), del: clean(selection.del),
-    mode: route.mode === 'TRANSFER' ? 'transfer' : 'direct' };
+    mode: route.mode === 'TRANSFER' ? 'transfer' : 'direct',
+    ...(route.legs?.at(-1)?.estimatedDates ? { estimatedFeederEta: true } : {}),
+    ...(route.mode === 'TRANSFER' && route.legs?.length ? { legs: route.legs.slice(0, 12).map(leg => ({
+      from: clean(leg.from, 5), to: clean(leg.to, 5), vessel: clean(leg.vessel, 80), etd: readDay(leg.etd),
+      eta: readDay(leg.eta), estimatedDates: leg.estimatedDates === true })) } : {}) };
 }
 
 function dateWindow(start, weeks = 2) {
@@ -639,7 +659,7 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
     await verifyIdentity();
     const startedAt = Date.now();
     const query = { startDate: step.startDate, rangeWeeks: step.rangeWeeks || 2, mode: step.mode.toUpperCase(), por: step.receiptPort || '',
-      pot: step.manualPot || '', vessel: '' };
+      pot: step.manualPot || '', vessel: step.firstVessel || '' };
     const result = await searchSchedule(document, query, step);
     if (result?.context?.kind === 'LOGIN_REQUIRED') throw loginRequired();
     if (!result?.ok || !Array.isArray(result.candidates)) throw lookupError(result?.error);
@@ -712,24 +732,91 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
     ].filter(Boolean);
   }
 
-  async function openCandidate(id, entry, staged) {
-    if ((await invoke('inspect'))?.kind !== 'SCHEDULE_SEARCH') throw refreshRequired();
-    const fresh = await querySite(entry.document, entry.step);
-    const matches = fresh.sailings.filter(row => row.bookable && sameRoute(row.route, entry.route));
-    if (matches.length !== 1 || (entry.autoCriteria && (!fresh.completed ||
-        pickAssistantSailing(fresh.sailings, entry.autoCriteria).autoPick !== matches[0]))) {
-      queryResults.clear();
-      throw refreshRequired();
-    }
-    const [match] = matches;
-    const exact = entry.autoCriteria?.letterPot && match.route.mode === 'TRANSFER';
-    let request = { document: entry.document, query: fresh.query, route: match.route, taskId: entry.taskId,
-      ...(exact ? { requireExactLetterVessel: true, letterVessel: materialRuntime.core.completeVesselVoyage(entry.autoCriteria.requestedVessel) } : {}),
-      customerSchedule: entry.customerSchedule, fillCustomerText: entry.filled };
-    const selected = await invoke('select', { route: request.route, taskId: request.taskId });
-    if (selected?.needsFreshSearch) throw refreshRequired();
-    if (!selected?.ok || !trustedURL(page.url())?.hash.startsWith(formHash)) throw lookupError(selected?.error);
+  function firstLegMatch(result, task) {
+    if (!result.completed || result.permissionDenied) return null;
+    const matches = result.sailings.filter(({ route }) => materialRuntime.workflow.isFirstLegCandidate(task, route));
+    return matches.length === 1 ? matches[0] : null;
+  }
+
+  async function findConnection(result, document, plan, via, taskId) {
+    if (!via.length || plan.mode !== 'transfer' || result.permissionDenied || !result.completed ||
+        result.hasExactMatch || !plan.requestedVessel || !sameVessel(plan.vessel, plan.requestedVessel)) return result;
+    const scheduleQuery = { ...result.query, vessel: plan.vessel, manualStart: true, rangeManual: true,
+      vesselManual: true, potManual: true };
+    const task = { id: taskId, document, scheduleQuery, execution: { state: 'idle' }, logs: [],
+      customerSchedule: { etd: plan.requestedEtd, vessel: plan.requestedVessel } };
+    const search = materialRuntime.workflow.firstLegSearch(task);
+    if (!search) return result;
+    const step = { origin: plan.origin, destination: search.firstCode, mode: 'direct', firstVessel: plan.vessel,
+      startDate: search.scheduleQuery.startDate, rangeWeeks: search.scheduleQuery.rangeWeeks };
+    const first = await querySite(search.document, step);
+    const match = firstLegMatch(first, task);
+    if (!match) return result;
+    // The actual direct row is only retained in this account's short-lived selection.
+    // Until every leg has been read back the first ETA must not be shown as the final ETA.
+    const candidate = { ...match, mode: 'transfer', firstLegOnly: true, destination: plan.destination,
+      receiptPort: plan.receiptPort, dischargePort: '', eta: '', podEta: '', viaCodes: via };
+    return { ...result, autoPick: candidate, unmatchedVessel: '', sailings: [candidate],
+      connection: { task, step, search }, queriedAt: first.queriedAt };
+  }
+
+  async function prepareConnection(entry, request) {
+    const { task, search } = entry.connection;
+    const selected = await invoke('prepare-connection', { taskId: entry.taskId, document: entry.document,
+      route: request.route, letterVessel: request.letterVessel, letterEtd: entry.customerSchedule.etd,
+      porCode: search.porCode, delCode: search.delCode, review: entry.pending?.review });
     await verifyIdentity();
+    const live = selected?.context;
+    if (!selected?.ok) {
+      const review = live?.pendingHeaderId === request.route.id ? 'header'
+        : live?.pendingFeederId === request.route.id ? 'feeder' : '';
+      if (review && live.newBooking && live.openedTaskId === entry.taskId && trustedURL(page.url())?.hash.startsWith(formHash)) {
+        entry.pending = { url: page.url(), review, request };
+        await page.bringToFront();
+        throw new AssistantBrowserError(409, 'assistant-check-transfer', clean(selected.error, 320) ||
+          '请在原 SITC 表单核对中转航段和表头日期，再点同一航次复核。');
+      }
+      throw lookupError(selected?.error);
+    }
+    delete entry.pending;
+    try {
+      const verified = materialRuntime.workflow.applyFirstLegSchedule({ ...task, id: entry.taskId, document: entry.document },
+        request.route, live, 0);
+      request.route = structuredClone(verified.route);
+    } catch (error) {
+      throw lookupError(error.message);
+    }
+    return selected;
+  }
+
+  async function openCandidate(id, entry, staged) {
+    const connection = entry.connection;
+    let request, selected;
+    if (connection && entry.pending) {
+      if (entry.pending.url !== page.url()) throw refreshRequired();
+      request = entry.pending.request;
+    } else {
+      if ((await invoke('inspect'))?.kind !== 'SCHEDULE_SEARCH') throw refreshRequired();
+      const fresh = await querySite(connection?.search.document || entry.document, connection?.step || entry.step);
+      const matches = fresh.sailings.filter(row => row.bookable && sameRoute(row.route, entry.route));
+      if (matches.length !== 1 || !fresh.completed || fresh.permissionDenied || (connection
+        ? firstLegMatch(fresh, connection.task) !== matches[0]
+        : entry.autoCriteria && pickAssistantSailing(fresh.sailings, entry.autoCriteria).autoPick !== matches[0])) {
+        queryResults.clear();
+        throw refreshRequired();
+      }
+      const [match] = matches;
+      const exact = connection || (entry.autoCriteria?.letterPot && match.route.mode === 'TRANSFER');
+      request = { document: entry.document, query: connection?.task.scheduleQuery || fresh.query, route: match.route, taskId: entry.taskId,
+        ...(exact ? { requireExactLetterVessel: true, letterVessel: materialRuntime.core.completeVesselVoyage(entry.customerSchedule.vessel),
+          allowFirstLegDateShift: !connection && !entry.customerSchedule.etd && !entry.document.fields.etdRaw } : {}),
+        customerSchedule: entry.customerSchedule, fillCustomerText: entry.filled };
+      selected = await invoke('select', { route: request.route, taskId: request.taskId, firstLegOnly: Boolean(connection) });
+      if (selected?.needsFreshSearch) throw refreshRequired();
+      if (!selected?.ok || !trustedURL(page.url())?.hash.startsWith(formHash)) throw lookupError(selected?.error);
+      await verifyIdentity();
+    }
+    if (connection) selected = await prepareConnection(entry, request);
     checkedBooking(selected.context, request.route);
     const filled = request.document.conflicts?.length
       ? { ok: true, beforeSave: true, context: selected.context } : await invoke('fill', request);
@@ -949,15 +1036,19 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
       const found = exact.length === 1 ? exact[0] : ports.length === 1 ? ports[0] : null;
       return found ? { code: found.code, name: found.name, localName: found.localName, country: found.country } : null;
     };
-    const [pol, pod, por, pot] = await Promise.all([document.fields?.pol, document.fields?.pod,
-      document.routing?.providedPOR, document.routing?.providedPOT].map(port));
+    const stops = materialRuntime.core.transferPortNames(document.routing?.providedPOT);
+    if (stops.length > 10) throw new AssistantBrowserError(422, 'assistant-port-conflict', '托书中转港数量过多，请分段核对。');
+    const [pol, pod, por, ...via] = await Promise.all([document.fields?.pol, document.fields?.pod,
+      document.routing?.providedPOR, ...stops].map(port));
+    const pot = via[0] || null;
     if (pol) document.fields.pol = pol.code;
     if (pod) document.fields.pod = pod.code;
     if (por) document.routing.providedPOR = por.code;
-    if (pot) document.routing.providedPOT = pot.code;
+    if (via.length && via.every(Boolean)) document.routing.providedPOT = via.map(item => item.code).join(' / ');
     const hint = clean(document.routing?.hint).toLowerCase();
     return { document, route: {
       origin: pol, destination: pod, receiptPort: por, transitPort: pot,
+      ...(via.length > 1 ? { transitPorts: via } : {}),
       etd: clean(document.fields?.etd, 10), etdRaw: clean(document.fields?.etdRaw, 40), vessel: clean(document.fields?.vessel, 80),
       mode: ['direct', 'transfer'].includes(hint) ? hint : '',
     },
@@ -1041,7 +1132,9 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
     const { route, taskId } = selection.request;
     const proof = { taskId, operation: draft ? 'draft' : 'submit', at: new Date().toISOString(),
       documentDigest: submissionFingerprint(selection.request), ...(repeat ? { repeatOf } : {}),
-      route: { vessel: route.vessel, etd: route.etd }, delCode: route.delCode || route.podCode };
+      route: { vessel: route.vessel, etd: route.etd,
+        ...(route.legs?.at(-1)?.estimatedDates ? { legs: [{ estimatedDates: true, eta: readDay(route.legs.at(-1).eta) }] } : {}) },
+      delCode: route.delCode || route.podCode };
     const existing = receiptResult(await submissionStore.reserve(id, proof));
     if (existing) return existing;
     if (selection.task) {
@@ -1265,15 +1358,28 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
       checkRouteConflicts(document);
       const service = clean(document.routing?.service);
       const requestedVessel = clean(document.fields?.vessel);
+      const via = Array.from(materialRuntime.core.transferPortNames(document.routing?.providedPOT), name => {
+        const code = clean(name).toUpperCase();
+        if (portPattern.test(code)) return code;
+        const match = materialRuntime.ports.resolve(name);
+        if (match.status === 'exact') return match.port.code;
+        throw new AssistantBrowserError(422, 'assistant-port-conflict', '请先逐一核对托书上的中转港。');
+      });
+      if (via.length > 10 || new Set(via).size !== via.length ||
+          (via.length && clean(input.transitPort) && !via.includes(clean(input.transitPort).toUpperCase())))
+        throw new AssistantBrowserError(422, 'assistant-port-conflict', '中转港重复或与本次指定港口不符，请核对托书。');
+      if (via.length) document.routing.providedPOT = via.join(' / ');
       const routingHint = clean(document.routing?.hint).toLowerCase();
       const automatic = !input.mode || clean(input.mode).toLowerCase() === 'auto';
       const plan = { ...planAssistantQuery({ ...input,
         service: service || input.service, ...(automatic && ['direct', 'transfer'].includes(routingHint) ? { mode: routingHint } : {}),
         requestedEtd: input.requestedEtd || document.fields?.etd,
         receiptPort: input.receiptPort || document.routing?.providedPOR,
-        transitPort: input.transitPort || document.routing?.providedPOT,
+        transitPort: input.transitPort || via[0],
         vessel: input.vessel ?? requestedVessel,
-      }), requestedVessel, letterPot: Boolean(clean(document.routing?.providedPOT)) };
+      }), requestedVessel, letterPot: Boolean(via.length) };
+      if (via.includes(plan.origin) || via.includes(plan.destination))
+        throw new AssistantBrowserError(422, 'assistant-port-conflict', '中转港不能与起运港或最终目的港重复。');
       const thaiRoute = /^(?:SHT|TPT|LKB|PAT)$/i.test(service || clean(input.service));
       if (boundLogin && !plan.origin.startsWith(region)) {
         throw new AssistantBrowserError(422, 'assistant-region-port', '服务起运港与当前账号的订舱地区不一致。');
@@ -1291,15 +1397,16 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
       if (clean(input.transitPort)) {
         for (const step of plan.steps) step.manualPot = plan.transitPort;
       }
-      const result = await searchAssistantSailings(plan, step => querySite(document, step));
+      const through = await searchAssistantSailings(plan, step => querySite(document, step));
       // SITC stores the Remark, and the task marker in it, in capitals.
       const taskId = randomUUID().toUpperCase();
+      const result = await findConnection(through, document, plan, via, taskId);
       const expires = Date.now() + searchLifetime;
       let autoPickId;
       const sailings = result.sailings.map(({ route, ...candidate }) => {
         const id = randomUUID();
         if (route === result.autoPick?.route) autoPickId = id;
-        if (candidate.bookable) queryResults.set(id, { page, taskId, document, route, expires,
+        if (candidate.bookable) queryResults.set(id, { page, taskId, document, route, expires, connection: result.connection,
           autoCriteria: id === autoPickId ? plan : undefined,
           materialId: input.materialId, task: material?.materialId ? { materialId: material.materialId, region } : undefined,
           step: result.effectiveQuery, filled: Boolean(customerText || material),
@@ -1320,6 +1427,7 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
       if (await submissionStore.get(id)) throw refreshRequired();
       const staged = entry.task && await tasks.get(entry.task.region, entry.task.materialId);
       if (lastPrepared?.id === id && lastPrepared.url === page.url()) {
+        if (entry.connection) return reviewForm(lastPrepared);
         // Ask the original adapter whether this is still the exact new form it opened.
         const selected = await invoke('select', { route: lastPrepared.request.route, taskId: entry.taskId });
         if (!selected?.ok) throw refreshRequired();
@@ -1328,7 +1436,7 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
         return reviewForm(lastPrepared);
       }
       if (!lastPrepared) {
-        if (trustedURL(page.url())?.hash.startsWith(formHash)) throw refreshRequired();
+        if (!entry.pending && trustedURL(page.url())?.hash.startsWith(formHash)) throw refreshRequired();
         return openCandidate(id, entry, staged);
       }
       // Returning to the result list must not reuse or overwrite a different sailing's form.

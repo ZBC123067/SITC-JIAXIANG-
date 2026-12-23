@@ -4,7 +4,7 @@ import { validateConnectionField } from '../assets/admin-ilog.js';
 import { defaultBusinessType, ilogRegions } from '../assets/ilog-connection-fields.js';
 
 test('direct sign-in uses an iLog account, password and region-specific preferences', () => {
-  assert.deepEqual(ilogRegions.map(defaultBusinessType), ['OFC', 'OZB', 'OFC', 'OFC']);
+  assert.deepEqual(ilogRegions.map(defaultBusinessType), ['OFC', 'OZB', 'OFC', 'OFC', 'OFC']);
   for (const name of ['account', 'password']) {
     assert.match(validateConnectionField(name, { [name]: '  ' }), /请输入/);
     assert.match(validateConnectionField(name, { [name]: 'a\nb' }), /单行/);

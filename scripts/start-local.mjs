@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { assistantVersion, siteVersion } from '../server/version.mjs';
 
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 if (existsSync('.env')) process.loadEnvFile();
@@ -17,8 +18,14 @@ async function ensureSite() {
   async function ready() {
     try {
       const response = await fetch(site + 'api/ebooking/session', { redirect: 'error', signal: AbortSignal.timeout(3000) });
-      if (response.ok && (await response.json())?.account === null) return true;
+      if (response.ok && (await response.json())?.account === null) {
+        if (response.headers.get('X-SITC-Site-Version') === siteVersion &&
+            response.headers.get('X-SITC-Assistant-Version') === assistantVersion) return true;
+        throw Object.assign(new Error('当前端口运行着另一版 SITC 服务。请保存工作并关闭原服务，再启动本版网站。'),
+          { code: 'SITC_VERSION_CHANGED' });
+      }
     } catch (error) {
+      if (error.code === 'SITC_VERSION_CHANGED') throw error;
       if (error.cause?.code === 'ECONNREFUSED') return false;
     }
     throw new Error(`端口 ${port} 上的服务无法提供 SITC 登录，请检查本机网站配置。`);

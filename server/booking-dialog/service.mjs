@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { advance, handoff, turn } from './dialog.mjs';
+import { advance, existingChange, handoff, turn } from './dialog.mjs';
 import { classify, language } from './extract.mjs';
 import { bindingFor, documentFor } from './rules.mjs';
 import { submissionFingerprint } from '../assistant-submission-store.mjs';
@@ -47,6 +47,7 @@ export async function task(tx, conv, reason, now, account = conv.state.binding) 
     revision: 1,
     created_at: now,
     unresolved: conv.state.unresolved || [],
+    ...(conv.state.material ? { material: conv.state.material } : {}),
     customer: conv.customer,
     request_id: conv.state.request_id,
     notification: conv.notification,
@@ -137,6 +138,7 @@ async function reserve(tx, conv, response, binding, store, now) {
     created_at: now,
     defaults: conv.state.defaults,
     application_no: payload.original?.reference,
+    material_request_id: conv.state.material_request_id,
   };
   await tx.put('request', request_id, record, true);
   await tx.enqueue('write', conv.stream, { request_id }, now);
@@ -226,8 +228,7 @@ export function createDialogService({
         delete conv.state.delivered;
       } else if (
         ['cancelled', 'failed', 'submitted'].includes(conv.state.stage) &&
-        (conv.state.stage !== 'submitted' ||
-          !['cancel', 'modify_booking', 'human', 'dissatisfied'].includes(classify(input.text)))
+        (conv.state.stage !== 'submitted' || !existingChange(conv.state, input.text, time))
       ) {
         conv.state = { lang: conv.state.lang };
         delete conv.assignment;
@@ -262,7 +263,14 @@ export function createDialogService({
         }
         if (response.booking_payload) response = await reserve(tx, conv, response, selected, store, time);
       }
-      if (response.stage === 'human') await task(tx, conv, state.handoff, time);
+      if (response.stage === 'human') {
+        if (state.request_id) {
+          const currentRequest = await tx.get('request', state.request_id, true);
+          if (currentRequest?.status === 'queued')
+            await tx.put('request', state.request_id, { ...currentRequest, status: 'blocked' });
+        }
+        await task(tx, conv, state.handoff, time);
+      }
       await tx.put('conversation', stream, conv);
       await notify(tx, conv, response, time);
       return response;

@@ -61,6 +61,8 @@ const session = { ...assistant, status: async () => ({ open: true, signedIn: tru
     const result = { source: 'sitc-booking', queriedAt: new Date().toISOString(), queriedModes: ['direct'],
       sailings: [sailing], startDate: input.startDate, endDate: '2029-01-13', autoPickId: sailing.id };
     if (scenario === 'denied') return { ...result, sailings: [], permissionDenied: true };
+    if (scenario === 'first-leg') return { ...result, sailings: [{ ...sailing, mode: 'transfer',
+      firstLegOnly: true, viaCodes: ['SGSIN', 'HKHKG'] }] };
     if (scenario === 'empty') return { ...result, sailings: [] };
     if (scenario === 'unverified') return { ...result, source: 'public-schedule' };
     if (scenario === 'failed') throw Object.assign(new Error('SITC 测试查询失败'), { status: 502 });
@@ -71,6 +73,15 @@ const session = { ...assistant, status: async () => ({ open: true, signedIn: tru
   },
   prepare: async input => {
     calls.push(['prepare', input]);
+    if (scenario === 'first-leg') {
+      scenario = 'connections-checked';
+      throw Object.assign(new Error('核对支线日期'), { status: 409, code: 'assistant-check-transfer' });
+    }
+    if (scenario === 'connections-checked') return { ...snapshot, booking: { ...snapshot.booking, mode: 'transfer', legs: [
+      { from: 'THBKK', to: 'SGSIN', vessel: sailing.vessel, etd, eta: '2029-01-09' },
+      { from: 'SGSIN', to: 'HKHKG', vessel: 'SITC CONNECTION 2902N', etd: '2029-01-10', eta: '2029-01-12' },
+      { from: 'HKHKG', to: 'CNXMN', vessel: 'FEEDER', etd: '2029-01-13', eta: '2029-01-15', estimatedDates: true },
+    ] } };
     if (scenario === 'changed') {
       scenario = 'updated';
       throw Object.assign(new Error('SITC 测试航次已变化'), { status: 409, code: 'assistant-refresh-required' });
@@ -204,6 +215,27 @@ try {
   assert.match(await get('ScheduleList').innerText(), /SGSIN ETA 2029-01-10 12:00.*舱位紧张/);
   assert.equal(await get('ScheduleList').locator('[data-sailing-id=updated]').count(), 1);
   await checkWidths('live-sailings');
+  await get('BookingBack').click();
+  scenario = 'first-leg';
+  await page.locator('#openOfficialPortal').click();
+  await get('AssistantFeedback').filter({ hasText: /原表单/ }).waitFor();
+  assert.doesNotMatch(await get('BookingTitle').textContent(), /可订航次/);
+  assert.match(await get('ScheduleList').innerText(), /仅首程有舱/);
+  assert.doesNotMatch(await get('ScheduleList').innerText(), /2029-01-15/);
+  await get('ScheduleList').getByRole('button', { name: '复核中转航段' }).click();
+  await get('AssistantLegs').waitFor();
+  assert.deepEqual(calls.slice(-3).map(([method]) => method), ['search', 'prepare', 'prepare']);
+  assert.deepEqual(calls.at(-1)[1], calls.at(-2)[1]);
+  assert.equal(await get('AssistantLegs').locator('li').count(), 3);
+  assert.match(await get('AssistantLegs').innerText(), /HKHKG → CNXMN.*FEEDER[\s\S]*推算值/);
+  await checkWidths('connections');
+  await page.locator('#languageButton').evaluate(button => button.click());
+  await get('AssistantLegs').filter({ hasText: 'Feeder dates are estimated' }).waitFor();
+  assert.match(await get('StepRoute').textContent(), /Transshipment .* SITC booking search/);
+  assert.doesNotMatch(await get('StepRoute').textContent(), /中转|官网订舱/);
+  await checkWidths('connections-en');
+  await page.locator('#languageButton').evaluate(button => button.click());
+  await get('AssistantLegs').filter({ hasText: '推算值' }).waitFor();
   await page.locator('#closeOfficialBooking').click();
   await drawer.waitFor({ state: 'hidden' });
   await page.evaluate(() => {
@@ -321,6 +353,7 @@ try {
   assert.equal(calls[0][1].rangeWeeks, 1);
   assert.deepEqual([calls[0][1].origin, calls[0][1].destination, calls[0][1].startDate], ['THBKK', 'CNXMN', etd]);
   assert.equal(await get('BookingTitle').textContent(), snapshot.booking.vessel);
+  assert.ok(await get('AssistantLegs').isHidden());
   const sources = get('AssistantForm').locator('.assistant-sources');
   await sources.locator('summary').click();
   await sources.getByText('cargo.txt · 第 3 行').waitFor();
@@ -329,6 +362,19 @@ try {
   assert.ok(await get('Review-shipper').evaluate(input => document.activeElement === input));
   await sources.locator('summary').click();
   const extra = get('AssistantForm').locator('.assistant-cargo-toggles');
+  const net = get('Review-netWeight');
+  for (const [value, valid] of [['-1', false], ['0', true], ['0.000', true], ['12.50', true], ['', true]]) {
+    await net.fill(value);
+    await net.blur();
+    assert.equal(await net.evaluate(input => input.validity.valid), valid, 'total net weight ' + value);
+    assert.equal(await net.getAttribute('aria-invalid'), valid ? null : 'true');
+  }
+  const gross = get('Review-grossWeight');
+  await gross.fill('0');
+  await gross.blur();
+  assert.equal(await gross.getAttribute('aria-invalid'), 'true');
+  await gross.fill('1800');
+  await gross.blur();
   await extra.getByText('危险品', { exact: true }).click();
   await get('Review-container-0-unNos').fill('0123');
   await get('Review-cargo-dg-0-unNo').fill('0123');
@@ -392,20 +438,20 @@ try {
   await supplement('eta').fill('2029-01-12');
   await supplement('containers').fill('1×40HC');
   await versions.getByRole('checkbox').check();
-  await saveManual.click();
-  assert.equal(await supplement('reference').getAttribute('aria-invalid'), 'true');
-  await supplement('reference').fill('carrier.pdf');
+  assert.equal(await supplement('reference').count(), 0);
+  await supplement('siteBookingNo').fill('SITE-DEMO-123');
   assert.ok(await saveManual.isDisabled());
   await versions.getByRole('checkbox').check();
   await checkWidths('manual');
   await saveManual.click();
-  await versions.getByText(/人工核实资料 · carrier.pdf/).waitFor();
+  await versions.getByText(/人工核实资料 · SITE-DEMO-123/).waitFor();
   assert.equal(calls.at(-1)[1].manual.verified, true);
+  assert.equal(calls.at(-1)[1].manual.reference, undefined);
   await versions.getByText('按号码核对官网').click();
   await versions.getByText('只读核对', { exact: true }).click();
   await get('AssistantReceipt').getByText('BKSIT12345').waitFor();
   assert.equal(calls.at(-1)[1].refresh, true);
-  assert.equal(calls.at(-1)[1].reference, 'BKSIT12345');
+  assert.equal(calls.at(-1)[1].reference, 'SITE-DEMO-123');
   await get('AssistantReceiptCheck').click();
   const download = page.waitForEvent('download');
   await versions.getByText('下载文本').click();

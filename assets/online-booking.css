@@ -1140,6 +1140,24 @@
   border-top: 1px solid color-mix(in srgb, var(--blue) 16%, var(--line));
 }
 
+.official-transfer-legs:not([hidden]) {
+  margin: 0 0 12px;
+  padding: 4px 14px 4px 36px;
+  border: 1px solid color-mix(in srgb, var(--blue) 24%, var(--line));
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--blue) 6%, var(--card, transparent));
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.official-transfer-legs li { padding: 9px 0; }
+.official-transfer-legs li + li { border-top: 1px solid var(--line); }
+.official-transfer-legs li::marker { color: var(--blue); font-weight: var(--weight-semibold); }
+.official-transfer-legs strong { color: var(--text); font-weight: var(--weight-semibold); }
+.official-transfer-legs :is(span, em) { display: block; font-size: var(--text-note); color: var(--muted); }
+.official-transfer-legs em { color: var(--text); font-weight: var(--weight-medium); font-style: normal; }
+
 /* Customer-details step: each group is a card. */
 .official-drawer .official-review-banner {
   margin-bottom: 12px;
