@@ -13,7 +13,8 @@ const key = randomBytes(32);
 const provider = {
   async search(q, actor) {
     assert.equal(actor.userId, 'verified');
-    return { sailings: [{ ...q, id: '1', vessel: 'SUN', voyage: '001N', etd: q.startDate, bookable: true }] };
+    return { sailings: [{ ...q, id: '1', vessel: 'SUN', voyage: '001N', etd: q.startDate, bookable: true,
+      status: 'Space', bookingEnabled: true }] };
   },
 };
 const bindings = ['client1', 'client2'].map((sender_id) => ({

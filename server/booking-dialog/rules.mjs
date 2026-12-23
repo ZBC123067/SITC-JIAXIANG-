@@ -1,5 +1,6 @@
 import runtime from '../vendor/sitc-materials/runtime.cjs';
 import { planAssistantQuery, searchAssistantSailings } from '../assistant-booking-rules.mjs';
+import { normalizeAvailability } from '../sitc-booking.mjs';
 import { localDay } from './extract.mjs';
 
 const { core, ports } = runtime;
@@ -71,6 +72,25 @@ function cleanRoute(row) {
       .map((key) => [key, row[key]])
   );
 }
+function verifiedSpace(row) {
+  // Do not let a cached bookable flag override a disabled button or a newer No Space signal.
+  const statuses = [row.status, row.spaceStatus, row.availability].filter((s) => s != null);
+  return row.bookable === true && statuses.length > 0 &&
+    statuses.every((status) => normalizeAvailability({ status, bookingEnabled: row.bookingEnabled }).bookable === true);
+}
+
+export async function reviewRequirements(slots, account, provider) {
+  if (!provider.review) return [];
+  const review = await provider.review(structuredClone(slots), account);
+  if (!Array.isArray(review?.required) || review.allowed === false || review.completed === false) return null;
+  const missing = [];
+  for (const key of review.required) {
+    if (!core.FIELD_DEFS.some((f) => f.path === key && key.startsWith('fields.'))) return null;
+    if (!yes(core.getPath(slots, key))) missing.push(key);
+  }
+  return missing;
+}
+
 export async function searchRoutes(slots, account, provider, now) {
   const { fields, routing = {}, requested_etd } = slots;
   const startDate = requested_etd === 'earliest' ? localDay(now, account.region) : requested_etd;
@@ -97,7 +117,7 @@ export async function searchRoutes(slots, account, provider, now) {
       sailings: reply.sailings.filter(
         (row) =>
           row?.id &&
-          row.bookable === true &&
+          verifiedSpace(row) &&
           row.origin === query.origin &&
           row.destination === query.destination &&
           row.mode === query.mode &&
@@ -190,11 +210,9 @@ export async function assess(state, changes, context, choice) {
   }
   if (s.fields.hsCode && !/^\d{6,10}$/.test(s.fields.hsCode)) missing.add('fields.hsCode');
   if (s.route && context.provider.review && !missing.size && !state.original) {
-    const review = await context.provider.review(s, account);
-    for (const key of review?.required || []) {
-      if (!core.FIELD_DEFS.some((f) => f.path === key && key.startsWith('fields.'))) return { human: 'uncertain' };
-      if (!yes(core.getPath(s, key))) missing.add(key);
-    }
+    const required = await reviewRequirements(s, account, context.provider).catch(() => null);
+    if (!required) return { human: 'uncertain' };
+    for (const key of required) missing.add(key);
   }
   const priority = [
     'fields.pol',

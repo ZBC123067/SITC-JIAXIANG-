@@ -57,6 +57,12 @@ async function requestProvider(url, init) {
     return send({ token: 'demo', officeIds: ['HK1'], scopes: ['freight:write', 'booking:write'], expiresIn: 3600 });
   }
   if (path.endsWith('/bookings')) return list(orders);
+  if ((path.endsWith('/bookings/info') || path.endsWith('/shipping-instructions/info')) &&
+      new URL(url).searchParams.get('bkNo') === 'HK000001') {
+    return send({ ...orders[1], polCode: 'THLCH', podCode: 'KRPUS', officeId: 'HK1',
+      qtContainers: [{ containerSizeType: '40HC', quantity: '3', cargoType: '0001' }],
+      cargo: { cargoDescription: 'TEST MATERIAL', cargoGrossWeight: 10000 } });
+  }
   if (path.endsWith('/base-data/customers')) return list([{ custId: 'ID123', sapCode: '1234', custName: 'Sample Logistics' }]);
   if (path.endsWith('/base-data/cities')) return list([]);
   const body = init.body && JSON.parse(init.body);
@@ -103,6 +109,7 @@ probe.close();
 await once(probe, 'close');
 const origin = 'http://127.0.0.1:' + port;
 const server = createIlogServer({ store: root, requestProvider, publicOrigin: origin,
+  shanghaiAccounts: new Set([identity.id]),
   supabaseUrl: 'https://mock.invalid', supabasePublishableKey: 'test',
   sitcBooking: { readLocked: ({ bookingNo }) => shipment(bookingNo),
     searchLockedVoyage: () => ['BKSIT1', 'BKSIT2', 'BKSIT3'].map(shipment) },
@@ -205,10 +212,33 @@ try {
   await wait('已提取 4 行');
   await click('取消编辑');
   await page.locator('#writeback-mode-orders').click();
+  await page.getByRole('radio', { name: '上海' }).check();
+  assert.equal(await page.locator('input[name="order-region"]:checked').inputValue(), 'SH');
+  assert.equal(creates + submissions, 0);
   await page.getByRole('radio', { name: '中国香港' }).check();
   await page.locator('#writeback-order-reference').fill('SITC456789');
   await page.locator('#writeback-order-search').click();
   await page.locator('#writeback-order-results').getByText('HK000001').waitFor();
+  await page.locator('#writeback-source summary').click();
+  const secret = page.locator('#writeback-source-pass');
+  await secret.fill('short');
+  await page.getByText('下载加密任务', { exact: true }).click();
+  assert.equal(await secret.getAttribute('aria-invalid'), 'true');
+  await secret.fill('demo-Standalone-91');
+  await page.getByRole('button', { name: '显示口令' }).click();
+  assert.equal(await secret.getAttribute('type'), 'text');
+  await page.getByRole('button', { name: '隐藏口令' }).click();
+  const downloading = page.waitForEvent('download', { timeout: 10000 });
+  await page.getByText('下载加密任务', { exact: true }).click();
+  const file = await downloading;
+  const chunks = [];
+  for await (const chunk of await file.createReadStream()) chunks.push(chunk);
+  const raw = Buffer.concat(chunks).toString('utf8');
+  assert.equal(JSON.parse(raw).format, 'SITC_JIAXIANG_BACKUP');
+  assert.doesNotMatch(raw, /HK000001|TEST MATERIAL|demo-Standalone-91/);
+  await page.locator('#writeback-source-status').getByText(/已生成单票任务/).waitFor();
+  assert.equal(await secret.inputValue(), '');
+  assert.equal(creates + submissions, 0);
   await checkWidths('orders');
   await page.locator('#writeback-mode-single').click();
   await page.locator('#writeback-reference').fill(ticket.siteBookingNo);

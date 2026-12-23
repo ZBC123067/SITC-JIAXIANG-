@@ -1,10 +1,10 @@
-// From booking-assistant-v2 0.8.6. On the server, bound the login reply and never echo submitted values.
+// From booking-assistant-v2 0.8.47. On the server, bound the login reply and never echo submitted values.
 (function (root) {
   'use strict';
   const common = typeof module === 'object' && module.exports;
   const origin = 'https://sea.sitc.com';
-  // Every iLog account signs in at sea.sitc.com/ilog; 嘉祥香港 (and 印尼 / 西马) book on desktop/jiy, 嘉祥泰国 on desktop/th.
-  const branches = Object.freeze({ hk: '/ilog/desktop/jiy/', id: '/ilog/desktop/jiy/', my: '/ilog/desktop/jiy/', th: '/ilog/desktop/th/' });
+  // Every iLog account signs in at sea.sitc.com/ilog; 嘉祥香港 (and 印尼 / 西马 / 上海) book on desktop/jiy, 嘉祥泰国 on desktop/th.
+  const branches = Object.freeze({ hk: '/ilog/desktop/jiy/', id: '/ilog/desktop/jiy/', my: '/ilog/desktop/jiy/', sh: '/ilog/desktop/jiy/', th: '/ilog/desktop/th/' });
   const challengeText = /验证码|captcha|二次验证|双重验证|短信|动态码|\botp\b|two-factor|2fa/i;
   const idPattern = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
 

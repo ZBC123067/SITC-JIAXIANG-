@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-title" content="SITC JIAXIANG 订舱" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="format-detection" content="telephone=no" />
-  <meta name="sitc-build" content="V18.1.0" />
+  <meta name="sitc-build" content="V18.2.0" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="./assets/icons/icon-192.png" />
@@ -1368,8 +1368,8 @@
   }
 }
   </style>
-  <link rel="stylesheet" href="./assets/mobile-v2.css?v=18.11" />
-  <link rel="stylesheet" href="./assets/online-booking.css?v=27" />
+  <link rel="stylesheet" href="./assets/mobile-v2.css?v=18.12" />
+  <link rel="stylesheet" href="./assets/online-booking.css?v=28" />
   <link rel="stylesheet" href="./assets/ebooking.css?v=9" />
   <style id="mobileEmergencyLayout">
     /* Built-in mobile fallback: prevents the desktop map layout appearing when an old CSS/JS file is cached. */
@@ -2039,6 +2039,7 @@
           <div class="official-step" id="officialAssistantReview" aria-labelledby="officialBookingTitle" hidden>
             <h3 id="officialAssistantReviewTitle" class="visually-hidden" data-review-text="title" tabindex="-1">核对资料</h3>
             <p id="officialAssistantSelected" hidden></p>
+            <ol id="officialAssistantLegs" class="official-transfer-legs" hidden></ol>
             <section class="booking-section official-review-material" id="officialReviewMaterial" aria-labelledby="officialReviewMaterialTitle">
               <div class="booking-section-head">
                 <div><span id="officialReviewMaterialTitle" data-review-text="addMaterial">补充客户资料</span><small data-review-text="addMaterialHint">选择或粘贴后自动解析，并填入当前 SITC 订舱表单。</small></div>
@@ -2144,7 +2145,7 @@
                 <label><input type="radio" name="region" value="ID"><span data-eb-copy="regionID">印尼</span></label>
                 <label><input type="radio" name="region" value="MY"><span data-eb-copy="regionMY">马来西亚</span></label>
                 <p class="official-field-error" id="ebookingError-region" hidden></p>
-                <p class="official-field-help" id="ebookingRegionHelp" data-eb-copy="regionHelp">按所选地区的格式导入客户资料。iLog 仅显示该地区和嘉祥香港的连接。</p>
+                <p class="official-field-help" id="ebookingRegionHelp" data-eb-copy="regionHelp">按所选地区的格式导入客户资料。iLog 显示本地区、嘉祥香港及账号另获授权的连接。</p>
               </fieldset>
             </div>
             <p class="official-booking-feedback" id="ebookingAccountFeedback" role="status"></p>
@@ -2345,19 +2346,19 @@
   <script src="./assets/assistant-backup.js?v=1"></script>
   <script src="./assets/assistant-ai.js?v=1"></script>
   <script src="./assets/assistant-tasks.js?v=2"></script>
-  <script src="./assets/assistant-manual-receipt.js?v=2"></script>
+  <script src="./assets/assistant-manual-receipt.js?v=3"></script>
   <script src="./assets/assistant-receipts.js?v=3"></script>
-  <script src="./assets/assistant-fields.js?v=1"></script>
+  <script src="./assets/assistant-fields.js?v=2"></script>
   <script src="./assets/vendor/sitc-thai-dg.js?v=1"></script>
   <script src="./assets/assistant-cargo.js?v=1"></script>
   <script src="./assets/assistant-attachments.js?v=1"></script>
-  <script src="./assets/assistant-review.js?v=12"></script>
+  <script src="./assets/assistant-review.js?v=13"></script>
   <script src="./assets/ebooking-registration.js?v=2"></script>
-  <script src="./assets/ebooking.js?v=17"></script>
+  <script src="./assets/ebooking.js?v=18"></script>
   <script src="./assets/rate-engine.js?v=2"></script>
   <script src="./assets/rate-display.js?v=3"></script>
   <script src="./assets/rate-quote.js?v=2"></script>
-  <script src="./assets/online-booking.js?v=20"></script>
+  <script src="./assets/online-booking.js?v=21"></script>
   <script>
   (async () => {
     "use strict";
@@ -4734,6 +4735,6 @@ ${pricing||t("noRate")}
   })();
   </script>
   <script src="./assets/homepage-ports.js?v=1"></script>
-  <script src="./assets/mobile-v2.js?v=18.14"></script>
+  <script src="./assets/mobile-v2.js?v=18.15"></script>
 </body>
 </html>

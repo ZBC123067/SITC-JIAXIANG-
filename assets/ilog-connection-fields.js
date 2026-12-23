@@ -1,4 +1,17 @@
-export const ilogRegions = ['HK', 'TH', 'ID', 'MY'];
+export const ilogRegions = ['HK', 'TH', 'ID', 'MY', 'SH'];
+export function showPasswordStrength(input, meter, label, toggle, name = '密码') {
+  const value = input.value;
+  const groups = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/].filter(pattern => pattern.test(value)).length;
+  const level = !value ? 0 : value.length < (input.minLength > 0 ? input.minLength : 8) ? 1 :
+    Math.min(4, groups + Number(value.length >= 12));
+  meter.value = level;
+  meter.dataset.level = level;
+  label.textContent = ['未输入' + name, '较弱', '一般', '较强', '强'][level];
+  const visible = input.type === 'text';
+  toggle.title = (visible ? '隐藏' : '显示') + name;
+  toggle.setAttribute('aria-label', toggle.title);
+  toggle.setAttribute('aria-pressed', String(visible));
+}
 export async function clearIlogLogin(client) {
   const { data } = await client.auth.getSession();
   if (!data.session?.access_token) return;
@@ -16,7 +29,7 @@ export function accountRegions({ ebookingAccount, regions } = {}) {
   const { region, id, sitcLoginId } = ebookingAccount || {};
   if (typeof id !== 'string' || !id.trim() || typeof sitcLoginId !== 'string' || !sitcLoginId.trim() ||
       !['TH', 'ID', 'MY'].includes(region) || !Array.isArray(regions)) return [];
-  return regions.includes(region) && regions.includes('HK') ? [region, 'HK'] : [];
+  return regions.includes(region) && regions.includes('HK') ? [region, 'HK', ...(regions.includes('SH') ? ['SH'] : [])] : [];
 }
 const invalidText = /[\p{Cc}\p{Cs}]/u;
 

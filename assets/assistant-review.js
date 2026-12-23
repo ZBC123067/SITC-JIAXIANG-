@@ -297,7 +297,9 @@
       const { control, wrap } = ui.field({ id: "officialReview-" + key, path, label: t(key),
         value, options: catalog.choices?.[path], max: 4000, required: requiredSet().has(key),
         rows: multiline.has(key) ? (["commodity", "remark"].includes(key) ? 2 : 3) : 0,
-        kind: key === "packages" ? "integer" : ["grossWeight", "netWeight", "volume"].includes(key) ? "positive" : "",
+        kind: key === "packages" ? "integer" : key === "netWeight" ? "nonnegative"
+          : ["grossWeight", "volume"].includes(key) ? "positive" : "",
+        help: key === "netWeight" ? ui.t("可留空，或填写 0 及以上的公斤数。", "Leave blank or enter zero or more kilograms.") : "",
       });
       control.dataset.reviewField = key;
       return wrap;
@@ -540,7 +542,25 @@
       }
     });
 
+    let currentLegs = [];
+    function renderLegs(legs = currentLegs) {
+      currentLegs = Array.isArray(legs) ? legs : [];
+      const list = el("Legs");
+      list.hidden = currentLegs.length < 2;
+      list.setAttribute("aria-label", ui.t("中转航段", "Connecting legs"));
+      list.replaceChildren(...currentLegs.map(leg => {
+        const item = ui.node("li");
+        const ports = [leg.from, leg.to].filter(Boolean).join(" → ");
+        const dates = [leg.etd && "ETD " + leg.etd, leg.eta && "ETA " + leg.eta].filter(Boolean).join(" · ");
+        item.append(ui.node("strong", "", [ports, leg.vessel].filter(Boolean).join(" · ")));
+        if (dates) item.append(ui.node("span", "", dates));
+        if (leg.estimatedDates) item.append(ui.node("em", "", ui.t("支线日期为推算值，请向船公司确认", "Feeder dates are estimated. Confirm with the carrier.")));
+        return item;
+      }));
+    }
+
     function showSnapshot(snapshot) {
+      if (snapshot.booking) renderLegs(snapshot.booking.legs || []);
       catalog = snapshot.catalog || catalog;
       issues = snapshot.issues || [];
       sources = snapshot.sources || {};
@@ -581,6 +601,7 @@
         return;
       }
       outcome = output.status || "pending-verification";
+      renderLegs([]);
       submit.hidden = true;
       banner.hidden = true;
       fields.hidden = true;
@@ -764,6 +785,7 @@
     function reset() {
       if (submitting) return;
       id = undefined;
+      renderLegs([]);
       supplement.value = "general";
       duplicate = undefined;
       readyForRepeat = repeat.checked = false;
@@ -845,6 +867,7 @@
         locale = language === "en" ? "en" : "zh";
         staticText();
         taskTools.refresh(locale);
+        renderLegs();
         controls();
         if (snapshotDocument && !outcome) {
           attachments.render();

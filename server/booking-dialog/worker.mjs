@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { validBinding, task, notify, recipientMatches, candidateScope, bindingsFor } from './service.mjs';
-import { searchRoutes } from './rules.mjs';
+import { reviewRequirements, searchRoutes } from './rules.mjs';
 import { handoff } from './dialog.mjs';
 
 const kinds = ['notify', 'write', 'lookup', 'inbound', 'sync'];
@@ -49,7 +49,7 @@ export function createWorker({ store, service, provider, bindings, channel, now 
       event_id: result.event_id || randomUUID(),
     });
   };
-  async function hold(job, reason) {
+  async function hold(job, reason, missing) {
     await store.transaction(async (tx) => {
       const conv = await tx.get('conversation', job.stream, true);
       if (conv) {
@@ -59,6 +59,7 @@ export function createWorker({ store, service, provider, bindings, channel, now 
           if (record && record.status === 'queued')
             await tx.put('request', record.request_id, { ...record, status: 'blocked' });
           if (same && conv.state.stage === 'ready_to_submit') {
+            if (missing) conv.state.missing = missing;
             const output = handoff(conv.state, reason);
             await tx.put('conversation', job.stream, conv);
             await notify(tx, conv, output, now());
@@ -161,6 +162,8 @@ export function createWorker({ store, service, provider, bindings, channel, now 
       }
       if (!candidates.options.some((row) => isDeepStrictEqual(row, record.slots.route)))
         return hold(job, 'route-changed');
+      const missing = await reviewRequirements(record.slots, account, provider).catch(() => null);
+      if (!missing || missing.length) return hold(job, 'review-required', missing);
     } else if (!provider.supplement || !record.original?.reference) return hold(job, 'supplement-review');
     const reserved = await store.transaction(async (tx) => {
       const conv = await tx.get('conversation', job.stream, true);
@@ -173,17 +176,27 @@ export function createWorker({ store, service, provider, bindings, channel, now 
         !isDeepStrictEqual(conv.state.slots, record.slots)
       )
         return false;
+      if (record.operation === 'supplement') {
+        // Lock the same chain as the receipt handler. An old review must never
+        // authorize a supplement after the original changed or was rejected.
+        const chain = await tx.get('application', record.original.request_id, true);
+        if (chain?.latest !== record.material_request_id || chain?.version !== record.original.version ||
+            chain?.application_no !== record.original.reference) return false;
+        const prior = await tx.get('request', chain.latest, true);
+        if (prior?.status !== 'needs_info' || prior.assignment !== record.assignment ||
+            prior.stream !== job.stream || prior.application_no !== record.original.reference) return false;
+      }
       conv.state.stage = 'submitting';
       await tx.put('conversation', job.stream, conv);
       await tx.put('request', record.request_id, { ...latest, status: 'sending' });
       return true;
     });
     if (!reserved) return hold(job, 'review-required');
-    const { request_id, revision, slots, operation, original } = record;
+    const { request_id, revision, slots, operation, original, previous_request_id } = record;
     let reply;
     try {
       reply = await provider[operation](
-        { request_id, revision, slots, original },
+        { request_id, revision, slots, original, ...(previous_request_id ? { previous_request_id } : {}) },
         { account: account.account, userId: account.userId }
       );
       await event(record, reply);

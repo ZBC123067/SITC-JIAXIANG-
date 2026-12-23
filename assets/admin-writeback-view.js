@@ -1,5 +1,5 @@
 import { accountRegions } from './ilog-connection-fields.js';
-export const regionNames = { HK: '中国香港', TH: '泰国', ID: '印尼', MY: '西马' };
+export const regionNames = { HK: '中国香港', TH: '泰国', ID: '印尼', MY: '西马', SH: '上海' };
 const required = '<span class="ilog-required" aria-hidden="true">*</span>';
 
 function field(id, label, { help = '', max = 128, required: mandatory = false, suggestions } = {}) {
@@ -150,6 +150,7 @@ export const writebackView = access => `
       </form>
       <p id="writeback-order-status" class="message writeback-message" role="status"></p>
       <div id="writeback-order-results"></div>
+      ${access?.bookingSourceAvailable && accountRegions(access).length ? bookingTaskForm() : ''}
     </div>
     <div id="writeback-fees" hidden></div>
   </section>
@@ -199,6 +200,36 @@ export function describeRows(rows, target) {
 export function showMessage(element, message, error = false) {
   element.textContent = message;
   element.classList.toggle('error', error);
+}
+
+function bookingTaskForm() {
+  return `<details class="writeback-booking-source" id="writeback-source">
+    <summary>从 iLog 原单创建订舱任务</summary>
+    <p class="ilog-help">沿用上方组织和编号。请填完整业务编号或船东提单号。系统只读取原单和补料，不会提交订舱。</p>
+    <form id="writeback-source-form" class="writeback-search" novalidate>
+      <div class="ilog-field">
+        <label for="writeback-source-pass">任务口令 ${required}</label>
+        <div class="ilog-secret">
+          <input id="writeback-source-pass" type="password" required minlength="10" maxlength="256" autocomplete="new-password"
+            spellcheck="false" aria-describedby="writeback-source-pass-error writeback-source-help writeback-source-level">
+          <button id="writeback-source-eye" type="button" aria-controls="writeback-source-pass" aria-label="显示口令" aria-pressed="false">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+              <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>
+              <path class="ilog-eye-slash" d="M3 3l18 18"/>
+            </svg>
+          </button>
+        </div>
+        <p class="ilog-error" id="writeback-source-pass-error" hidden></p>
+        <div class="ilog-strength">
+          <meter id="writeback-source-strength" min="0" max="4" value="0" low="2" high="3" optimum="4" aria-label="口令强度"></meter>
+          <span id="writeback-source-level">未输入口令</span>
+        </div>
+        <p class="ilog-help" id="writeback-source-help">设置 10 至 256 位独立口令，导入时需要再次输入。请勿使用登录密码。</p>
+      </div>
+      <button class="primary" type="submit">下载加密任务</button>
+    </form>
+    <p id="writeback-source-status" class="message writeback-message" role="status"></p>
+  </details>`;
 }
 
 export function fieldError(input, message) {

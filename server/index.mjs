@@ -17,12 +17,14 @@ import { ilogRegions, validateConnectionField } from "../assets/ilog-connection-
 import { createEbookingStore, ebookingRegions, EbookingStoreError } from "./ebooking-store.mjs";
 import { attemptCookie, cookieHeader, EbookingAuthError, ownerFor, readCookie, sessionCookie, validateSignIn } from "./ebooking-auth.mjs";
 
+import { lockPreviewDir, PreviewDirLockedError } from "./preview-lock.mjs";
+import { assistantVersion, siteVersion } from "./version.mjs";
+
 const projectRoot = fileURLToPath(new URL("../", import.meta.url));
 const connectionsPath = "/api/ilog/connections";
 const writebacksPath = "/api/ilog/writebacks";
 const feesPath = "/api/ilog/fees";
 const assistantPath = "/api/sitc/assistant";
-const assistantVersion = "0.8.20";
 const ebookingPath = "/api/ebooking";
 const assistantActions = new Map([
   ["connect", "open"], ["read", "readMaterials"], ["search", "search"], ["prepare", "prepare"],
@@ -277,6 +279,9 @@ async function ilogContext(request, options) {
     throw new ApiError(409, "e-booking 账号已变更，请重新核对当前账号。", undefined, "ebooking-account-changed");
   }
   const regions = [account.region, "HK"];
+  // Shanghai is an additional iLog organization, never a SITC login region.
+  // A company credential alone cannot grant a customer access to it.
+  if (options.shanghaiAccounts?.has(account.id.toLowerCase())) regions.push("SH");
   const scoped = store.forAccount(account.id, regions);
   const ebookingAccount = { id: account.id, sitcLoginId: account.sitcLoginId, region: account.region };
   const loginScope = preview ? {} : options.ilogSessions.get(account.id, request.headers.authorization);
@@ -295,7 +300,7 @@ async function ilogContext(request, options) {
 
 function checkIlogRegion(region, options) {
   if (options.scope && !options.scope.regions.includes(region)) {
-    throw new ApiError(403, "当前 e-booking 账号只能使用所属地区和嘉祥香港的 iLog 连接。");
+    throw new ApiError(403, "当前 e-booking 账号未获该 iLog 组织授权。");
   }
 }
 
@@ -517,7 +522,11 @@ async function handleEbooking(request, response, path, options) {
   if (!ebooking) throw new ApiError(404, "本站暂未启用 SITC 登录服务。", undefined, "ebooking-unavailable");
   const { store, sessions, auth } = ebooking;
   const parts = path.slice(ebookingPath.length + 1).split("/");
-  if (parts[0] === "session") return handleSignIn(request, response, parts, ebooking);
+  if (parts[0] === "session") {
+    response.setHeader("X-SITC-Site-Version", siteVersion);
+    response.setHeader("X-SITC-Assistant-Version", assistantVersion);
+    return handleSignIn(request, response, parts, ebooking);
+  }
   if (parts[0] !== "accounts") throw new ApiError(404, "找不到该 e-booking 接口。");
   // Each customer is signed in as one SITC account, and sees and uses only that account.
   const current = await auth.current(readCookie(request, sessionCookie));
@@ -679,11 +688,12 @@ async function handleWriteback(request, response, path, options) {
         item.bookingNo === row.bookingNo && item.masterBlNo === row.billNo && item.state !== "failed")) } : {}),
       voyageAvailable, principalsAvailable, preview: Boolean(preview),
       lookupAvailable: !preview && Boolean(ilogWriteback?.lookup),
+      ...(options.scope && !preview && ilogWriteback?.bookingSource ? { bookingSourceAvailable: true } : {}),
       instructionsAvailable: sourceAvailable && Boolean(ilogWriteback?.instructions),
     });
   }
   const action = path.slice(writebacksPath.length + 1);
-  if (!["read", "voyage", "principals", "preflight", "write", "reconcile", "lookup", ...instructionActions].includes(action)) {
+  if (!["read", "voyage", "principals", "preflight", "write", "reconcile", "lookup", "booking-source", ...instructionActions].includes(action)) {
     throw new ApiError(404, "找不到 iLog 回写操作。");
   }
   if (request.method !== "POST") throw new ApiError(405, "该接口不支持此请求方式。");
@@ -697,6 +707,17 @@ async function handleWriteback(request, response, path, options) {
   }
   const region = body.region;
   if (region !== undefined) checkIlogRegion(region, options);
+  if (action === "booking-source") {
+    if (preview || !options.scope || !ilogWriteback?.bookingSource)
+      throw new ApiError(409, "请在部署环境绑定 e-booking 账号后读取原单。");
+    const reference = typeof body.reference === "string" ? body.reference.trim().toUpperCase() : "";
+    if (!ilogRegions.includes(region) || !/^[A-Z0-9][A-Z0-9_./-]{0,63}$/.test(reference) ||
+        Object.keys(body).some(key => !["region", "reference", "password"].includes(key)))
+      throw new ApiError(422, "请选择已授权组织，输入完整的 iLog 业务编号或船东提单号。");
+    return sendJson(response, 200, await assistantCall(() => ilogWriteback.bookingSource({
+      region, reference, password: body.password, account: options.scope.ebookingAccount,
+    })));
+  }
   if (action === "lookup") {
     if (preview || !ilogWriteback?.lookup) throw new ApiError(409, "请在部署环境查询 iLog 原单。");
     if (!ilogRegions.includes(region)) throw new ApiError(422, "请选择 iLog 目标组织。");
@@ -937,6 +958,52 @@ function productionKey() {
   return Buffer.from(value, "base64");
 }
 
+// A startup failure whose message is safe to print: it names the cause, never a key or connection string.
+class StartupError extends Error {}
+
+async function claimPreviewDir(dir, address) {
+  try {
+    return await lockPreviewDir(dir, { address });
+  } catch (error) {
+    if (error instanceof PreviewDirLockedError) throw new StartupError(error.message, { cause: error });
+    throw new StartupError(`无法使用数据目录：${dir}（${error.code || error.name}）`, { cause: error });
+  }
+}
+
+function listenFailure(error, port) {
+  if (error.code === "EADDRINUSE") return `端口 ${port} 已被占用。请关闭占用它的程序，或设置其他 PORT。`;
+  if (error.code === "EACCES") return `没有权限使用端口 ${port}，请设置其他 PORT。`;
+  return `无法启动 HTTP 服务（${error.code || error.name}）。`;
+}
+
+// Binds the port once and lets it go, so a busy port stops startup before the database is opened.
+async function checkPort(port, host) {
+  const probe = createServer();
+  try {
+    await new Promise((resolve, reject) => probe.once("error", reject).listen(port, host, resolve));
+  } catch (error) {
+    throw new StartupError(listenFailure(error, port), { cause: error });
+  }
+  await new Promise(resolve => probe.close(resolve));
+}
+
+async function openStore({ connectionString, dataDir }, encryptionKey) {
+  const { openIlogStore } = await import("./ilog-store.mjs");
+  try {
+    return await openIlogStore({ connectionString, dataDir, encryptionKey });
+  } catch (error) {
+    if (dataDir) {
+      // PGlite reports problems with the local files and never sees the key.
+      const cause = error?.message || error?.code || error?.name || "未知错误";
+      throw new StartupError(`无法打开本地数据库：${dataDir}（${cause}）\n` +
+        "数据库文件可能已损坏或无法读写。处理前请先备份整个数据目录。", { cause: error });
+    }
+    // Database driver messages can repeat the host and user from DATABASE_URL, so only the code is shown.
+    throw new StartupError(`无法连接数据库${error?.code ? `（${error.code}）` : ""}，请检查 DATABASE_URL 和数据库服务。`,
+      { cause: error });
+  }
+}
+
 async function start() {
   const preview = process.argv.slice(2).includes("--preview");
   const host = process.env.HOST || "127.0.0.1";
@@ -951,58 +1018,68 @@ async function start() {
     supabasePublishableKey: requiredEnv("SUPABASE_PUBLISHABLE_KEY")
   };
   const previewDir = resolve(projectRoot, process.env.ILOG_PREVIEW_DIR || ".local-data");
-  const sitcBooking = createSitcBookingProvider(preview ? {} : {
-    baseUrl: process.env.SITC_BOOKING_API_URL?.trim(), apiKey: process.env.SITC_BOOKING_API_KEY?.trim(),
-    voyageSearch: process.env.SITC_BOOKING_VOYAGE_SEARCH === "1",
-  });
-  let assistantBrowser, ebookingSessions, ebookingAuth;
-  if (preview && process.env.SITC_LOCAL_ASSISTANT !== "0") {
-    const { createAssistantBrowser } = await import("./assistant-browser.mjs");
-    assistantBrowser = createAssistantBrowser({ dataDir: join(previewDir, "sitc-browser") });
-  }
-  const key = preview ? await loadPreviewKey(previewDir) : productionKey();
-  const { openIlogStore } = await import("./ilog-store.mjs");
-  const store = await openIlogStore({
-    connectionString: preview ? undefined : requiredEnv("DATABASE_URL"),
-    dataDir: preview ? join(previewDir, "ilog-db") : undefined,
-    encryptionKey: key
-  });
-  let ebooking;
-  if (assistantBrowser) {
-    const { createAssistantBrowser } = await import("./assistant-browser.mjs");
-    const { createEbookingSessions } = await import("./ebooking-sessions.mjs");
-    const ebookingStore = createEbookingStore(store.query, { encryptionKey: key });
-    // Each account's SITC page runs without a window; it is shown and operated inside SITC-JIAXIANG.
-    ebookingSessions = createEbookingSessions({
-      dataDir: join(previewDir, "ebooking"),
-      createBrowser: ({ dataDir, accountId, ownerId, loginId }) => createAssistantBrowser({
-        dataDir, headless: process.env.SITC_EBOOKING_HEADLESS !== "0", expectedLoginId: loginId, taskKey: key, resumeProfile: true,
-        aiConfig: { endpoint: process.env.SITC_ASSISTANT_AI_ENDPOINT, model: process.env.SITC_ASSISTANT_AI_MODEL,
-          apiKey: process.env.SITC_ASSISTANT_AI_API_KEY },
-        loadSession: () => ebookingStore.loadSession(ownerId, accountId),
-        saveSession: session => ebookingStore.saveSession(ownerId, accountId, session),
-        clearSession: () => ebookingStore.clearSession(ownerId, accountId),
-      }),
+  const displayHost = host.includes(":") ? `[${host}]` : host;
+  // Claim the data directory before anything in it is read or written: PGlite cannot keep a second
+  // process out of its database, and two processes writing to it corrupt it.
+  const lock = preview ? await claimPreviewDir(previewDir, `http://${displayHost}:${port}/`) : undefined;
+  let store, server, assistantBrowser, ebookingSessions, ebookingAuth;
+  try {
+    await checkPort(port, host);
+    const sitcBooking = createSitcBookingProvider(preview ? {} : {
+      baseUrl: process.env.SITC_BOOKING_API_URL?.trim(), apiKey: process.env.SITC_BOOKING_API_KEY?.trim(),
+      voyageSearch: process.env.SITC_BOOKING_VOYAGE_SEARCH === "1",
     });
-    const { createEbookingAuth } = await import("./ebooking-auth.mjs");
-    // Sign-in attempts use their own empty profiles, apart from every bound account's saved sign-in.
-    ebookingAuth = createEbookingAuth({
-      dataDir: join(previewDir, "ebooking"),
-      sessionStore: ebookingStore,
-      createBrowser: ({ dataDir, expectedLoginId, saveSession }) => createAssistantBrowser({
-        dataDir, headless: process.env.SITC_EBOOKING_HEADLESS !== "0", expectedLoginId, saveSession,
-      }),
-    });
-    ebooking = { store: ebookingStore, sessions: ebookingSessions, auth: ebookingAuth };
+    if (preview && process.env.SITC_LOCAL_ASSISTANT !== "0") {
+      const { createAssistantBrowser } = await import("./assistant-browser.mjs");
+      assistantBrowser = createAssistantBrowser({ dataDir: join(previewDir, "sitc-browser") });
+    }
+    const key = preview ? await loadPreviewKey(previewDir) : productionKey();
+    store = await openStore(preview ? { dataDir: join(previewDir, "ilog-db") } :
+      { connectionString: requiredEnv("DATABASE_URL") }, key);
+    let ebooking;
+    if (assistantBrowser) {
+      const { createAssistantBrowser } = await import("./assistant-browser.mjs");
+      const { createEbookingSessions } = await import("./ebooking-sessions.mjs");
+      const ebookingStore = createEbookingStore(store.query, { encryptionKey: key });
+      // Each account's SITC page runs without a window; it is shown and operated inside SITC-JIAXIANG.
+      ebookingSessions = createEbookingSessions({
+        dataDir: join(previewDir, "ebooking"),
+        createBrowser: ({ dataDir, accountId, ownerId, loginId }) => createAssistantBrowser({
+          dataDir, headless: process.env.SITC_EBOOKING_HEADLESS !== "0", expectedLoginId: loginId, taskKey: key, resumeProfile: true,
+          aiConfig: { endpoint: process.env.SITC_ASSISTANT_AI_ENDPOINT, model: process.env.SITC_ASSISTANT_AI_MODEL,
+            apiKey: process.env.SITC_ASSISTANT_AI_API_KEY },
+          loadSession: () => ebookingStore.loadSession(ownerId, accountId),
+          saveSession: session => ebookingStore.saveSession(ownerId, accountId, session),
+          clearSession: () => ebookingStore.clearSession(ownerId, accountId),
+        }),
+      });
+      const { createEbookingAuth } = await import("./ebooking-auth.mjs");
+      // Sign-in attempts use their own empty profiles, apart from every bound account's saved sign-in.
+      ebookingAuth = createEbookingAuth({
+        dataDir: join(previewDir, "ebooking"),
+        sessionStore: ebookingStore,
+        createBrowser: ({ dataDir, expectedLoginId, saveSession }) => createAssistantBrowser({
+          dataDir, headless: process.env.SITC_EBOOKING_HEADLESS !== "0", expectedLoginId, saveSession,
+        }),
+      });
+      ebooking = { store: ebookingStore, sessions: ebookingSessions, auth: ebookingAuth };
+    }
+    const shanghaiAccounts = new Set((process.env.ILOG_SH_EBOOKING_ACCOUNT_IDS || "").toLowerCase()
+      .split(",").map(id => id.trim()).filter(Boolean));
+    server = createIlogServer({ ...options, store, sitcBooking, assistantBrowser, ebooking, shanghaiAccounts, syncLive: true });
+  } catch (error) {
+    await store?.close().catch(() => {});
+    lock?.release();
+    throw error;
   }
-  const server = createIlogServer({ ...options, store, sitcBooking, assistantBrowser, ebooking, syncLive: true });
+  // Another program can still take the port between the check and here.
   server.once("error", async error => {
-    await store.close();
-    console.error(error.code === "EADDRINUSE" ? "端口已被占用，请设置其他 PORT。" : "无法启动 HTTP 服务。");
+    await store.close().catch(() => {});
+    lock?.release();
+    console.error(listenFailure(error, port));
     process.exitCode = 1;
   });
   server.listen(port, host, () => {
-    const displayHost = host.includes(":") ? `[${host}]` : host;
     const address = preview
       ? `http://${displayHost}:${port}/admin.html#settings`
       : `${options.publicOrigin}/admin.html?mode=cloud#settings`;
@@ -1015,6 +1092,9 @@ async function start() {
         await ebookingSessions?.closeAll();
         await ebookingAuth?.closeAll();
         await store.close();
+        // The database is closed, so another server may open it now. If closing failed, the lock
+        // stays until this process exits.
+        lock?.release();
       } catch {
         console.error("关闭数据库时发生错误。");
         process.exitCode = 1;
@@ -1023,12 +1103,15 @@ async function start() {
   }
 }
 
+const configErrorPrefixes = ["请设置 ", "PORT ", "ILOG_", "SITC_BOOKING_API_", "SUPABASE_URL ", "本地"];
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   start().catch(error => {
-    if (error.message.startsWith("请设置 ") || error.message.startsWith("PORT ") || error.message.startsWith("ILOG_") || error.message.startsWith("SITC_BOOKING_API_") || error.message.startsWith("SUPABASE_URL ") || error.message.startsWith("本地")) {
-      console.error(error.message);
+    const message = String(error?.message ?? "");
+    if (error instanceof StartupError || configErrorPrefixes.some(prefix => message.startsWith(prefix))) {
+      console.error(message);
     } else {
-      console.error("无法启动服务，请检查数据库连接和配置。");
+      console.error(`无法启动服务（${error?.code || error?.name || "未知错误"}），请检查配置后重试。`);
     }
     process.exitCode = 1;
   });

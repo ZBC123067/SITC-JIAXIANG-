@@ -23,6 +23,8 @@ export function createMockProvider({ submitResult, supplementResult, loseRespons
             voyage: '001N',
             etd: q.startDate,
             bookable: true,
+            status: 'Space',
+            bookingEnabled: true,
             viaCodes: q.transitPort ? [q.transitPort] : [],
           },
         ],

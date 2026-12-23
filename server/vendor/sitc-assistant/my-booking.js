@@ -35,13 +35,13 @@
       const indices=headers.map((label,i)=>columnMatches(key,label)?i:-1).filter(i=>i>=0);
       return indices.length===1?String(cells[indices[0]]||'').trim():'';
     };
-    const bill=value('bill'),time=value('siteCreatedAt');
+    const bill=siteNumber(value('bill')),time=value('siteCreatedAt');
     const pod=value('pod')||value('ports'),del=value('del');
     const portCode=port=>{const codes=String(port||'').match(/\b[A-Z]{2}[A-Z0-9]{3}\b/g)||[];return codes.length===1?codes[0]:'';};
     const destination=portCode(route?.delCode);
     const finalPod=!!destination&&portCode(pod)===destination&&(!del||portCode(del)===destination);
     const siteBookingNo=siteNumber(value('booking'));
-    return {siteBookingNo,...official(siteBookingNo),billOfLadingNo:/^[A-Z0-9][A-Z0-9\-/]{3,39}$/i.test(bill)&&! /^(BKSIT|EGBK)/i.test(bill)&&bill!==siteBookingNo?bill:'',
+    return {siteBookingNo,...official(siteBookingNo),billOfLadingNo:/^[A-Z0-9][A-Z0-9\-/]{3,39}$/i.test(bill)&&!/^(BKSIT|EGBK)/i.test(bill)&&!sameReference(bill,siteBookingNo)?bill:'',
       status:value('status'),remark:value('remark'),siteCreatedAt:/^\d{4}[-/]\d{2}[-/]\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)?$/.test(time)?time:'',
       routeName:value('routeName'),vessel:[value('vessel'),value('voyage')].filter(Boolean).join(' '),
       etd:value('etd')||value('originalEtd'),eta:finalPod?value('podEta'):'',containerText:value('containers'),
@@ -103,7 +103,7 @@
     const head=table?.querySelector('.el-table__header-wrapper thead tr');
     const headers=head?all(head,'th').map(th=>read(th.querySelector('.cell')||th)):[];
     const visibleRows=head?all(table,'.el-table__body-wrapper > table > tbody > tr.el-table__row').filter(visible):[];
-    if(ilog){
+    if(ilog||withElements){
       const recognized=['booking','status'].every(key=>headers.filter(label=>columnMatches(key,label)).length===1);
       if(!recognized)throw Error('无法识别「我的订舱」的订舱号和状态列表。');
       const empty=all(table,'.el-table__empty-text').some(el=>visible(el)&&/^(No Data|No Records|暂无数据|无数据)$/i.test(read(el)));
@@ -156,13 +156,13 @@
     if(matching.length!==1)return {ok:false,error:matching.length?'同一标识匹配多条记录，暂停关联。':'当前页面未找到明确对应的记录；请打开同票详情或列表。'};
     return {ok:true,record:matching[0]};
   }
-  function recordForIlogRow(row){
+  function recordForIlogRow(row,ids={}){
     const bill=siteNumber(row.billOfLadingNo);
     const billOfLadingNo=bill.toUpperCase()===row.siteBookingNo.toUpperCase()?'':bill;
     const {containerText}=row;
     // ShipmentCore reads quantity before equipment type. A list cell can show it in either order.
     const normalizedContainers=containerText.replace(/(^|[,;+、\n]\s*)(\d{2}[A-Z0-9]{2,3})\s*[x×*]\s*(\d+)(?=\s*(?:$|[,;+、\n]))/gi,'$1$3*$2');
-    return {...recordForRow({...row,billOfLadingNo,containerText:normalizedContainers},{}),containerText};
+    return {...recordForRow({...row,billOfLadingNo,containerText:normalizedContainers},ids),containerText};
   }
   function inputFor(form,key){
     const items=all(form,'.el-form-item').filter(el=>columns[key].some(a=>norm(a)===norm(read(el.querySelector('.el-form-item__label')))));
@@ -205,10 +205,9 @@
     }
     enter(input,value);
     const buttons=all(form,'button').filter(el=>visible(el)&&/^(查询|Search)$/i.test(read(el)));
-    const exactIlog=ilog&&withElements;
-    if(buttons.length!==1||!exactIlog&&buttons[0].disabled)throw Error('我的订舱查询栏未能识别。');
-    const busy=()=>listBusy(scope)||(ilog&&(buttons[0].disabled||
-      all(scope,'[aria-busy="true"].table-container-new,.table-container-new [aria-busy="true"]').some(visible)));
+    if(buttons.length!==1)throw Error('我的订舱查询栏未能识别。');
+    const busy=()=>listBusy(scope)||buttons[0].disabled||
+      all(scope,'[aria-busy="true"].table-container-new,.table-container-new [aria-busy="true"]').some(visible);
     const incomplete='我的订舱查询尚未完成。';
     await until(()=>!busy(),incomplete);
     const snapshot=()=>{
@@ -217,11 +216,11 @@
         throw Error('SITC 查询列表已变化，请重新查询本票。');
       }
       try{
-        const result=rows(scope,route,true,true);
-        return {result,signature:JSON.stringify(result.map(row=>row.data))};
+        const entries=rows(scope,route,ilog,true),data=entries.map(row=>row.data);
+        return {result:withElements?entries:data,signature:JSON.stringify(data)};
       }catch{return null;}
     };
-    const previous=exactIlog?snapshot():null;
+    const previous=snapshot();
     // Element UI can reuse unchanged table rows for successive server responses.
     // Observe the loading mask as well as result rows, including changes between polling ticks.
     let activity=false;
@@ -230,26 +229,22 @@
         const target=change.target.nodeType===1?change.target:change.target.parentElement;
         const loading=target?.closest('.el-loading-mask')||[...change.addedNodes,...change.removedNodes].some(n=>n.nodeType===1&&n.matches('.el-loading-mask'));
         const table=target?.closest('.el-table__body-wrapper');
-        const busyTransition=ilog&&change.type==='attributes'&&(
+        const busyTransition=change.type==='attributes'&&(
           change.attributeName==='aria-busy'&&(change.oldValue==='true'||target?.getAttribute('aria-busy')==='true')||
           change.attributeName==='disabled'&&target===buttons[0]||
           change.attributeName==='class'&&(/\bel-loading-parent--relative\b/.test(change.oldValue||'')||target?.classList?.contains('el-loading-parent--relative')));
-        if(loading||busyTransition||(table&&(!ilog||change.type!=='attributes')))activity=true;
+        if(loading||busyTransition||(table&&change.type!=='attributes'))activity=true;
       }
     });
-    observer.observe(scope,{childList:true,subtree:true,characterData:ilog,attributes:true,attributeOldValue:ilog,
-      attributeFilter:ilog?['style','class','aria-busy','disabled']:['style','class']});
+    observer.observe(scope,{childList:true,subtree:true,characterData:true,attributes:true,attributeOldValue:true,
+      attributeFilter:['style','class','aria-busy','disabled']});
     try{
       buttons[0].click();
       await until(()=>{
         if(activity||busy())return true;
-        const current=exactIlog&&previous?snapshot():null;
+        const current=previous?snapshot():null;
         return current&&current.signature!==previous.signature;
       },incomplete);
-      if(!exactIlog){
-        await until(()=>!busy(),incomplete);
-        return rows(scope,route,ilog,withElements);
-      }
       // A visible, unchanged result is not query evidence. Once the request starts,
       // wait for the result table to finish loading and settle before using its rows.
       let last=null,changedAt=0;
@@ -267,6 +262,20 @@
   async function lookup(expected){
     if(!isListPage())throw Error('请登录 SITC 后刷新号码。');
     if(!/^[A-Z0-9_-]{1,160}$/i.test(expected?.taskId||''))throw Error('缺少本票任务标记。');
+    // The DOM can still hold yesterday's blank B/L while the list redraws.
+    // A complete exact-number result can be verified independently of that view.
+    const ids=expected.identifiers||{};
+    const known=siteNumber(ids.siteBookingNo||ids.carrierBookingNo||'');
+    if(known&&!ids.draftId&&!expected.lookupReference){
+      const row=await findHistoryApiRow(known,'',{rejectDuplicates:true});
+      if(!isListPage())throw Error('SITC 查询列表已变化，请重新查询本票。');
+      const record=row&&recordFromHistoryApi(row,apiBookingStatus(row.status),ids);
+      if(record&&record.siteBookingNo===known){
+        if(!matches({...record,remark:apiText(row.remark)},expected))throw Error('当前结果与本票编号不一致，不能关联其他申请。');
+        if(record.source.recordIdentity.billOfLadingNo&&/^[A-Z0-9][A-Z0-9\-/]{3,39}$/i.test(record.billOfLadingNo)&&
+           !/^(?:DRAFT|草稿)$/i.test(record.status))return {ok:true,record};
+      }
+    }
     const form=await until(()=>listForms()[0],'请登录 SITC 后刷新号码。');
     const scope=form.closest('.app-container-sitc');
     const listMode=form.querySelector('i.el-icon-s-operation');
@@ -275,8 +284,8 @@
     // A manually supplied number only narrows this read. Keep the original
     // identifiers and task marker as the independent link to the booking.
     const hint=expected.lookupReference;
-    const ids=expected.identifiers||{},number=hint||ids.siteBookingNo||ids.carrierBookingNo||ids.billOfLadingNo;
-    const key=hint?(/^(EGBK|BKSIT)/i.test(hint)?'booking':'bill'):number?(ids.siteBookingNo||ids.carrierBookingNo?'booking':'bill'):'remark';
+    const number=hint||ids.siteBookingNo||ids.carrierBookingNo||ids.billOfLadingNo;
+    const key=hint?(expected.lookupWebsite||/^(EGBK|BKSIT)/i.test(hint)?'booking':'bill'):number?(ids.siteBookingNo||ids.carrierBookingNo?'booking':'bill'):'remark';
     const automaticLock=expected.trackingMode==='until-lock';
     const find=async (field,value,referenceDay)=>{
       const results=await search(scope,form,field,value,referenceDay,expected.route,automaticLock);
@@ -313,7 +322,7 @@
       return result?.success===true?result.data:null;
     }catch{return null;}
   }
-  async function findHistoryApiRow(bookingNo,billOfLadingNo,{byBill=false}={}){
+  async function findHistoryApiRow(bookingNo,billOfLadingNo,{byBill=false,rejectDuplicates=false}={}){
     const query={pol:'',pod:'',bkNo:byBill?'':bookingNo,etd:'',etdTo:'',currentPage:1,pageSize:100,blNo:byBill?billOfLadingNo:'',remark:'',status:'',vesselCode:'',
       vesselName:'',vesselNameCn:'',voyageNo:'',voyageLeg:'',createdFrom:'',createdTo:'',preLock:''};
     const data=await readSiteApi('/api/ebusiness/webBookingHeadCom/searhBookingHeadWebComHistory',{method:'POST',body:query});
@@ -322,6 +331,7 @@
       (total!=null&&Number(total)!==data.records.length)||
       (total==null&&data.records.length===query.pageSize))return null;
     const matches=data.records.filter(row=>row&&(byBill?sameReference(row.blNo,billOfLadingNo):sameReference(row.bkNo,bookingNo)));
+    if(rejectDuplicates&&matches.length>1)throw Error('我的订舱返回多条同票记录，请核对编号。');
     if(matches.length!==1)return null;
     const [row]=matches;
     if(billOfLadingNo&&!sameReference(row.blNo,billOfLadingNo))return null;
@@ -422,7 +432,7 @@
       'CHANGING','CANCELING','DRAFT','APPLYING','M/F LOCKED'];
     return /^\d+$/.test(status)?labels[Number(status)]||'':/^[a-z\u4e00-\u9fff][\w /\u4e00-\u9fff]{0,39}$/i.test(status)?status:'';
   }
-  function recordFromHistoryApi(row,status){
+  function recordFromHistoryApi(row,status,ids={}){
     const siteBookingNo=siteNumber(apiText(row?.bkNo));
     if(!siteBookingNo||!status)return null;
     const bill=siteNumber(apiText(row.blNo));
@@ -432,7 +442,7 @@
       remark:apiText(row.remark),siteCreatedAt:apiText(row.createTime),routeName:apiText(row.serviceLineCode||row.lane),
       latestEtd,originalEtd,vesselName,vesselCode:apiText(row.vesselCode),voyage,vessel:[vesselName,voyage].filter(Boolean).join(' '),
       etd:latestEtd||originalEtd,eta:'',containerText:apiText(row.crnt),
-      pol:apiText(row.pol),pod:apiText(row.pod),del:apiText(row.del)});
+      pol:apiText(row.pol),pod:apiText(row.pod),del:apiText(row.del)},ids);
   }
   function openIlogMaterials({data,element,index,table,bookingColumn,rowCount},{historyLookup=false,listUrl='',backgroundRead=false}={}){
     if(backgroundRead&&listUrl)return {detailUrl:listUrl};

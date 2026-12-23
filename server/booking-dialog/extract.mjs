@@ -114,7 +114,7 @@ function localDay(time, region, extra = 0) {
 }
 
 function dates(text, now, region) {
-  const m = text.match(/(?<!\d)(\d{4})[-./年](\d{1,2})[-./月](\d{1,2})(?:日|号)?(?!\d)|\b(\d{4})(\d\d)(\d\d)\b/);
+  const m = text.match(/(?<!\d)(\d{4})\s*[-./年]\s*(\d{1,2})\s*[-./月]\s*(\d{1,2})(?:\s*[日号])?(?!\d)|\b(\d{4})(\d\d)(\d\d)\b/);
   if (m) {
     const [year, month, day] = m.slice(m[1] ? 1 : 4);
     return [year, month.padStart(2, '0'), day.padStart(2, '0')].join('-');
@@ -123,7 +123,7 @@ function dates(text, now, region) {
   if (/明天|\btomorrow\b/i.test(text)) return localDay(now, region, 1);
   if (/后天/i.test(text)) return localDay(now, region, 2);
   if (/最近一班|最早一班|最快一班|\b(?:earliest|next available|asap)\b/i.test(text)) return 'earliest';
-  const short = text.match(/(\d{1,2})月(\d{1,2})[日号]?/);
+  const short = text.match(/(\d{1,2})\s*月\s*(\d{1,2})[日号]?/);
   if (short) {
     const today = localDay(now, region);
     const suffix = '-' + short[1].padStart(2, '0') + '-' + short[2].padStart(2, '0');
@@ -362,6 +362,9 @@ function tagged(line, state, set) {
   return true;
 }
 
+const perBox = /每个?(?:集装箱|柜|箱)|\/\s*(?:个?柜|箱|集装箱|containers?|boxes?|cntr)|\b(?:each|per\s+(?:container|box|cntr))\b/i;
+const perBoxNote = /^(?:按|是|指|为|算)?\s*(?:每个?(?:集装箱|柜|箱)(?:计算|算)?|each|per\s+(?:container|box|cntr))$/i;
+
 function splitParts(text) {
   // Keep punctuation in company suffixes and English dates. Treat labelled
   // fields on one line just like separate lines in a booking instruction.
@@ -396,6 +399,8 @@ export function extract(state, raw, now) {
     .replace(/(\d),(?=\d{3}(?:\D|$))/g, '$1')
     .trim();
   const parts = splitParts(text);
+  // A unit qualifier can be a separate clause, including a correction in a later message.
+  const unitCorrection = parts.some((part) => perBoxNote.test(part));
   const old = structuredClone(s);
   const written = new Set();
   const set = (path, value) => {
@@ -439,21 +444,15 @@ export function extract(state, raw, now) {
       p.match(
         /(?:毛重|净重|重量|货重|gross(?: weight)?|net weight|weight|g\.?w\.?)\s*(?:改为|改成|还是|为|是|:|to|is)?\s*(-?\d+(?:\.\d+)?)\s*(公斤|千克|吨|公吨|kgs?|kilograms?|mt|tonnes?|tons?|t\b)?/i
       ) || p.match(/(?:^|\s)(-?\d+(?:\.\d+)?)\s*(公斤|千克|吨|公吨|kgs?|kilograms?|mt|tonnes?|tons?|t\b)/i);
-    if (weight) {
-      if (
-        /每个?(?:集装箱|柜|箱)|\/\s*(?:个?柜|箱|集装箱|containers?|boxes?|cntr)|\b(?:each|per\s+(?:container|box|cntr))\b/i.test(
-          p
-        )
-      ) {
-        state.perBox = true;
-        set('fields.grossWeight', '');
-      } else {
-        const net =
-          /净重|net weight/i.test(p) ||
-          (asked.length === 1 && asked[0] === 'fields.netWeight' && !/毛重|gross|g\.?w\.?/i.test(p));
-        set(net ? 'fields.netWeight' : 'fields.grossWeight', numberKg(weight[1], weight[2]));
-        if (!net) state.perBox = false;
-      }
+    const boxWeight = perBox.test(p) && (weight || /\d+(?:\.\d+)?\s*(?:公斤|千克|公?吨|kg|mt|tons?|t\b)/i.test(p));
+    if (boxWeight || (weight && unitCorrection) || perBoxNote.test(p)) {
+      state.perBox = true;
+    } else if (weight) {
+      const net =
+        /净重|net weight/i.test(p) ||
+        (asked.length === 1 && asked[0] === 'fields.netWeight' && !/毛重|gross|g\.?w\.?/i.test(p));
+      set(net ? 'fields.netWeight' : 'fields.grossWeight', numberKg(weight[1], weight[2]));
+      if (!net) state.perBox = false;
     }
     const volume =
       p.match(/(?:总体积|体积|(?:total\s+)?volume)\s*(?:改为|改成|:|to|is)?\s*(\d+(?:\.\d+)?)/i) ||
@@ -536,10 +535,13 @@ export function extract(state, raw, now) {
       tagged(p, state, set);
   }
   const region = ports.resolve(s.fields.pol).port?.country || s.region;
+  if (state.perBox && !written.has('fields.grossWeight') && !/^\d+(?:\.\d+)?$/.test(text)) {
+    set('fields.grossWeight', '');
+  }
   for (const part of dateParts) {
     const day = dates(part, now, region);
     if (!day) continue;
-    if ((part.match(/\d{4}[-./年]\d{1,2}[-./月]\d{1,2}/g) || []).length > 1) state.uncertain = true;
+    if ((part.match(/\d{4}\s*[-./年]\s*\d{1,2}\s*[-./月]\s*\d{1,2}/g) || []).length > 1) state.uncertain = true;
     set('requested_etd', day);
   }
   addContainers(state, text, set);
@@ -559,8 +561,10 @@ export function extract(state, raw, now) {
     )
   ) {
     const [path] = asked;
-    if (['fields.grossWeight', 'fields.netWeight', 'fields.volume'].includes(path) && /^\d+(?:\.\d+)?$/.test(text))
+    if (['fields.grossWeight', 'fields.netWeight', 'fields.volume'].includes(path) && /^\d+(?:\.\d+)?$/.test(text)) {
       set(path, text);
+      if (path === 'fields.grossWeight') state.perBox = false;
+    }
     if (path === 'fields.packages' && /^\d+$/.test(text)) set(path, text);
     if (
       path === 'fields.commodity' &&

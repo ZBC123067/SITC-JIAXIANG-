@@ -81,7 +81,7 @@ function searchCriteria(input) {
   };
 }
 
-function normalizeAvailability(row) {
+export function normalizeAvailability(row) {
   const value = typeof row.status === 'number' ? String(row.status) : text(row.status, 20).toLowerCase();
   const status = carrierStatuses.get(value);
   if (status === 'no-space') return { availability: status, bookable: false };

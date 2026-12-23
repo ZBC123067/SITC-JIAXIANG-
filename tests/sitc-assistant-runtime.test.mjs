@@ -44,6 +44,22 @@ test('only the filling mode can reach the DOM, without accepting a save, submit,
   }
 });
 
+test('only zero net cargo weight can be read back as a blank SITC value', async () => {
+  const { ShipmentCore: core, SitcPortal: portal } = await loadRuntime();
+  const doc = core.parseText('POL: CNSHA\nPOD: IDJKT\nGross Weight: 500', { region: 'SH' });
+  for (const value of ['', '0', '0.000', 0, '123.45', '-1', '0 LBS', '0x0', '1.2.3']) {
+    doc.fields.netWeight = value;
+    const broken = core.validate(doc).some(issue => issue.path === 'fields.netWeight');
+    assert.equal(broken, ['-1', '0 LBS', '0x0', '1.2.3'].includes(value), String(value));
+  }
+  const check = (key, expected, value) => portal.verifyFieldWrites([{ key, expected, input: { value }, label: key }]);
+  assert.ok(check('netWeight', '0.000', ''));
+  assert.ok(check('netWeight', '0', '0.00'));
+  for (const args of [['netWeight', '5.50', ''], ['netWeight', '0', '5.50'], ['grossWeight', '0', '']]) {
+    assert.throws(() => check(...args), /回读不一致/);
+  }
+});
+
 async function loadScheduleRuntime(hasPermission = () => true) {
   return loadRuntime({
     location: new URL(schedulePage),

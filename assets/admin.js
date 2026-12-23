@@ -643,7 +643,7 @@
 
     const session = new AbortController();
     ilogSession = session;
-    import("./admin-ilog.js?v=20").then(({ mountIlogSettings }) => {
+    import("./admin-ilog.js?v=21").then(({ mountIlogSettings }) => {
       if (!session.signal.aborted) mountIlogSettings({ client, userId: user.id, signal: session.signal });
     }).catch(() => {
       if (session.signal.aborted) return;

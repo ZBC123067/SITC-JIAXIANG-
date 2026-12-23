@@ -7,7 +7,7 @@ import { createEbookingStore } from '../server/ebooking-store.mjs';
 import { openIlogStore } from '../server/ilog-store.mjs';
 import { createIlogServer } from '../server/index.mjs';
 
-async function fixture(t, sessions = {}) {
+async function fixture(t, sessions = {}, shanghaiAccounts = new Set()) {
   const encryptionKey = randomBytes(32);
   const store = await openIlogStore({ dataDir: 'memory://', encryptionKey });
   t.after(() => store.close());
@@ -16,7 +16,7 @@ async function fixture(t, sessions = {}) {
     sessionStore: accounts, dataDir: 'unused', createBrowser: () => assert.fail('Unexpected browser launch'),
   });
   const server = createIlogServer({
-    preview: true, store, ebooking: { store: accounts, auth, sessions },
+    preview: true, store, ebooking: { store: accounts, auth, sessions }, shanghaiAccounts,
     requestProvider: () => assert.fail('The preview must not contact iLog or SITC'),
   });
   server.listen(0, '127.0.0.1');
@@ -92,6 +92,28 @@ test('an account without a booking region chooses one before using iLog', async 
   }
   await accounts.update(user.owner, user.account.id, { revision: user.account.revision, region: 'MY' });
   assert.deepEqual((await request(user, 'connections')).regions, ['MY', 'HK']);
+});
+
+test('Shanghai is opt-in per account and revocation hides stored connections without deleting them', async t => {
+  const authorized = new Set();
+  const { signIn, request } = await fixture(t, {}, authorized);
+  const first = await signIn('ID.SH1', 'ID'), second = await signIn('ID.SH2', 'ID');
+  const action = 'connections/SH/connect';
+  const body = { account: 'test-SH' };
+  await request(first, action, { body, status: 403 });
+  authorized.add(first.account.id);
+  assert.deepEqual((await request(first, 'connections')).regions, ['ID', 'HK', 'SH']);
+  const { connection } = await request(first, action, { body });
+  assert.equal(connection.businessType, 'OFC');
+  assert.deepEqual((await request(second, 'connections')).regions, ['ID', 'HK']);
+  await request(second, action, { body, status: 403 });
+  await request(second, 'writebacks/booking-source', { body: { region: 'SH' }, status: 403 });
+  await request(first, 'writebacks/booking-source', { body: { region: 'SH' }, status: 409 });
+  authorized.clear();
+  assert.deepEqual((await request(first, 'connections')).connections, []);
+  await request(first, action, { body, status: 403 });
+  authorized.add(first.account.id);
+  assert.equal((await request(first, 'connections')).connections[0].revision, connection.revision);
 });
 
 test('e-booking iLog routes require a session and restrict each account to its own region and Hong Kong', async t => {

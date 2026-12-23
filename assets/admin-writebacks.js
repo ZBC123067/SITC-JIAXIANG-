@@ -141,7 +141,7 @@ export async function mountIlogWritebacks({ client, userId, historyOwner = userI
     }
     if (!action) {
       const current = value.ebookingAccount;
-      if (accountRegions(value).length !== 2 ||
+      if (!accountRegions(value).length ||
           (account && (current.id !== account.id || current.region !== account.region || current.sitcLoginId !== account.sitcLoginId)) ||
           (!client && historyOwner && historyOwner !== `sitc:${current.sitcLoginId.toUpperCase()}`)) {
         throw sessionError(409, '无法确认当前 e-booking 账号及所属地区，请重新登录后载入。');

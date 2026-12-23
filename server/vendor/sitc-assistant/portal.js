@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
   const KIND = 'SITC_ASSISTANT_V2';
-  const VERSION = '0.8.20';
+  const VERSION = '0.8.47';
   // SITC-JIAXIANG loads this module in its dedicated carrier-page browser world.
   const Core=typeof module==='object'&&module.exports?require('./core.js'):root.ShipmentCore;
   const BookingOptions=typeof module==='object'&&module.exports?require('./booking-options.js'):root.SitcBookingOptions;
@@ -21,6 +21,7 @@
     return /^\+?\d[\d -]*$/.test(phone)?phone.replace(/\D/g,''):'';
   }
   function bookingValueMatches(key,actual,expected){
+    if(key==='netWeight'&&!text(actual)&&fieldMatches(expected,'0'))return true;
     if(key==='hsCode'){
       const code=Core.normalizeHsCode(expected);
       return !!code&&Core.normalizeHsCode(actual)===code;
@@ -37,7 +38,8 @@
       return !!expectedGroup&&BookingOptions.resolve(path,text(actual).normalize('NFKC'))?.value===expectedGroup.value;
     }
     if(fieldMatches(actual,expected))return true;
-    const equivalents={flashPointUnit:[['C','℃','°C','摄氏度'],['F','℉','°F','华氏度']],
+    const equivalents={lineType:[['Feeder','支线'],['Ocean','干线']],
+      flashPointUnit:[['C','℃','°C','摄氏度'],['F','℉','°F','华氏度']],
       limitedQuantity:[['YES','Y','是','1'],['NO','N','否','0']],marinePollutant:[['YES','Y','是','1'],['NO','N','否','0']],
       contactType:[['TE','Tel','Telephone'],['EM','Email'],['FX','Fax']],
       direction:[['0','One Way','单程'],['1','Two Way','双程']],
@@ -147,8 +149,8 @@
   function createPlan(request, context, previousAttempt) {
     const {document:doc, route, mode='fill'} = request || {};
     const fillAvailable=request?.fillAvailable===true;
-    if (!['fill','draft','submit'].includes(mode)) throw Error('未知执行方式。');
-    if(fillAvailable&&mode==='submit')throw Error('已有字段预填仅支持填写或保存草稿。');
+    if (!['fill','submit'].includes(mode)) throw Error('未知执行方式。');
+    if(fillAvailable&&mode==='submit')throw Error('已有字段预填仅支持填写。');
     if (!doc?.fields || !route) throw Error('缺少资料或真实船期，请先选择运输方案。');
     if (!text(request.taskId)) throw Error('缺少任务号。');
     if (!context || !context.newBooking || context.kind !== 'NEW_BOOKING' || Object.values(context.identifiers || {}).some(Boolean)) throw Error('仅允许空白新建表单；已有或现有记录禁止修改。');
@@ -157,6 +159,8 @@
     if (previousAttempt) throw Error('本票已有保存尝试，须先查单核实；禁止重复保存。');
     if (route.evidence?.source !== 'sitc-visible' || !route.evidence.url || !route.evidence.observedAt || !route.bookable) throw Error('路线缺少真实可订船期的可见页面来源。');
     const f = doc.fields,transfer=route.mode==='TRANSFER';
+    if(!transfer&&text(doc.routing?.providedPOT)&&Core.transferPortNames(doc.routing.providedPOT).length>1)
+      throw Error('托书有多个中转港，请按中转模式重新查询船期。');
     const intent=searchIntent(doc),query=route.evidence.query||{};
     if (!intentMatchesPort(intent.pod,route.delCode||route.podCode,query.pod)) throw Error('客户最终 POD 与实际查询目的地及运输方案不符，请重新查询。');
     if (!intentMatchesPort(intent.pol,route.polCode,query.pol)) throw Error('客户 POL 与实际查询起运港及运输方案不符，请重新查询。');
@@ -180,7 +184,25 @@
     const letterVessel=text(request.letterVessel),requireExactLetterVessel=request.requireExactLetterVessel===true;
     if(requireExactLetterVessel&&(!transfer||!/\s+\S*\d\S*$/.test(letterVessel)||vesselKey(letterVessel)!==vesselKey(route.vessel)))
       throw Error('自动中转需要与托书船名航次完整一致的船期。');
+    const firstLeg=route.evidence.firstLeg;
+    if(context.podEtaFromFirstLeg){
+      if(!firstLeg||doc.region!=='ID'||!Core.matchesFirstLegPodEta(firstLeg,context))
+        throw Error('请在原订舱明细复核表头日期。');
+      if(mode==='submit')throw Error(Core.firstLegArrivalNotice(context));
+    }
+    if(firstLeg&&(!transfer||!requireExactLetterVessel||!context.transfer||context.openedTaskId!==request.taskId||
+       firstLeg.mode!=='DIRECT'||!firstLeg.bookable||firstLeg.evidence?.source!=='sitc-visible'||
+       !firstLeg.evidence.rowSignature||firstLeg.evidence.rowSignature!==route.evidence.rowSignature||
+       firstLeg.etd!==route.etd||!equal(firstLeg.vessel,route.vessel)||!equal(firstLeg.polCode,route.polCode)||
+       !equal(firstLeg.podCode,firstLeg.delCode)||equal(firstLeg.delCode,route.delCode)||
+       !route.legs?.length||!matchesSelectedFirstLeg(firstLeg,route.legs[0])||
+       request.letterEtd&&request.letterEtd!==firstLeg.etd))
+      throw Error('首程表单与本票不一致，请核对船名航次、开航日和最终交货地。');
     const plan={ taskId:request.taskId, mode, fillAvailable, document:clone(doc), route:clone(route), ports:{pol:route.polCode,pod:route.podCode,del:route.delCode||route.podCode,por}, transfer, porRequired, testOnly:isTest(request), attachments:request.attachments||[], letterVessel,requireExactLetterVessel };
+    // ETD on a selected through service is not necessarily a customer instruction.
+    // Only a confirmed undated letter with a full first voyage may use a later ETD.
+    plan.allowFirstLegDateShift=!firstLeg&&transfer&&request.allowFirstLegDateShift===true&&request.letterEtd===''&&
+      !text(f.etdRaw)&&!!Core.completeVesselVoyage(letterVessel);
     if(doc.region==='TH'&&Core.sectionEnabled(doc,'dg'))Core.applyCargoClassification(plan.document);
     Core.normalizeBookingCargo(plan.document);
     Core.applyIndonesiaCommodityName(plan.document);
@@ -307,6 +329,7 @@
       if(explicit&&!equal(por,explicit))throw Error('POR 接货地与所选泰国服务不符。');
       const pot=text(scheduleQuery.pot??doc.routing?.providedPOT);
       if(pot&&mode!=='TRANSFER')throw Error('已提供中转港 POT，请选择中转。');
+      if(pot&&Core.transferPortNames(pot).length>1)throw Error('船期筛选只能选一个中转港。多个中转港请按顺序填入托书中转港。');
       if(pot)intent.pot=pot;
       intent.modes=[mode];intent.por=por;
     }
@@ -320,7 +343,11 @@
     return false;
   }
   // A Vue leave transition never finishes in a background tab, so a closed dialog or dropdown stays in the page with a *-leave-active class.
-  const visible = el => !!el && !!el.getClientRects().length && root.getComputedStyle(el).visibility !== 'hidden' && root.getComputedStyle(el).display !== 'none' && !leaving(el);
+  function visible(el){
+    if(!el||!el.getClientRects().length)return false;
+    const style=root.getComputedStyle(el);
+    return style.visibility!=='hidden'&&style.display!=='none'&&!leaving(el);
+  }
   const all = (selector, scope=root.document) => scope ? [...scope.querySelectorAll(selector)] : [];
   const value = el => el?.isContentEditable ? text(el.innerText) : text(el?.value ?? el?.textContent);
   const delay = ms => new Promise(resolve=>setTimeout(resolve,ms));
@@ -332,18 +359,27 @@
   const searchButtons = scope => namedButtons(['Search','查询'],scope);
   function unique(items,message) { if(items.length!==1)throw Error(message);return items[0]; }
   function form() {
-    const forms=all('form').filter(el=>visible(el)&&all('label',el).some(l=>LABELS.vessel.some(alias=>equal(l.textContent,alias)))&&!all('label',el).some(l=>['Start Date','起始时间'].some(alias=>equal(l.textContent,alias))));
+    const forms=all('form').filter(el=>{
+      if(!visible(el))return false;
+      const labels=all('label',el);
+      return labels.some(l=>LABELS.vessel.some(alias=>equal(l.textContent,alias)))&&
+        !labels.some(l=>['Start Date','起始时间'].some(alias=>equal(l.textContent,alias)));
+    });
     return forms.length===1?forms[0]:null;
   }
   function formItems(scope=form()) { return all('.el-form-item',scope).filter(visible); }
-  function findItem(aliases,scope=form(),optional=false) {
-    const matches=formItems(scope).filter(el=>aliases.some(a=>equal(el.querySelector('label')?.textContent,a)));
+  const itemLabel=item=>text(item.querySelector('label')?.textContent);
+  function findItem(aliases,scope=form(),optional=false,items=all('.el-form-item',scope)) {
+    // Reading layout for every unrelated field after a write forces a full
+    // reflow. Match label text first and check visibility only for candidates.
+    const names=aliases.map(norm);
+    const matches=items.filter(el=>names.includes(norm(itemLabel(el)))&&visible(el));
     if(optional&&!matches.length)return null;
     return unique(matches,`网页字段 ${aliases.join('/')} 不存在或定位不唯一，停止操作。`);
   }
-  function transferControl(scope) {
-    const item=findItem(LABELS.transfer,scope,true);
-    const labeled=all('label',scope).filter(label=>visible(label)&&LABELS.transfer.some(name=>equal(label.textContent,name)))
+  function transferControl(scope,items) {
+    const item=findItem(LABELS.transfer,scope,true,items);
+    const labeled=all('label',scope).filter(label=>LABELS.transfer.some(name=>equal(label.textContent,name))&&visible(label))
       .flatMap(label=>all('input[type="checkbox"]',label));
     const matches=[...new Set([...all('input[type="checkbox"]',item),...labeled])];
     return matches.length===1?matches[0]:null;
@@ -356,13 +392,22 @@
     return codes.length===1?codes[0]:inputs.length===1?inputs[0]:null;
   }
   const bookingPortKeys=['pol','pod','por','del'];
+  const labeledInputs=item=>all('input:not([type="password"]):not([type="hidden"]),textarea,select',item).filter(visible);
+  const inLegTable=item=>!!item.closest?.('table,.el-table');
   function field(key,scope=form(),optional=false) { const item=findItem(LABELS[key]||[key],scope,optional); return item?inputFor(item):null; }
-  function labeledValues(scope) {
+  const portLabels=new Set(bookingPortKeys.flatMap(key=>LABELS[key]).map(norm));
+  const dateLabels=new Set([...LABELS.etd,...LABELS.podEta,...LABELS.eta].map(norm));
+  const scheduleLabels=new Set(['applicationNo','carrierBookingNo','billOfLadingNo','status','remark',
+    ...bookingPortKeys,'vessel','etd','eta','podEta','transfer'].flatMap(key=>LABELS[key]).map(norm));
+  function labeledValues(scope,items=all('.el-form-item',scope),allowed) {
     const values={};
-    for(const item of formItems(scope)) {
-      const label=text(item.querySelector('label')?.textContent), inputs=all('input:not([type="password"]):not([type="hidden"]),textarea,select',item).filter(visible);
-      const port=bookingPortKeys.some(key=>LABELS[key].some(alias=>equal(alias,label)));
-      const control=port?bookingPortInput(inputs):inputs.length===1?inputs[0]:null;
+    for(const item of items) {
+      const label=itemLabel(item),key=norm(label);
+      if(!label||allowed&&!allowed.has(key)||!visible(item))continue;
+      // Transfer rows can use the same Chinese date labels as the header.
+      if(dateLabels.has(key)&&inLegTable(item))continue;
+      const inputs=labeledInputs(item);
+      const control=portLabels.has(key)?bookingPortInput(inputs):inputs.length===1?inputs[0]:null;
       if(label&&control) values[label]=value(control);
       else if(label&&!inputs.length){
         const editors=all('[contenteditable="true"]',item).filter(visible),content=item.querySelector('.el-form-item__content');
@@ -374,28 +419,44 @@
     return values;
   }
   function pageSource() { return {url:root.location?.href||'',observedAt:new Date().toISOString()}; }
-  function requiredItems(scope=form()) {
-    return formItems(scope).filter(el=>el.classList.contains('is-required')||el.classList.contains('is-error')||all('[required],[aria-required="true"]',el).length);
+  function requiredItems(scope=form(),items=all('.el-form-item',scope)) {
+    return items.filter(el=>(el.classList.contains('is-required')||el.classList.contains('is-error')||all('[required],[aria-required="true"]',el).length)&&visible(el));
   }
   function requiredFields(scope=form()) {
     return requiredItems(scope).map(el=>text(el.querySelector('label')?.textContent)||'(无标签必填控件)');
   }
-  function requiredDescriptor(label,{dg=false}={}) {
-    if(equal(label,'MSDS'))return {label,kind:'attachment',attachmentKind:'MSDS',path:'attachments.msds'};
+  // Only index the fixed label vocabulary. Required state, inputs and values
+  // are always read from the current form. First alias wins, including Size(CBM).
+  function descriptorPaths(){
     const special={unNo:LABELS.unNo,imoClass:LABELS.imoClass,packageGroup:LABELS.packageGroup,properShippingName:LABELS.properShippingName,chemicalName:LABELS.chemicalName,emsCode:LABELS.emsCode,emergencyTel:LABELS.emergencyTel,quantity:LABELS.quantity,grossWeight:['Gross Weight(KGS)','Gross Weight'],netWeight:['Net Weight(KGS)','Net Weight'],packageType:LABELS.packageType,packageDesc:LABELS.packageDesc,packagingCode:LABELS.packagingCode,casNo:LABELS.casNo,size:LABELS.size,contactName:LABELS.contactName,contactNumber:LABELS.contactNumber,contactType:LABELS.contactType,limitedQuantity:LABELS.limitedQuantity};
     const dedicated=new Set(['unNo','imoClass','packageGroup','properShippingName','chemicalName','emsCode','emergencyTel','packagingCode','casNo','contactName','contactNumber','contactType','limitedQuantity']);
-    const dgKey=Object.keys(special).find(key=>(dg||dedicated.has(key))&&special[key].some(alias=>equal(alias,label)));
-    if(dgKey)return {label,path:'cargo.dg.*.'+dgKey};
-    const key=Object.keys(LABELS).find(k=>LABELS[k].some(a=>equal(a,label)));
     const base=new Set(['actualShipper','bookingParty','transportTerms','payType','billType','freeTime','commodity','commodityName','shippingMark','packages','packageType','packageDesc','grossWeight','netWeight','volume','hsCode','remark','priceRemark','vessel','etd']);
     const reefer=new Set(['temperature','temperatureDegree','ventilationMode','ventilation','ventilationUnit','humidity','humidityControl','precooling','drainHole','equipmentRequirements']);
     const custom={por:'routing.providedPOR',pol:'route.polCode',pod:'route.podCode',del:'route.delCode',eta:'route.eta',transfer:'route.mode',containerType:'containers.0.type',quantity:'containers.0.quantity',cargoType:'cargo.type',shipperName:'fields.shipper',shipperAddress:'fields.shipper',consigneeName:'fields.consignee',consigneeAddress:'fields.consignee',notifyName:'fields.notify',notifyAddress:'fields.notify'};
-    const path=base.has(key)?'fields.'+key:reefer.has(key)?'cargo.reefer.'+key:custom[key];
+    const normal=new Map(),dangerous=new Map();
+    for(const [key,names] of Object.entries(special)){
+      for(const name of names){
+        const alias=norm(name),path='cargo.dg.*.'+key;
+        if(!dangerous.has(alias))dangerous.set(alias,path);
+        if(dedicated.has(key)&&!normal.has(alias))normal.set(alias,path);
+      }
+    }
+    for(const [key,names] of Object.entries(LABELS)){
+      const path=base.has(key)?'fields.'+key:reefer.has(key)?'cargo.reefer.'+key:custom[key];
+      for(const name of names)if(!normal.has(norm(name)))normal.set(norm(name),path);
+    }
+    return {normal,dangerous};
+  }
+  const fieldPaths=descriptorPaths();
+  function requiredDescriptor(label,{dg=false}={}) {
+    const alias=norm(label);
+    if(alias==='MSDS')return {label,kind:'attachment',attachmentKind:'MSDS',path:'attachments.msds'};
+    const path=(dg&&fieldPaths.dangerous.get(alias))||fieldPaths.normal.get(alias);
     return path?{label,path}:{label,kind:'unknown'};
   }
   const requiredControls=item=>all('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]),textarea,select,[contenteditable="true"]',item).filter(visible);
   const containerColumns={containerType:'type',quantity:'quantity',cargoType:'cargoType'};
-  const legColumns={from:['Port From','起始港'],to:['Port To','抵达港'],etd:['Sailling Date','开航时间'],eta:['To ETA','抵港时间'],voyageLeg:['Voyage Leg','航段']};
+  const legColumns={from:['Port From','起始港'],to:['Port To','抵达港'],etd:['Sailling Date','Sailing Date','开航时间'],eta:['To ETA','抵港时间'],voyageLeg:['Voyage Leg','航段']};
   const requiredLegColumns=[['Trip No','程次'],['Line Type','干支线'],['Lane','航线'],['Vessel Code','船舶代码'],['Vessel Name','船舶名称'],['Voyage No','航次'],legColumns.voyageLeg,legColumns.from,legColumns.to,['Carrier','承运人']];
   const matchingLabel=(label,aliases)=>[].concat(aliases).some(alias=>equal(label,alias));
   const hasHeaders=(headers,columns)=>columns.every(aliases=>headers.some(header=>matchingLabel(header,aliases)));
@@ -470,25 +531,37 @@
       /^(?:fields|cargo\.reefer|route|routing)\./.test(descriptor.path||'')?descriptor.path:undefined;
     return {path,label:descriptor.label,message:'SITC 必填 · '+descriptor.label};
   }
-  function inspectPage() {
+  function inspectPage({scheduleOnly=false}={}) {
     if(!root.document)return {kind:'UNAVAILABLE',newBooking:false,identifiers:{},requiredFields:[],defaults:{}};
     if(all('input[type="password"]').some(visible))return {kind:'LOGIN_REQUIRED',newBooking:false,identifiers:{},requiredFields:[],defaults:{}};
     if(MyBooking.isListPage())return {kind:'BOOKING_LIST',newBooking:false,identifiers:{},requiredFields:[],defaults:{},url:root.location.href};
     const current=form();
     if(!current)return {kind:searchForm()?'SCHEDULE_SEARCH':bookingTables().length?'BOOKING_LIST':'UNSUPPORTED',newBooking:false,identifiers:{},requiredFields:[],defaults:{},url:root.location?.href||''};
-    const values=labeledValues(current),read=key=>readValues(values,LABELS[key]);
+    // This list is local to one synchronous read. Never keep controls across
+    // a write, a Vue update or the next pre-save verification.
+    const items=all('.el-form-item',current);
+    const values=labeledValues(current,items,scheduleOnly?scheduleLabels:ALL_LABELS),read=key=>readValues(values,LABELS[key]);
     const detailId=bookingDetailId(root.location?.href),draft=visibleDraftStatus();
     const identifiers={applicationNo:read('applicationNo'),carrierBookingNo:read('carrierBookingNo'),billOfLadingNo:read('billOfLadingNo'),...(detailId&&draft?{draftId:detailId}:{})};
     // Any identifier, even an unknown future format, prevents writing existing records.
     const hasRecordId=bookingDetailParams(root.location?.href)?.getAll('id').some(text);
     const newBooking=namedButtons(SAVE_BUTTONS.draft).length===1&&!hasRecordId&&!draft&&!Object.values(identifiers).some(Boolean)&&!read('status');
-    const check=transferControl(current);
-    const required=requiredItems(current).map(descriptorForItem),defaults={por:read('por'),billType:read('billType'),freeTime:read('freeTime')};
-    for(const [label,currentValue]of Object.entries(values)){const descriptor=requiredDescriptor(label);if(descriptor.path&&!descriptor.path.includes('*')&&!descriptor.kind&&currentValue)defaults[descriptor.path]=currentValue;}
+    const check=transferControl(current,items);
+    const required=scheduleOnly?[]:requiredItems(current,items).map(descriptorForItem);
+    const defaults=scheduleOnly?{}:{por:read('por'),billType:read('billType'),freeTime:read('freeTime')};
+    if(!scheduleOnly)for(const [label,currentValue]of Object.entries(values)){const descriptor=requiredDescriptor(label);if(descriptor.path&&!descriptor.path.includes('*')&&!descriptor.kind&&currentValue)defaults[descriptor.path]=currentValue;}
     const transferLegs=readTransferLegs(current),transfer=check?check.checked:transferLegs.length>=2?true:null;
     const taskMarkers=MyBooking.taskMarkers(read('remark'));
     const openedTaskId=openedSchedule?.form===current&&openedSchedule.url===root.location.href?openedSchedule.taskId:'';
-    return {kind:newBooking?'NEW_BOOKING':'EXISTING_BOOKING',newBooking,accountHint:'当前员工会话',vessel:read('vessel'),etd:read('etd'),eta:finalEta(values),podEta:read('podEta'),pol:read('pol'),pod:read('pod'),por:read('por'),del:read('del'),transfer,transferLegs:transfer?transferLegs:[],requiredFields:required,requiredFieldLabels:required.map(x=>x.label),defaults,identifiers,taskMarkers,openedTaskId,url:root.location.href};
+    const page={kind:newBooking?'NEW_BOOKING':'EXISTING_BOOKING',newBooking,accountHint:'当前员工会话',vessel:read('vessel'),etd:read('etd'),eta:finalEta(values),podEta:read('podEta'),pol:read('pol'),pod:read('pod'),por:read('por'),del:read('del'),transfer,transferLegs:transfer?transferLegs:[],requiredFields:required,requiredFieldLabels:required.map(x=>x.label),defaults,identifiers,taskMarkers,openedTaskId,url:root.location.href};
+    if(newBooking&&page.transferLegs.length>=2){
+      const prepared=openedSchedule?.preparedItinerary;
+      if(prepared?.lockedPodEta&&isLockedFirstArrival(page,openedSchedule,prepared,items))
+        page.podEtaFromFirstLeg=true;
+      const warnings=transferDateConflicts(page);
+      if(warnings.length)page.transferDateWarnings=warnings;
+    }
+    return page;
   }
   function setText(input,expected,blur=true) {
     if(!input)throw Error('网页缺少目标输入框。');
@@ -727,7 +800,7 @@
     const item=unique(items,`SITC 查询字段 ${aliases[0]} 缺失或不唯一。`);
     const inputs=all('input:not([type="hidden"]),textarea,select,[contenteditable="true"]',item)
       .filter(input=>visible(input)&&!['radio','checkbox'].includes(input.type));
-    const dateInputs=aliases===SEARCH.date?inputs.filter(input=>input.closest?.('.el-date-editor')):[];
+    const dateInputs=aliases.includes('Start Date')?inputs.filter(input=>input.closest?.('.el-date-editor')):[];
     const fields=dateInputs.length?dateInputs:inputs.filter(input=>!input.classList.contains('el-select__input'));
     return unique(fields.length?fields:inputs,`SITC 查询字段 ${aliases[0]} 的输入框不唯一。`);
   }
@@ -756,33 +829,63 @@
   function tableHeaders(table) { return all('thead tr',table)[0] ? all('th',all('thead tr',table)[0]).map(h=>text(h.textContent)) : []; }
   function bodyRows(table) { return all('tbody tr',table).filter(visible); }
   function rowValues(table,row) { const headers=tableHeaders(table),cells=all('td',row);return Object.fromEntries(headers.map((h,i)=>[h,text(cells[i]?.innerText||cells[i]?.textContent)])); }
+  // Compare times only at the same port. SITC can show a day in the list
+  // and a local time including seconds in the confirmed row.
+  function legDates(departure,arrival){
+    const dates={};
+    for(const [key,raw] of [['etd',departure],['eta',arrival]]){
+      const stamp=text(raw),match=/^(\d{4}-\d\d-\d\d)(?:[ T]([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?)?$/.exec(stamp);
+      dates[key]=match?.[1]||'';
+      if(match?.[2])dates[key+'Time']=match[2]+':'+match[3]+':'+(match[4]||'00');
+    }
+    return dates;
+  }
+  // Rows may be re-rendered when SITC renumbers them. Keep proof of an
+  // explicit midnight only for the same sailing and the same unsaved form.
+  const midnightArrivals=new WeakMap();
+  // A date in the page controls cannot by itself prove that SITC supplied
+  // it. Retain its origin only on the same form with the same three legs.
+  const estimatedFeeders=new WeakMap();
+  const arrivalKey=leg=>JSON.stringify([leg.from,leg.to,leg.vessel,leg.etd,leg.eta]);
   function readTransferLegs(scope) {
     const tables=all('.el-table,table',scope).filter(table=>
       visible(table)&&!table.parentElement?.closest?.('.el-table')&&
       hasHeaders(scheduleHeaders(table),Object.values(legColumns)));
     if(tables.length!==1)return [];
     const table=tables[0],headers=scheduleHeaders(table);
-    return scheduleRows(table).map(row=>{
+    const legs=scheduleRows(table).map(row=>{
       const cells=all('td',row);
-      return Object.fromEntries(['from','to','etd','eta'].map(key=>{
-        const cell=cells[headers.findIndex(header=>matchingLabel(header,legColumns[key]))];
-        const inputs=all('input:not([type="hidden"])',cell).filter(visible);
-        const input=key==='from'||key==='to'?bookingPortInput(inputs):inputs.length===1?inputs[0]:null;
-        const current=value(input);
-        return [key,key==='etd'||key==='eta'?current.slice(0,10):current];
-      }));
+      const read=key=>value(legInput(headers,cells,key));
+      const leg={from:read('from'),to:read('to'),...legDates(read('etd'),read('eta'))};
+      // A date-only ETA must be entered as midnight in this editor. It cannot
+      // establish a same-day connection on a later read of the form.
+      if(headers.some(header=>matchingLabel(header,vesselNameLabels))){
+        const sailing=readLegVessel(headers,cells);
+        leg.vessel=sailing.vvl;
+        if(sailing.feeder)Object.assign(leg,{feeder:true,carrier:sailing.carrier,vessel:'T/S'});
+      }
+      if(leg.etaTime==='00:00:00'&&!midnightArrivals.get(scope)?.has(arrivalKey(leg)))delete leg.etaTime;
+      return leg;
     });
+    if(legs[2]?.feeder&&estimatedFeeders.has(scope)&&estimatedFeeders.get(scope)===JSON.stringify(legs.slice(0,3)))
+      legs[2].estimatedDates=true;
+    return legs;
   }
   function sameTransferLegs(actual,selected) {
     return Array.isArray(actual)&&actual.length===selected.length&&actual.every((leg,index)=>
-      ['from','to','etd','eta'].every(key=>equal(leg[key],selected[index][key])));
+      ['from','to'].every(key=>equal(leg[key],selected[index][key]))&&
+      ['etd','eta'].every(key=>equal(leg[key],selected[index][key])||
+        selected[index].feeder&&!leg[key]&&!selected[index][key])&&
+      (!selected[index].feeder||leg.feeder===true&&leg.carrier===selected[index].carrier)&&
+      ['vessel','etdTime','etaTime'].every(key=>!selected[index][key]||leg[key]===selected[index][key]));
   }
   function draftTransferTimes(scope,values,route) {
     const legs=readTransferLegs(scope),first=legs[0],last=legs.at(-1);
     if(!first||!sameTransferLegs(legs,route.legs))return null;
     if(![['pol',route.polCode],['pod',route.podCode],['por',route.porCode],['del',route.delCode]]
       .every(([key,expected])=>equal(readValues(values,LABELS[key]),expected)))return null;
-    return {etd:first.etd,eta:last.eta,headerEtd:readValues(values,LABELS.etd)};
+    return {etd:first.etd,eta:last.eta,headerEtd:readValues(values,LABELS.etd),
+      headerPodEta:readValues(values,LABELS.podEta),legPodEta:legs.find(leg=>leg.to===route.podCode)?.eta};
   }
   function scheduleHeaders(table) {
     const mainHeader = all('.el-table__header-wrapper', table).find(visible);
@@ -1402,8 +1505,11 @@
   function freshSearchError(message){
     return Object.assign(Error(message),{code:'FRESH_SEARCH_REQUIRED'});
   }
-  function missingRouteFields(context,route){
+  function missingRouteFields(context,route,firstLegOnly=false){
     const fields={pol:'装货港',pod:'卸货港',del:'目的港',vessel:'船名航次',etd:'开航时间'};
+    // A direct first leg may not populate DEL until the onward rows exist.
+    // The completed transfer must still pass the normal DEL check before fill.
+    if(firstLegOnly&&route.mode==='DIRECT')delete fields.del;
     const missing=Object.entries(fields).filter(([key])=>!context[key]).map(([,label])=>label);
     if(route.mode==='TRANSFER'&&context.pod&&equal(route.podCode,route.delCode)&&!equal(context.pod,route.podCode)){
       const legs=context.transferLegs;
@@ -1422,20 +1528,22 @@
       if(selection.form&&(selection.form!==currentForm||selection.url!==current.url))throw freshSearchError('SITC 已切换到另一张订舱明细。');
       if(current.taskMarkers.some(id=>!fieldMatches(id,selection.taskId)))throw freshSearchError('当前订舱明细已有其他资料的任务号。');
       selection.form=currentForm;selection.url=current.url;
-      return missingRouteFields(current,selection.entry.route).length?null:{...current,openedTaskId:selection.taskId};
+      return missingRouteFields(current,selection.entry.route,selection.firstLegOnly).length?null:{...current,openedTaskId:selection.taskId};
     },'网站尚未打开新建订舱表单，或表单航线仍未加载完成',12000).catch(error=>{
       if(error.code||pending?.kind!=='NEW_BOOKING')throw error;
-      throw Error('已打开订舱明细，但 SITC 尚未回读：'+missingRouteFields(pending,selection.entry.route).join('、')+'。');
+      throw Error('已打开订舱明细，但 SITC 尚未回读：'+missingRouteFields(pending,selection.entry.route,selection.firstLegOnly).join('、')+'。');
     });
   }
-  async function selectSchedule(route,taskId) {
+  async function selectSchedule(route,taskId,firstLegOnly=false) {
     try {
       const page=inspectPage();
       if(!['NEW_BOOKING','SCHEDULE_SEARCH'].includes(page.kind))throw Error('请在 SITC 船期查询页或本票新建订舱明细中选择航次。');
       const known=schedules.get(route?.id);
       if(!known||JSON.stringify(stable(known.route))!==JSON.stringify(stable(route)))throw freshSearchError('当前页面没有本次所选船期行的查询记录。');
+      if(firstLegOnly&&(!text(taskId)||route.mode!=='DIRECT'||!equal(route.podCode,route.delCode)||!route.bookable))
+        throw Error('SITC 当前表单与本票选中的首程不一致，请重新查询首程。');
       if(page.kind==='NEW_BOOKING'){
-        if(!text(taskId)||openedSchedule?.taskId!==taskId||openedSchedule.entry!==known||
+        if(!text(taskId)||openedSchedule?.taskId!==taskId||openedSchedule.entry!==known||openedSchedule.firstLegOnly!==firstLegOnly||
           openedSchedule.form!==form()||openedSchedule.url!==page.url)throw freshSearchError('当前明细与所选任务、船期行的打开记录不一致。');
         const context=await selectedBookingContext(openedSchedule);
         return {ok:true,context,logs:[{stage:'进入订舱',message:'已核对本票所选航次先前打开的同一张新建明细，继续填写。'}]};
@@ -1449,7 +1557,7 @@
         if(allowed!==true)throw Error('当前 SITC 账号没有 '+route.polCode+' 的订舱权限。');
         let notice='';
         try{notice=noticeText(await siteApi('/api/ebusiness/webNoticeConfig/queryNotice',{method:'POST',body:{pol:text(row.polHidden),del:text(row.isTs)==='1'?text(row.del):text(row.podHidden),singleContainerFlag:0}}));}catch{}
-        openedSchedule={taskId,entry:known,form:null,url:''};
+        openedSchedule={taskId,entry:known,firstLegOnly,form:null,url:''};
         root.location.hash='#/bookingSpace/bookingSpaceDetail?bookingInfo='+encodeURIComponent(JSON.stringify({...row,extend:false}));
         const context=await selectedBookingContext(openedSchedule);
         return {ok:true,context,logs:[{stage:'进入订舱',message:`已在后台打开 ${route.vessel} / ${route.etd} 的 SITC 新建订舱明细。`},
@@ -1480,7 +1588,7 @@
       const booking=unique(scheduleRowBookingButtons(table,row),'同一船期行没有唯一 Booking/订舱 按钮，停止选择。');
       if(bookingDisabled(booking))throw freshSearchError('此船期当前不可订。');
       booking.click();
-      openedSchedule={taskId,entry:known,form:null,url:''};
+      openedSchedule={taskId,entry:known,firstLegOnly,form:null,url:''};
       const context=await selectedBookingContext(openedSchedule);
       return {ok:true,context,logs:[{stage:'进入订舱',message:`${usedVerifiedRow?'沿用已核实的船期结果。':''}已点击 ${route.vessel} / ${route.etd} 所在行的订舱，并核实打开新建订舱明细。`}]};
     }catch(error){return {ok:false,error:error.message,needsFreshSearch:error.code==='FRESH_SEARCH_REQUIRED',datePanelFailure:error.code==='DATE_PANEL',context:inspectPage()};}
@@ -1506,6 +1614,10 @@
           record.etd=verified.etd;
           record.eta=verified.eta;
           if(verified.headerEtd.slice(0,10)!==verified.etd)record.source.headerEtd=verified.headerEtd;
+          if(expected.route.evidence?.firstLeg&&verified.legPodEta&&verified.headerPodEta.slice(0,10)!==verified.legPodEta){
+            record.source.headerPodEta=verified.headerPodEta;
+            record.source.legPodEta=verified.legPodEta;
+          }
         }
         if(record&&(!expected.taskId||matchesSavedTask(record,values,expected)))records.push(record);
       }
@@ -1523,18 +1635,168 @@
   }
   async function setTransfer(plan) {
     const check=transferControl(form());
-    if(!check){if(plan.transfer&&inspectPage().transfer!==true)throw Error('此路径需要中转，但未找到中转控件或核实的船段。');return;}
+    if(!check){if(plan.transfer&&inspectPage({scheduleOnly:true}).transfer!==true)throw Error('此路径需要中转，但未找到中转控件或核实的船段。');return;}
     if(check.checked!==plan.transfer){const label=check.closest('label');if(!label)throw Error('Transfer 缺少可操作标签。');label.click();await wait(()=>check.checked===plan.transfer,'Transfer 回读失败');await delay(150);}
+  }
+  // A direct schedule is only the opening vessel. Convert the *same* unsaved
+  // form through SITC's controls, then verify every leg before returning it.
+  const reviewFirstLegFeeder=request=>prepareFirstLegTransfer(request,{reviewOnly:true});
+  const reviewFirstLegHeader=request=>prepareFirstLegTransfer(request,{reviewOnly:true,reviewHeader:true});
+  async function prepareFirstLegTransfer(request,{reviewOnly=false,reviewHeader=false}={}){
+    const logs=[];
+    try{
+      const result=await withBookingWriteLock(async()=>{
+        const {taskId,route,document:doc,letterVessel,letterEtd,porCode,delCode}=request||{};
+        const selection=openedSchedule,entry=selection?.entry;
+        const mismatch='SITC 当前表单与本票选中的首程不一致，请重新查询首程。';
+        const unavailable='SITC 不支持将此首程转为中转订舱，未保存或提交。';
+        const receiptError='SITC 首程表单的接货地 POR 与 '+porCode+' 不一致，未保存或提交。';
+        const deliveryError='SITC 无法将首程表单的最终交货地设为 '+delCode+'，未保存或提交。';
+        const stops=Core.transferPortNames(doc?.routing?.providedPOT);
+        if(!selection?.firstLegOnly||!text(taskId)||taskId!==selection.taskId||
+           !route?.bookable||route.mode!=='DIRECT'||entry!==schedules.get(route.id)||
+           JSON.stringify(stable(route))!==JSON.stringify(stable(entry.route))||
+           route.evidence?.source!=='sitc-visible'||!route.evidence.rowSignature||
+           !Core.isTransferSailing(route.vessel)||!equal(Core.completeVesselVoyage(letterVessel),route.vessel)||
+           (letterEtd&&letterEtd!==route.etd)||!stops.length||doc?.region!=='ID'||!doc.fields||
+           ![route.polCode,route.podCode,porCode,delCode].every(validPortCode)||
+           equal(route.podCode,delCode)||equal(route.polCode,delCode))throw Error(mismatch);
+        const expectedPath=[doc.fields.pol,...stops,doc.fields.pod].map(name=>Ports.resolve(name).port?.code);
+        if(expectedPath.some(code=>!code)||new Set(expectedPath).size!==expectedPath.length||
+           expectedPath[0]!==route.polCode||expectedPath[1]!==route.podCode||expectedPath.at(-1)!==delCode||
+           doc.routing.providedPOR&&Ports.resolve(doc.routing.providedPOR).port?.code!==porCode)throw Error(mismatch);
+        const read=(full=false)=>{
+          const page=inspectPage({scheduleOnly:!full});
+          if(selection!==openedSchedule||selection.form!==form()||selection.url!==page.url||
+             page.kind!=='NEW_BOOKING'||!page.newBooking||page.openedTaskId!==taskId||
+             page.taskMarkers.some(id=>!fieldMatches(id,taskId))||
+             !equal(page.pol,route.polCode)||!equal(page.vessel,route.vessel)||text(page.etd).slice(0,10)!==route.etd)
+            throw Error(mismatch);
+          return page;
+        };
+        const key=JSON.stringify([porCode,delCode,stops]);
+        let itinerary=selection.preparedItinerary,justBuilt=false;
+        if(itinerary&&itinerary.key!==key)throw Error(mismatch);
+        if(reviewHeader){
+          itinerary=selection.pendingHeader;
+          if(!itinerary||itinerary.key!==key)throw Error(mismatch);
+        }else if(selection.pendingHeader){
+          throw Error('请在原订舱明细复核表头日期。');
+        }else if(reviewOnly&&!itinerary){
+          // Only the two date controls of the original feeder may change.
+          // Never fall back to the form-writing or schedule-lookup branch.
+          const pending=selection.pendingFeeder,page=read(),legs=page.transferLegs;
+          if(!pending||pending.key!==key||legs.length!==expectedPath.length-1||
+             pending.rows!==feederReviewRows(legs)||!matchesSelectedFirstLeg(route,legs[0])||
+             !Core.isDomesticFeederRow(legs,legs.length-1))throw Error(mismatch);
+          if(!Core.isDomesticFeeder(legs,legs.length-1))throw Error(feederDateWarning(legs.at(-1)));
+          itinerary={key,path:expectedPath,legs,initialPodEta:pending.initialPodEta};
+        }else if(!itinerary){
+          if(selection.pendingFeeder)throw Error('请在原订舱明细补齐支线时间后复核。');
+          const initial=read();
+          if(!equal(initial.pod,route.podCode)||initial.del&&![route.podCode,delCode].some(code=>equal(initial.del,code)))
+            throw Error(mismatch);
+          const toggle=transferControl(selection.form);
+          if(!initial.transfer&&(!toggle||toggle.disabled))throw Error(unavailable);
+          await setTransfer({transfer:true});
+          if(!read().transfer)throw Error(unavailable);
+          const choosePort=async(field,code,message)=>{
+            const page=read();
+            if(equal(page[field],code))return true;
+            if(page[field]&&!equal(page[field],field==='del'?route.podCode:route.polCode))throw Error(message);
+            const item=findItem(LABELS[field],selection.form,true);
+            const input=bookingPortInput(all('input:not([type="password"]):not([type="hidden"]),textarea,select',item).filter(visible));
+            // Dictionary inputs may be readonly until clicked. Never force a
+            // disabled or plain locked text field. DEL can update from the legs.
+            const dictionary=input?.name==='port'||input?.closest?.('.gl-associate,.el-select')||item?.querySelector('.el-icon-search');
+            if(!input||input.disabled||!dictionary){
+              if(field==='del')return false;
+              throw Error(message);
+            }
+            try{await portDictionary(input,code);}catch{throw Error(message);}
+            if(!equal(read()[field],code))throw Error(message);
+            return true;
+          };
+          await choosePort('por',porCode,receiptError);
+          const deliveryChosen=await choosePort('del',delCode,deliveryError);
+          if(!equal(read().por,porCode))throw Error(receiptError);
+          try{
+            itinerary={key,initialPodEta:initial.podEta,...await buildFirstLegItinerary(request,logs,read)};
+            justBuilt=true;
+          }catch(error){
+            if(error.feederRows){
+              read();
+              selection.pendingFeeder={key,rows:error.feederRows,initialPodEta:initial.podEta};
+            }
+            throw error;
+          }
+          if(!deliveryChosen)await choosePort('del',delCode,deliveryError);
+        }
+        const {path,legs}=itinerary;
+        if(path.length!==expectedPath.length||path.some((code,i)=>code!==expectedPath[i]))throw Error(mismatch);
+        const readItinerary=(settling=false,full=false)=>{
+          const page=read(full);
+          if(!page.transfer)throw Error(unavailable);
+          if(!equal(page.por,porCode))throw Error(receiptError);
+          if(!equal(page.del,delCode))throw Error(deliveryError);
+          if(!settling&&itinerary.expectXiamen&&page.pod!=='CNXMN')
+            throw Error('SITC 卸货港未切换到厦门 CNXMN，已保留原表，请核对后再保存。');
+          const validPod=itinerary.arrivalPort?equal(page.pod,itinerary.arrivalPort):
+            path.slice(1).some(port=>equal(page.pod,port));
+          if(!(validPod||settling&&!page.pod)||JSON.stringify(page.transferLegs)!==JSON.stringify(legs))throw Error(mismatch);
+          return page;
+        };
+        if(itinerary!==selection.preparedItinerary&&!reviewHeader)
+          await settleFirstLegArrival(itinerary,route,readItinerary,justBuilt);
+        const context=readItinerary(false,true);
+        if(itinerary.arrivalPort){
+          const index=legs.findIndex(leg=>equal(leg.to,itinerary.arrivalPort)),expected=legs[index].eta;
+          const actual=legDates('',context.podEta).eta;
+          if(actual!==expected&&!reviewHeader&&isLockedFirstArrival(context,selection,itinerary)){
+            // Retain the actual header and the entire original itinerary.
+            // This exact read-only mismatch permits filling only.
+            itinerary.lockedPodEta=context.podEta;
+            context.podEtaFromFirstLeg=true;
+            const remaining=transferDateConflicts(context);
+            if(remaining.length)throw Error(remaining.join('\n'));
+            delete context.transferDateWarnings;
+            logs.push({stage:'中转航段',message:Core.firstLegArrivalNotice(context)});
+          }else if(actual!==expected){
+            selection.pendingHeader=itinerary;
+            delete selection.pendingFeeder;
+            throw Error(`SITC 表头 ${context.pod} 抵港日仍为 ${actual||'（空）'}，航段抵港日为 ${expected}。已保留原表，未保存或提交。请核对后点「复核表头日期」。`);
+          }else logs.push({stage:'中转航段',message:`SITC 表头 ${context.pod} 抵港日已与第 ${index+1} 程核对一致，为 ${expected}。`});
+        }
+        verifyTransferLegs({transferPath:path,transferVessel:route.vessel,arrivalPort:itinerary.arrivalPort,mode:'fill'},context);
+        selection.preparedItinerary=itinerary;
+        delete selection.pendingFeeder;
+        delete selection.pendingHeader;
+        return {ok:true,context,logs};
+      });
+      if(!result.ok)throw Error(result.error);
+      return result;
+    }catch(error){
+      let context;
+      try{
+        context=inspectPage();
+        if(openedSchedule?.pendingFeeder&&context.openedTaskId===request?.taskId&&context.newBooking)
+          context.pendingFeederId=openedSchedule.entry.route.id;
+        if(openedSchedule?.pendingHeader&&context.openedTaskId===request?.taskId&&context.newBooking)
+          context.pendingHeaderId=openedSchedule.entry.route.id;
+      }catch{}
+      return {ok:false,beforeSave:true,error:error.message,logs,context};
+    }
   }
   function tableFor(headers,scope=form()) {
     return unique(all('.el-table,table',scope).filter(t=>visible(t)&&!t.parentElement?.closest('.el-table')&&hasHeaders(scheduleHeaders(t),headers)),`未找到唯一 ${headers.map(labels=>[].concat(labels)[0]).join('/')} 明细表，停止填写。`);
   }
-  function sectionToggles(section,scope){
-    return all('label',scope).filter(el=>visible(el)&&matchingLabel(el.textContent,section.labels)&&el.querySelector('input[type="checkbox"]'));
+  function sectionToggles(section,scope,labels=all('label',scope)){
+    return labels.filter(el=>matchingLabel(el.textContent,section.labels)&&el.querySelector('input[type="checkbox"]')&&visible(el));
   }
   function verifySectionSelection(doc,scope,{requireActive=true}={}){
+    const labels=all('label',scope);
     for(const [key,section] of Object.entries(sections)){
-      const toggles=sectionToggles(section,scope);
+      const toggles=sectionToggles(section,scope,labels);
       if(toggles.length>1)throw Error('SITC '+section.labels[1]+'勾选项不唯一，请核对当前明细。');
       const enabled=Core.sectionEnabled(doc,key),checked=toggles[0]?.querySelector('input[type="checkbox"]').checked;
       if(!enabled&&checked)
@@ -1877,7 +2139,7 @@
     toggles[0].click();
     await wait(findShipper,'展开 Shipper/Consignee 后仍未找到 Shipper Name，请核对页面。');
   }
-  async function writeBookingFields(plan,checks=[],skipped,notes) {
+  async function writeBookingFields(plan,checks=[],skipped,notes,checkpoint) {
     if(plan.transfer) {
       if(!text(plan.ports?.por))throw Error('中转服务需要接货地 POR，停止填写。');
       const item=findItem(LABELS.por);
@@ -1886,7 +2148,11 @@
       if(!equal(value(por),plan.ports.por))await choose(por,plan.ports.por,{dictionary:true});
       checks.push({input:por,expected:plan.ports.por,label:'POR'});
     }
-    const f=plan.document.fields,plain=(key,expected,kind='text')=>writeField(key,expected,checks,kind,{plan,skipped,notes});
+    const f=plan.document.fields,plain=async(key,expected,kind='text')=>{
+      if(expected===undefined||expected==='')return;
+      if(checkpoint)await checkpoint();
+      return writeField(key,expected,checks,kind,{plan,skipped,notes});
+    };
     if(plan.document.region==='ID'&&f.commodityName&&newBookingPlans.has(plan))await revealCommodityName(form());
     let packageDescBefore=null;
     let skipPackage=false;
@@ -1922,12 +2188,26 @@
     }
     return true;
   }
-  // 0.7.31: a transshipment port named in the booking letter (e.g. HO CHI MINH) that SITC's schedule search does not offer
-  // is booked as two direct legs, POL→POT and POT→POD, added through 「Add Transfer Info By Schedule」 (Choose VVL).
-  // Leg 1 is the letter's vessel; leg 2 the earliest sailing from the POT on or after leg 1 arrives.
-  const vvlVessel=cell=>text(cell).split(/\s+/).slice(1).join(' ');
+  const {hasTransferPlaceholder}=Core;
+  const laneLabels=['Lane','航线'],vesselCodeLabels=['Vessel Code','船舶代码'];
+  function sailingName(name,voyage,direction){
+    if(!name||!voyage||!/\d/.test(voyage)||[name,voyage,direction].some(hasTransferPlaceholder))return '';
+    const suffix=direction&&direction!=='-'&&!voyage.toUpperCase().endsWith(direction.toUpperCase())?direction:'';
+    const vvl=text(name+' '+voyage+suffix);
+    return Core.isTransferSailing(vvl)?vvl:'';
+  }
+  // The combined VVL column usually starts with a code. Keep the full text
+  // for comparison with the actual vessel returned by the confirmation.
+  function combinedSailing(raw){
+    if(hasTransferPlaceholder(raw))return '';
+    const words=text(raw).split(/\s+/);
+    if(words.length<2)return '';
+    const short=words.length>2?words.slice(1).join(' '):raw;
+    return Core.isTransferSailing(short)?short:'';
+  }
   const vesselKey=value=>norm(value).replace(/\s+/g,'');
   const vesselName=value=>text(value).replace(/\s+\S*\d\S*$/,'');
+  const vesselNameLabels=['Vessel Name','船舶名称','船名'];
   function transferLegTable(){
     return unique(all('.el-table,table',form()).filter(table=>visible(table)&&!table.parentElement?.closest?.('.el-table')&&
       hasHeaders(scheduleHeaders(table),requiredLegColumns)),'未找到唯一的 SITC 中转明细表。');
@@ -1937,7 +2217,7 @@
   }
   // 0.7.37: the Choose VVL window shows 10 sailings a page. Every page is read, so a second leg later in the list (e.g. a
   // HO CHI MINH→XIAMEN sailing after the first leg arrives) is found; the chosen row is then picked on its own page.
-  const VVL_MAX_PAGES=10;
+  const VVL_MAX_PAGES=10,VVL_MAX_WEEKS=4;
   const vvlTable=dialog=>all('.el-table',dialog).filter(visible)[0]||null;
   const vvlSignature=dialog=>JSON.stringify(bodyRows(vvlTable(dialog)||dialog).map(row=>text(row.textContent)));
   const vvlLoading=dialog=>all('.el-loading-mask',dialog).some(visible);
@@ -1948,14 +2228,29 @@
   function readVvlRows(dialog,page,from,to){
     const current=vvlTable(dialog);if(!current)return [];
     const headers=tableHeaders(current),col=aliases=>headers.findIndex(header=>aliases.some(alias=>equal(header,alias)));
-    const index={voyage:col(['Voyage No','航次']),pol:col(['POL','起运港']),pod:col(['POD','目的港']),etd:col(['POL ETD','开航时间']),eta:col(['POD ETA','抵港时间'])};
-    const rows=bodyRows(current).map((row,position)=>{
+    const index={lane:col(laneLabels),code:col(vesselCodeLabels),name:col(vesselNameLabels),voyage:col(['Voyage No','航次','VVL','船名航次']),direction:col(legColumns.voyageLeg),
+      type:col(['Line Type','干支线']),carrier:col(['Carrier','承运人']),
+      pol:col(['POL','起运港','起始港','装货港']),pod:col(['POD','目的港','抵达港','卸货港']),etd:col(['POL ETD','ETD','开航时间']),eta:col(['POD ETA','ETA','抵港时间'])};
+    const rows=bodyRows(current).filter(row=>!row.querySelector('input[type="checkbox"]')?.disabled&&
+      !row.querySelector('.el-checkbox.is-disabled')).map((row,position)=>{
       const cells=all('td',row).map(cell=>text(cell.textContent));
-      return {row,page,position,signature:text(row.textContent),vessel:vvlVessel(cells[index.voyage]),etd:text(cells[index.etd]).slice(0,10),eta:text(cells[index.eta]).slice(0,10),pol:text(cells[index.pol]),pod:text(cells[index.pod])};
-    }).filter(item=>item.vessel&&/^\d{4}-\d{2}-\d{2}$/.test(item.etd));
-    // Where the window shows port codes, rows of another port pair (a list not yet refreshed) are left out.
-    const coded=rows.filter(item=>portCodePattern.test(item.pol)&&portCodePattern.test(item.pod));
-    return coded.length?rows.filter(item=>!portCodePattern.test(item.pol)||equal(item.pol,from)&&equal(item.pod,to)):rows;
+      const name=text(cells[index.name]),voyageText=text(cells[index.voyage]),direction=text(cells[index.direction]);
+      const placeholder=[cells[index.lane],cells[index.code]].some(hasTransferPlaceholder);
+      const vessel=placeholder?'':index.name>=0?sailingName(name,voyageText,direction):combinedSailing(voyageText);
+      const feeder=!vessel&&(index.type<0||bookingValueMatches('lineType',cells[index.type],'Feeder'))&&
+        (index.name>=0?/^(?:T\/S|FEEDER)$/i.test(name):
+          /^(?:[A-Z0-9]+\s+)?(?:T\/S|FEEDER)(?:\s+(?:T\/S|\S*\d\S*))?$/i.test(voyageText));
+      return {row,page,position,signature:text(row.textContent),vessel,feeder,carrier:text(cells[index.carrier]),voyageText:index.name>=0?vessel:voyageText,
+        ...legDates(cells[index.etd],cells[index.eta]),pol:text(cells[index.pol]),pod:text(cells[index.pod])};
+    }).filter(item=>validQueryDate(item.etd)&&(!item.eta||validQueryDate(item.eta)&&item.eta>=item.etd));
+    // The window can retain the previous results during a new search. SITC
+    // normally displays names here (including five-letter names like BATAM).
+    const matches=(displayed,expected)=>{
+      if(!displayed||equal(displayed,expected))return true;
+      const code=Ports.resolve(displayed).port?.code;
+      return code?equal(code,expected):!portCodePattern.test(displayed);
+    };
+    return rows.filter(item=>matches(item.pol,from)&&matches(item.pod,to));
   }
   const portCodePattern=/^[A-Z]{2}[A-Z0-9]{3}$/;
   async function turnVvlPage(dialog,button){
@@ -1964,16 +2259,86 @@
     await wait(()=>!vvlLoading(dialog)&&vvlSignature(dialog)!==before,'SITC 选船期窗口翻页超时。',15000);
     await delay(200);
   }
-  async function searchVvlDialog(dialog,from,to,startDate){
+  const vvlStartLabels=[...SEARCH.date,'Sailing Date','Sailling Date','开航时间','开航日期','起始日期'];
+  const vvlEndLabels=['End Date','结束时间','结束日期'];
+  function vvlDateInputs(dialog){
+    const pair=all('.el-range-input',dialog).filter(visible);
+    if(pair.length){
+      if(pair.length!==2)throw Error('选船期窗口的日期范围不唯一。');
+      return pair;
+    }
+    return [searchInput(dialog,vvlStartLabels),searchInput(dialog,vvlEndLabels,true)];
+  }
+  async function closeTransferCalendar(outside){
+    if(!datePickerIsOpen())return;
+    // Element's datetime editor stays open on blur. A complete click outside
+    // commits it without selecting a day in the previous leg's calendar.
+    for(const type of ['mousedown','mouseup'])outside?.dispatchEvent(new MouseEvent(type,{bubbles:true}));
+    await wait(()=>!datePickerIsOpen(),'SITC 选船期日期范围面板未关闭。',2500);
+  }
+  function transferDateInput(index,key){
+    const table=transferLegTable(),row=scheduleRows(table)[index];
+    return row?legInput(scheduleHeaders(table),all('td',row),key):null;
+  }
+  async function setTransferDate(index,key,expected,{estimated=false,beforeWrite}={}){
+    const input=transferDateInput(index,key);
+    if(value(input)===expected)return expected;
+    if(input?.closest?.('.el-date-editor')&&!input.disabled&&!input.readOnly){
+      // The first focus mounts Element's parser asynchronously. A change
+      // dispatched in the same tick only updates the transient display text.
+      input.focus();
+      await wait(datePickerIsOpen,'SITC 未打开中转明细日期时间控件。',2500);
+    }
+    if(beforeWrite){
+      try{beforeWrite(input);}
+      catch(error){
+        input.blur();
+        await closeTransferCalendar(transferLegTable().querySelector('thead tr'));
+        throw error;
+      }
+    }
+    setText(input,expected,false);
+    await delay(120);
+    input.blur();
+    await closeTransferCalendar(transferLegTable().querySelector('thead tr'));
+    await delay(120);
+    await wait(()=>{
+      const actual=value(transferDateInput(index,key));
+      return actual===expected||estimated&&[expected.slice(0,10),expected.slice(0,16)].includes(actual);
+    },'SITC 中转明细日期时间回读不一致。',3000);
+    return value(transferDateInput(index,key));
+  }
+  async function setVvlDates(dialog,startDate,endDate){
+    if(!startDate)return;
+    await closeTransferCalendar(dialog.querySelector('.el-dialog__header'));
+    await setSearchDateBasis(dialog);
+    const [,end]=vvlDateInputs(dialog);
+    // A range may still end before the next leg starts. Move that boundary first
+    // so the picker never has to accept an inverted interval.
+    const order=end&&value(end)<startDate?[1,0]:end?[0,1]:[0];
+    for(const index of order){
+      const input=vvlDateInputs(dialog)[index],expected=index?endDate:startDate;
+      if(value(input)===expected)continue;
+      if(input.classList.contains('el-range-input')){
+        setText(input,expected);
+        await delay(100);
+        // Element's two text inputs share a picker. Blur alone can leave the
+        // previous range active until focus moves outside the editor.
+        await closeTransferCalendar(dialog.querySelector('.el-dialog__header'));
+      }else await commitSearchDate(input,expected);
+    }
+    await wait(()=>{
+      const [a,b]=vvlDateInputs(dialog);
+      return !datePickerIsOpen()&&value(a)===startDate&&(!end||b&&value(b)===endDate);
+    },'SITC 选船期日期回读不一致。',2500);
+  }
+  async function prepareVvlDialog(dialog,from,to){
     await lookupPortField(dialog,SEARCH.pol,from);
     await lookupPortField(dialog,SEARCH.pod,to);
     const direct=all('label',dialog).filter(label=>visible(label)&&['Direct','直达'].some(name=>equal(label.textContent,name))&&label.querySelector('input[type="radio"]'));
     if(direct.length===1&&!direct[0].querySelector('input').checked)direct[0].click();
-    let dateSet=!startDate;
-    if(startDate){
-      const input=searchInput(dialog,SEARCH.date);
-      try{if(value(input)!==startDate)await commitSearchDate(input,startDate);dateSet=value(input).slice(0,10)===startDate;}catch{dateSet=false;}
-    }
+  }
+  async function searchVvlDialog(dialog,from,to){
     const before=vvlSignature(dialog);
     unique(searchButtons(dialog),'选船期窗口没有唯一的查询按钮。').click();
     const started=Date.now();
@@ -1992,7 +2357,7 @@
       await turnVvlPage(dialog,next);page++;
       found.push(...readVvlRows(dialog,page,from,to));
     }
-    found.page=page;found.dateSet=dateSet;
+    found.page=page;
     return found;
   }
   // Brings the window back to the page of the chosen sailing and returns that row as it is now shown.
@@ -2000,10 +2365,11 @@
     let page=found.page;
     while(page>pick.page){const prev=vvlPager(dialog,'prev');if(!prev)break;await turnVvlPage(dialog,prev);page--;}
     while(page<pick.page){const next=vvlPager(dialog,'next');if(!next)break;await turnVvlPage(dialog,next);page++;}
-    const row=bodyRows(vvlTable(dialog)||dialog).find(candidate=>text(candidate.textContent)===pick.signature);
+    const row=readVvlRows(dialog,page,pick.pol,pick.pod).find(candidate=>candidate.vessel&&candidate.signature===pick.signature&&candidate.position===pick.position)?.row;
     if(!row)throw Error(`选船期窗口未找到所选航次 ${pick.vessel}（${pick.etd}），请在 SITC 手动选择。`);
     return {...pick,row};
   }
+
   async function addVvlRow(dialog,choice,from,to){
     const table=transferLegTable(),count=scheduleRows(table).length;
     const box=unique(all('label.el-checkbox,.el-checkbox',choice.row).filter(visible),'选船期窗口的勾选框不唯一。');
@@ -2012,128 +2378,696 @@
     unique(namedButtons(['Confirm','确定','确认'],dialog),'选船期窗口没有唯一的确认按钮。').click();
     await wait(()=>scheduleRows(transferLegTable()).length===count+1,'SITC 中转明细未加入所选航次。');
     const legs=readTransferLegs(form()),added=legs.at(-1);
-    if(!equal(added.from,from)||!equal(added.to,to))throw Error('SITC 中转明细新加的航段港口与所选不一致。');
-    // SITC's Confirm leaves To ETA blank; it takes the arrival date the Choose VVL list showed for this sailing.
-    const eta=/^\d{4}-\d{2}-\d{2}$/.test(choice.eta)?choice.eta+' 00:00:00':'';
+    if(!added||!equal(added.from,from)||!equal(added.to,to))throw Error('SITC 中转明细新加的航段港口与所选不一致。');
+  }
+  // Only set a missing arrival after the confirmed vessel and voyage match.
+  async function fillTransferArrival(count,choice,beforeWrite){
+    const eta=validQueryDate(choice.eta)?choice.eta+' '+(choice.etaTime||'00:00:00'):'';
     if(!eta)return;
-    const current=transferLegTable(),headers=scheduleHeaders(current),column=headers.findIndex(header=>matchingLabel(header,legColumns.eta));
-    const input=column<0?null:all('input:not([type="hidden"])',all('td',scheduleRows(current).at(-1))[column]).filter(visible)[0];
-    if(!input||value(input))return;
-    setText(input,eta);
-    await wait(()=>value(input).slice(0,10)===eta.slice(0,10),'SITC 中转明细抵港时间未写入。',3000).catch(()=>{});
+    const input=transferDateInput(count,'eta');
+    if(input&&!value(input))await setTransferDate(count,'eta',eta,{beforeWrite});
+    const scope=form(),leg=readTransferLegs(scope)[count];
+    if(leg?.vessel&&leg.eta===choice.eta){
+      const key=arrivalKey(leg);
+      if(choice.etaTime==='00:00:00'){
+        if(!midnightArrivals.has(scope))midnightArrivals.set(scope,new Set());
+        midnightArrivals.get(scope).add(key);
+      }else midnightArrivals.get(scope)?.delete(key);
+    }
   }
   function chooseFirstLeg(found,wanted,requireExact=false){
+    // Some VVL columns have no leading code. Do not drop a word from a complete vessel match.
+    if(wanted)found=found.map(item=>item.voyageText&&vesselKey(item.voyageText)===vesselKey(wanted)?
+      {...item,vessel:item.voyageText}:item);
     const exact=found.filter(item=>wanted&&vesselKey(item.vessel)===vesselKey(wanted));
     if(requireExact)return exact.length===1?exact[0]:undefined;
     return exact[0]||
       found.find(item=>wanted&&vesselKey(vesselName(item.vessel))===vesselKey(vesselName(wanted)))||
       [...found].sort((a,b)=>a.etd.localeCompare(b.etd))[0];
   }
-  function transferLegVessel(table,index) {
-    const row=scheduleRows(table)[index];
-    if(!row)return '';
-    const headers=scheduleHeaders(table),cells=all('td',row);
-    const [name,voyage,direction]=[['Vessel Name','船舶名称'],['Voyage No','航次'],legColumns.voyageLeg].map(aliases=>{
-      const columns=cells.filter((cell,i)=>matchingLabel(headers[i],aliases));
-      if(columns.length!==1)return '';
-      const controls=all('input:not([type="hidden"])',columns[0]).filter(visible);
-      return controls.length===1?value(controls[0]):'';
-    });
-    return name&&voyage&&direction?name+' '+voyage+direction:'';
+  const transferColumns={
+    type:['Line Type','干支线'],lane:laneLabels,code:vesselCodeLabels,name:vesselNameLabels,
+    voyage:['Voyage No','航次'],direction:legColumns.voyageLeg,carrier:['Carrier','承运人'],
+    from:legColumns.from,to:legColumns.to,etd:legColumns.etd,eta:legColumns.eta,
+    loadTerminal:['Pol Yard','POL Terminal','装港码头'],unloadTerminal:['Pod Yard','POD Terminal','卸港码头']
+  };
+  function legInput(headers,cells,key){
+    const columns=cells.filter((cell,i)=>matchingLabel(headers[i],transferColumns[key]));
+    if(columns.length!==1)return null;
+    const controls=all('input:not([type="hidden"])',columns[0]).filter(visible);
+    if(key==='from'||key==='to')return bookingPortInput(controls);
+    return controls.length===1?controls[0]:null;
   }
-  function verifyExactTransferLegs(plan,context) {
+  function readLegVessel(headers,cells) {
+    const read=key=>value(legInput(headers,cells,key));
+    const [name,voyage,direction,lane,code]=['name','voyage','direction','lane','code'].map(read);
+    // Feeder is the line type, never the value to put in Vessel Name.
+    if([lane,code,name,voyage].every(v=>v==='T/S')&&direction==='-'&&
+       bookingValueMatches('lineType',read('type'),'Feeder')&&read('carrier'))
+      return {name,feeder:true,carrier:read('carrier'),vvl:''};
+    return {name,vvl:[lane,code].some(hasTransferPlaceholder)?'':sailingName(name,voyage,direction)};
+  }
+  function transferVesselFields(table,index) {
+    const row=scheduleRows(table)[index];
+    return row?readLegVessel(scheduleHeaders(table),all('td',row)):{};
+  }
+  const transferLegVessel=(table,index)=>transferVesselFields(table,index).vvl||'';
+  function invalidTransferVessel(legs){
+    const table=transferLegTable();
+    const index=legs.findIndex((_,i)=>!transferLegVessel(table,i)&&!Core.isDomesticFeeder(legs,i));
+    if(index<0)return '';
+    const leg=legs[index];
+    if(Core.isDomesticFeederRow(legs,index))return feederDateWarning(leg);
+    return `SITC 中转第 ${index+1} 程 ${leg.from}→${leg.to} 缺少真实船名航次，不能使用 T/S 或 FEEDER，请重新选船期。`;
+  }
+  function matchesTransferPath(legs,path) {
+    return legs?.length===path.length-1&&legs.every((leg,i)=>
+      equal(leg.from,path[i])&&equal(leg.to,path[i+1]));
+  }
+  function connectedLeg(leg,previous) {
+    return validQueryDate(leg.etd)&&validQueryDate(leg.eta)&&leg.eta>=leg.etd&&
+      (leg.eta!==leg.etd||!leg.etdTime||!leg.etaTime||leg.etdTime<leg.etaTime)&&
+      (!previous||equal(previous.to,leg.from)&&canDepartAfter(previous,leg));
+  }
+  function canDepartAfter(previous,leg,provisional=false){
+    return previous.eta<leg.etd||previous.eta===leg.etd&&!!previous.etaTime&&
+      (leg.etdTime?previous.etaTime<leg.etdTime:provisional);
+  }
+  const feederDateWarning=leg=>'SITC 国内支线 '+leg.from+'→'+leg.to+' 缺少可衔接的开航和抵港时间，请核对后再保存。';
+  function transferDateConflicts(context){
+    const legs=context.transferLegs,conflicts=[];
+    if(!legs?.length)return conflicts;
+    const last=legs.length-1;
+    if(Core.isDomesticFeederRow(legs,last)&&!Core.isDomesticFeeder(legs,last))
+      conflicts.push(feederDateWarning(legs[last]));
+    const headerDate=text(context.etd).slice(0,10);
+    if(headerDate!==legs[0].etd)
+      conflicts.push(`SITC 表头开航日 ${headerDate||'（空）'} 与首程 ${legs[0].etd} 不一致，请核对船期。`);
+    const arrivals=[[context.del,context.eta]];
+    if(!context.podEtaFromFirstLeg)arrivals.unshift([context.pod,context.podEta]);
+    for(const [port,date] of arrivals){
+      const expected=legs.find(leg=>equal(leg.to,port))?.eta,actual=text(date).slice(0,10);
+      if(expected&&actual&&actual!==expected)
+        conflicts.push(`SITC 表头 ${port} 抵港日 ${actual} 与航段 ${expected} 不一致，请核对船期。`);
+    }
+    return [...new Set(conflicts)];
+  }
+  function verifyTransferLegs(plan,context) {
     const legs=context.transferLegs;
-    if(!legs?.length||text(plan.document.routing?.providedPOT)&&legs.length!==2||
-      legs.some(leg=>!leg.from||!leg.to||!validQueryDate(leg.etd)||!validQueryDate(leg.eta)))
-      throw Error('SITC 中转航段的港口或日期未完整回读。');
-    const wanted=vesselKey(plan.letterVessel);
-    if(legs[0].from!==plan.route.polCode||legs[0].etd!==plan.route.etd||legs[0].to!==legs[1]?.from||
-      legs[1]?.to!==(plan.route.delCode||plan.route.podCode)||legs[0].eta>legs[1].etd||
-      legs.some(leg=>leg.eta<leg.etd)||!intentMatchesPort(plan.document.routing.providedPOT,legs[0].to,plan.route.evidence?.query?.pot))
-      throw Error('SITC 中转航段与托书中转港、起运日期或最终目的港不一致。');
-    if(vesselKey(context.vessel)!==wanted||vesselKey(transferLegVessel(transferLegTable(),0))!==wanted)
-      throw Error(`SITC 中转一程的船名航次回读与托书 ${plan.letterVessel} 不符。`);
+    if(!legs?.length||plan.transferPath&&!matchesTransferPath(legs,plan.transferPath))
+      throw Error('SITC 中转明细回读与托书中转港顺序不一致，请核对。');
+    const invalid=invalidTransferVessel(legs);
+    if(invalid)throw Error(invalid);
+    if(plan.feederFields)verifyFeederFields(plan.feederFields,-1);
+    legs.forEach((leg,i)=>{
+      if(!leg.from||!leg.to||!connectedLeg(leg,legs[i-1]))
+        throw Error(`SITC 中转第 ${i+1} 程港口或日期不完整，或与前一程无法衔接。`);
+      if(plan.verifiedVoyages&&vesselKey(leg.vessel)!==plan.verifiedVoyages[i])
+        throw Error(`SITC 中转第 ${i+1} 程 ${leg.from}→${leg.to} 回读的船名航次与所选船期不一致，请核对。`);
+    });
+    if(plan.transferVessel||plan.requireExactLetterVessel){
+      const target=plan.transferVessel||plan.letterVessel,wanted=vesselKey(target);
+      if(vesselKey(context.vessel)!==wanted||vesselKey(transferLegVessel(transferLegTable(),0))!==wanted)
+        throw Error(`SITC 中转一程的船名航次回读与所选 ${target} 不符。`);
+    }
+    if(context.podEtaFromFirstLeg&&(plan.mode!=='fill'||plan.arrivalPort!=='CNXMN'))
+      throw Error(Core.firstLegArrivalNotice(context));
+    if(plan.arrivalPort&&(!equal(context.pod,plan.arrivalPort)||
+       !context.podEtaFromFirstLeg&&legDates('',context.podEta).eta!==legs.find(leg=>equal(leg.to,plan.arrivalPort))?.eta))
+      throw Error('请在原订舱明细复核表头日期。');
+    const conflicts=transferDateConflicts(context);
+    if(conflicts.length)throw Error(conflicts.join('\n'));
     return legs;
   }
-  // Leg 2 leaves on or after the day leg 1 arrives, preferably the first sailing 2 days or more later (arrives the 19th →
-  // about the 21st).
+  // Each onward sailing uses the previous leg's arrival, preferring a two-day connection when available.
   function chooseSecondLeg(found,arrival){
+    if(!validQueryDate(arrival))return;
     const shifted=new Date(arrival+'T00:00:00Z');shifted.setUTCDate(shifted.getUTCDate()+2);
     const connect=shifted.toISOString().slice(0,10);
-    const after=found.filter(item=>item.etd>=arrival).sort((a,b)=>a.etd.localeCompare(b.etd));
+    const after=found.filter(item=>item.etd>=arrival).sort((a,b)=>a.etd.localeCompare(b.etd)||
+      text(a.etdTime).localeCompare(text(b.etdTime))||text(a.eta).localeCompare(text(b.eta)));
     return after.find(item=>item.etd>=connect)||after[0];
   }
-  async function writePotLegs(plan,logs){
-    const doc=plan.document,potName=text(doc.routing?.providedPOT);
-    const wanted=text(plan.letterVessel||doc.fields.vessel),requireExact=plan.requireExactLetterVessel;
-    const pot=await readSitePort(potName),from=plan.ports.pol,to=plan.ports.del;
-    if(equal(pot.code,from)||equal(pot.code,to)){
-      if(requireExact)throw Error('自动中转要求独立的托书中转港，请核对 POT。');
-      return '';
+
+  function selectVvlLeg(found,leg,date,end){
+    const {previous,firstEtd,wanted,requireExact,allowShift}=leg;
+    if(previous){
+      const candidates=found.filter(row=>row.etd>=date&&row.etd<=end&&canDepartAfter(previous,row,true));
+      // The confirmation may reveal a missing clock time. Prefer a known
+      // connection in this result before relying on that possibility.
+      const confirmed=candidates.filter(row=>canDepartAfter(previous,row));
+      const available=confirmed.length?confirmed:candidates;
+      const connects=leg.nextFeeder&&available.filter(row=>canDepartAfter(row,leg.nextFeeder)&&validQueryDate(row.eta));
+      const options=connects?.length?connects:available;
+      const matching=leg.headerEta&&options.filter(row=>row.eta===leg.headerEta);
+      return chooseSecondLeg(matching?.length?matching:options,previous.eta);
     }
-    const existing=readTransferLegs(form());
-    if(existing.length===2&&equal(existing[0].from,from)&&equal(existing[0].to,pot.code)&&equal(existing[1].from,pot.code)&&equal(existing[1].to,to)&&
-      (!requireExact||vesselKey(transferLegVessel(transferLegTable(),0))===vesselKey(wanted)))return inspectPage().vessel;
-    let table=transferLegTable();
-    const oldRows=scheduleRows(table).length;
-    // SITC closes the Choose VVL window after Confirm, so each leg opens it again.
-    const leg=async(legFrom,legTo,choose,startDate)=>{
-      unique(namedButtons(['Add Transfer Info By Schedule','选船期追加路径'],table.closest('.filter-container')||table.parentElement?.parentElement||root.document),'未找到唯一的「选船期追加路径」按钮。').click();
-      const dialog=await wait(()=>{const open=openVvlDialog();return open.length===1?open[0]:null;},'未打开 SITC 选船期窗口。');
-      try{
-        // A leg that must leave after a given day is searched from that day; the window's default dates are tried next.
-        let found=await searchVvlDialog(dialog,legFrom,legTo,startDate),pick=choose(found);
-        if(!pick&&startDate){found=await searchVvlDialog(dialog,legFrom,legTo,'');pick=choose(found);}
-        if(pick){pick=await showVvlChoice(dialog,found,pick);await addVvlRow(dialog,pick,legFrom,legTo);}
-        return pick;
-      }finally{
-        if(openVvlDialog().includes(dialog)){
-          const cancel=namedButtons(['Cancel','取消'],dialog);
-          if(cancel.length===1)cancel[0].click();else dialog.querySelector('.el-dialog__headerbtn')?.click();
-        }
-        await wait(()=>!openVvlDialog().length,'SITC 选船期窗口未关闭。').catch(()=>{});
-        table=transferLegTable();
-      }
-    };
+    const sameDay=found.filter(row=>!firstEtd||row.etd===firstEtd);
+    const exact=chooseFirstLeg(sameDay,wanted,requireExact);
+    if(exact||!allowShift)return exact;
+    // A different day is acceptable only for the very same, unique first voyage.
+    return chooseFirstLeg(found.filter(row=>row.etd>=date&&row.etd<=end),wanted,true);
+  }
+
+  function appendScheduleButton(table){
+    return unique(namedButtons(['Add Transfer Info By Schedule','选船期追加路径'],table.closest('.filter-container')||table.parentElement?.parentElement||root.document),'未找到唯一的「选船期追加路径」按钮。');
+  }
+  // One search per missing leg. Paging through this result is allowed, but
+  // an empty result never advances the date or restarts an earlier search.
+  async function appendVvlLeg(leg,checkForm){
+    const {from,to,number,previous,firstEtd,wanted,allowShift}=leg;
+    const start=previous?.eta||firstEtd,end=start&&scheduleEndDate(start,VVL_MAX_WEEKS);
+    const label=`SITC 中转第 ${number} 程 ${from}→${to}`;
+    checkForm();
+    const table=transferLegTable(),count=scheduleRows(table).length;
+    appendScheduleButton(table).click();
+    const dialog=await wait(()=>{const open=openVvlDialog();return open.length===1?open[0]:null;},'未打开 SITC 选船期窗口。');
+    let pick;
     try{
-      // Only a manually selected schedule may fall back to a different voyage.
-      const one=await leg(from,pot.code,found=>chooseFirstLeg(found,wanted,requireExact));
-      if(requireExact&&!one)throw Error(`SITC 中转一程未找到唯一的托书船名航次 ${wanted}（${from}→${pot.code}），请手动核对。`);
-      if(!one)throw Error(`SITC 没有 ${from}→${pot.code} 的直达船期，请在 SITC 手动选择中转航段。`);
-      if(requireExact)await wait(()=>vesselKey(transferLegVessel(transferLegTable(),oldRows))===vesselKey(wanted),
-        `SITC 中转一程的船名航次回读与托书 ${wanted} 不符。`);
-      // Leg 2: usually the first sailing 2-3 days after leg 1 arrives; never one that leaves before it arrives.
-      const arrival=one.eta||one.etd;
-      const two=await leg(pot.code,to,found=>chooseSecondLeg(found,arrival),arrival);
-      if(!two)throw Error(`SITC 没有 ${arrival} 之后 ${pot.code}→${to} 的直达船期，请在 SITC 手动选择第二程。`);
-      logs.push({stage:'中转航段',message:`按托书中转港 ${potName} 填入两程：一程 ${one.vessel}（${from}→${pot.code}，${one.etd} 开，${one.eta||'—'} 到）`+
-        (wanted&&vesselKey(one.vessel)!==vesselKey(wanted)?`，托书写 ${wanted}，请核对`:'')+`；二程 ${two.vessel}（${pot.code}→${to}，${two.etd} 开）。`});
+      await prepareVvlDialog(dialog,from,to);
+      try{await setVvlDates(dialog,start,end);}
+      catch(error){throw Error(`${label} 从 ${start} 查询时未能确认开航日期。${error.message}`);}
+      checkForm();
+      const found=await searchVvlDialog(dialog,from,to);
+      if(previous&&leg.finalDomestic){
+        // A manually added feeder does not get the VVL confirmation step.
+        // Require both listed ports to resolve before copying its dates.
+        const matches=(label,code)=>equal(label,code)||Ports.resolve(label).port?.code===code;
+        const feeders=found.filter(row=>row.feeder&&matches(row.pol,from)&&matches(row.pod,to)&&row.etd<=end&&
+          connectedLeg({...row,from,to},previous));
+        leg.feederOffer=chooseSecondLeg(feeders,previous.eta);
+      }
+      const usable=found.filter(row=>row.vessel);
+      pick=selectVvlLeg(usable,leg,start,end);
+      if(!pick){
+        // A conflict with an explicit first sailing still needs review.
+        if(!previous&&!allowShift&&usable.length){
+          if(!firstEtd)throw Error(`${label} 未找到唯一的托书船名航次 ${wanted}，请手动核对。`);
+          const other=chooseFirstLeg(usable.filter(row=>row.etd>firstEtd&&row.etd<=end)
+            .sort((a,b)=>a.etd.localeCompare(b.etd)),wanted);
+          const hint=other?`窗口另有 ${other.vessel}（${other.etd} 开），未自动改选。`:'';
+          throw Error(`${label} 在 ${firstEtd} 未找到唯一匹配的首程 ${wanted}。${hint}请核对首程并重新查船期。`);
+        }
+        return null;
+      }
+      const choice=await showVvlChoice(dialog,found,pick);
+      checkForm();
+      await addVvlRow(dialog,choice,from,to);
+    }finally{
+      if(openVvlDialog().includes(dialog)){
+        const cancel=namedButtons(['Cancel','取消'],dialog);
+        if(cancel.length===1)cancel[0].click();else dialog.querySelector('.el-dialog__headerbtn')?.click();
+      }
+      await wait(()=>!openVvlDialog().length,'SITC 选船期窗口未关闭。');
+    }
+    checkForm();
+    const actual=await wait(()=>transferLegVessel(transferLegTable(),count),
+      label+' 未回读到船舶名称。',3000).catch(()=>null);
+    if(actual){
+      if(![pick.vessel,pick.voyageText].some(v=>vesselKey(v)===vesselKey(actual)))
+        throw Error(label+' 回读的船名航次与所选船期不一致，请核对。');
+      checkForm();
+      // When the direct booking still points at Shanghai, use the selected
+      // ETA for the next search only. The first change should reach Xiamen.
+      const defer=leg.deferArrival&&count===1&&validQueryDate(pick.eta)&&leg.deferArrival();
+      if(!defer)await fillTransferArrival(count,pick);
+      const added=readTransferLegs(form())[count];
+      if(defer&&added){
+        added.eta=pick.eta;
+        if(pick.etaTime)added.etaTime=pick.etaTime;
+        leg.arrivalPending=true;
+      }
+      if(!added||added.etd!==pick.etd||pick.eta&&added.eta!==pick.eta||
+         pick.etdTime&&added.etdTime!==pick.etdTime||pick.etaTime&&pick.etaTime!==added.etaTime)
+        throw Error(label+' 的港口或日期与所选船期不一致，请核对。');
+      if(added.vessel&&added.vessel!==actual)
+        throw Error(label+' 回读的船名航次与所选船期不一致，请核对。');
+      if(added.vessel&&connectedLeg(added,previous))return added;
+    }
+    // Confirmation can change the name to a placeholder or reveal a missed connection.
+    checkForm();
+    if(scheduleRows(transferLegTable()).length!==count+1)throw Error('SITC 中转明细行已变化，请核对。');
+    await removeTransferRow(count);
+    return null;
+  }
+  async function removeTransferRow(index) {
+    const rows=scheduleRows(transferLegTable());
+    if(!rows.at(index))throw Error('SITC 中转明细行已变化，请核对。');
+    const button=unique(all('i.el-icon-remove-outline',rows.at(index)).filter(visible),'SITC 中转明细的航段无法删除，请手动处理。');
+    button.click();
+    await wait(()=>scheduleRows(transferLegTable()).length===rows.length-1,'SITC 中转明细航段未删除。');
+  }
+  function numberTransferRows(){
+    const table=transferLegTable(),headers=scheduleHeaders(table);
+    const trip=headers.findIndex(header=>matchingLabel(header,['Trip No','程次']));
+    const inputs=scheduleRows(table).map(row=>unique(all('input:not([type="hidden"])',all('td',row)[trip]).filter(visible),'无法确认 SITC 中转明细的程次。'));
+    inputs.forEach((input,index)=>{if(value(input)!==String(index+1))setText(input,String(index+1));});
+    if(inputs.some((input,i)=>value(input)!==String(i+1)))throw Error('SITC 中转程次回读不一致，请核对。');
+  }
+  async function resolveTransferPath(plan){
+    const names=Core.transferPortNames(plan.document.routing?.providedPOT);
+    if(!names.length)throw Error('未能识别托书中转港，请核对 POT。');
+    const path=[plan.ports.pol];
+    // Resolve every port before changing any existing SITC row. Do not skip an ambiguous waypoint.
+    for(const [i,name] of names.entries()){
+      let port;
+      try{port=await readSitePort(name.toUpperCase());}
+      catch(error){throw Error(`托书第 ${i+1} 个中转港「${name}」无法确认。${error.message}`);}
+      if(path.some(code=>equal(code,port.code))||equal(port.code,plan.ports.del))
+        throw Error(`托书第 ${i+1} 个中转港 ${port.code} 与其他港口重复，请核对 POT。`);
+      path.push(port.code);
+    }
+    return [...path,plan.ports.del];
+  }
+  function transferInputs(index){
+    const table=transferLegTable(),headers=scheduleHeaders(table),row=scheduleRows(table).at(index);
+    if(!row)throw Error('SITC 中转明细行已变化，请核对。');
+    const cells=all('td',row);
+    return Object.fromEntries(Object.keys(transferColumns).map(key=>[key,legInput(headers,cells,key)]));
+  }
+  const transferValues=index=>Object.fromEntries(Object.entries(transferInputs(index)).map(([key,input])=>[key,value(input)]));
+  function feederReviewRows(legs){
+    const rows=legs.map((_,i)=>transferValues(i));
+    delete rows.at(-1).etd;
+    delete rows.at(-1).eta;
+    return JSON.stringify(rows);
+  }
+  async function fillEstimatedFeeder(plan,legs,dates,checkForm,logs){
+    const rows=feederReviewRows(legs),expected={...plan.feederFields};
+    const checkRows=()=>{
+      checkForm();
+      const actual=readTransferLegs(form());
+      if(actual.length!==3||feederReviewRows(actual)!==rows)
+        throw Error('SITC 中转明细在追加过程中发生变化，请核对。');
+      return actual;
+    };
+    for(const key of ['etd','eta']){
+      checkRows();
+      verifyFeederFields(expected,-1);
+      // Use the date alone when possible. The datetime editor requires
+      // a time component even when no specific sailing hour is available.
+      const stamp=transferDateInput(2,key)?.type==='date'?dates[key]:dates[key]+' 00:00:00';
+      try{
+        expected[key]=await setTransferDate(2,key,stamp,{estimated:true});
+      }catch(error){
+        // Preserve the three rows for manual correction if a calendar
+        // rejects a value. A changed form or changed route cannot resume.
+        const actual=checkRows();
+        if(plan.selectedFirstLeg&&!Core.isDomesticFeeder(actual,2))error.feederRows=rows;
+        throw error;
+      }
+    }
+    const actual=checkRows();
+    verifyFeederFields(expected,-1);
+    if(!Core.isDomesticFeeder(actual,2)||actual[2].etd!==dates.etd||actual[2].eta!==dates.eta)
+      throw Error(feederDateWarning(actual[2]));
+    plan.feederFields=expected;
+    estimatedFeeders.set(form(),JSON.stringify(actual));
+    logs.push({stage:'中转航段',message:'厦门到福州支线未取得可用船期，按第二程抵厦日 '+legs[1].eta+' 推算，'+dates.etd+' 开航，'+dates.eta+' 抵福州。'});
+    return readTransferLegs(form());
+  }
+  function existingFeeder(legs,path){
+    const leg=legs.at(-1);
+    if(!leg||leg.from!==path.at(-2)||leg.to!==path.at(-1)||
+       !leg.from.startsWith('CN')||!leg.to.startsWith('CN'))return null;
+    const source=transferValues(-1);
+    // FEEDER in the name column can supply dates only when SITC also
+    // identifies the line as a feeder. Rebuild it as T/S before use.
+    if(!leg.feeder&&!(bookingValueMatches('lineType',source.type,'Feeder')&&
+       fieldMatches(source.name,'FEEDER')&&source.carrier))return null;
+    return {leg,source,index:legs.length-1};
+  }
+  function verifyFeederFields(source,index){
+    const actual=transferValues(index);
+    if(Object.keys(source).some(key=>key==='type'?!bookingValueMatches('lineType',actual.type,'Feeder'):actual[key]!==source[key]))
+      throw Error('SITC 原有支线 '+source.from+'→'+source.to+' 的船舶、港口或时间回读不一致，请核对。');
+  }
+  // VVL always appends at the bottom. If the first two legs were replaced,
+  // recreate the site's last feeder after them before removing the old rows.
+  async function appendFeeder(search,original,checkForm){
+    const {from,to,previous,feederOffer}=search;
+    const xiamenFuzhou=from==='CNXMN'&&to==='CNFOC';
+    if(!original&&!feederOffer&&!xiamenFuzhou)return null;
+    const table=transferLegTable(),count=scheduleRows(table).length;
+    const names=['中转','Add Transfer Info','Transfer Info','Transfer'];
+    const buttons=namedButtons([...names,...names.map(name=>'+'+name)],table.closest('.filter-container')||table.parentElement?.parentElement||root.document);
+    if(buttons.length!==1||buttons[0].disabled){
+      if(original||feederOffer)throw Error('SITC 未找到可用的「中转」按钮。');
+      return null;
+    }
+    const reuse=original&&!original.leg.estimatedDates&&connectedLeg(original.leg,previous);
+    const data=original?.source,dates=reuse?data:feederOffer;
+    const inbound=transferValues(-1);
+    const stamp=key=>!dates?'':reuse?dates[key]:dates[key]+' '+(dates[key+'Time']||'00:00:00');
+    const source={type:'Feeder',lane:'T/S',code:'T/S',name:'T/S',voyage:'T/S',direction:'-',from,to,
+      etd:stamp('etd'),eta:stamp('eta'),loadTerminal:data?.loadTerminal||'',unloadTerminal:data?.unloadTerminal||''};
+    checkForm();
+    if(original)verifyFeederFields(data,original.index);
+    buttons[0].click();
+    await wait(()=>scheduleRows(transferLegTable()).length===count+1,'SITC 未追加支线明细。');
+    checkForm();
+    await choose(transferInputs(count).type,source.type,{optionKey:'lineType'});
+    await delay(150);
+    for(const key of ['from','to']){
+      checkForm();
+      await portDictionary(transferInputs(count)[key],source[key]);
+    }
+    // Prefer the carrier on the feeder itself, then SITC's own default.
+    source.carrier=(reuse?data.carrier:feederOffer?.carrier)||data?.carrier||value(transferInputs(count).carrier);
+    if(!source.carrier&&xiamenFuzhou&&inbound.to===from&&inbound.carrier==='SIT')source.carrier=inbound.carrier;
+    if(!source.carrier)throw Error('SITC 国内支线 '+from+'→'+to+' 未取得承运人，请核对。');
+    for(const key of ['lane','code','name','voyage','direction','carrier','loadTerminal','unloadTerminal']){
+      checkForm();
+      if(!source[key])continue;
+      setText(transferInputs(count)[key],source[key]);
+      await delay(60);
+    }
+    for(const key of ['etd','eta']){
+      checkForm();
+      await setTransferDate(count,key,source[key]);
+    }
+    checkForm();
+    verifyFeederFields(source,count);
+    if(original)verifyFeederFields(data,original.index);
+    return readTransferLegs(form())[count];
+  }
+  function matchesSelectedFirstLeg(route,leg){
+    if(!leg||!equal(leg.from,route.polCode)||!equal(leg.to,route.podCode)||leg.etd!==route.etd||
+       !equal(leg.vessel,route.vessel)||!connectedLeg(leg))return false;
+    return [route.podEta,route.eta].every(stamp=>{
+      if(!stamp)return true;
+      const {eta,etaTime}=legDates('',stamp);
+      return eta===leg.eta&&(!etaTime||!leg.etaTime||etaTime===leg.etaTime);
+    });
+  }
+  function podArrivalItem(candidates=all('.el-form-item',form())){
+    const items=candidates.filter(item=>LABELS.podEta.some(alias=>equal(itemLabel(item),alias))&&
+      !inLegTable(item)&&visible(item));
+    return items.length===1?items[0]:null;
+  }
+  function podArrivalInput(){
+    const inputs=labeledInputs(podArrivalItem());
+    return inputs.length===1?inputs[0]:null;
+  }
+  function editableArrival(input){
+    return input&&visible(input)&&!input.disabled&&!input.readOnly&&!input.classList.contains('non-editable')&&
+      !input.closest?.('.is-disabled,[aria-disabled="true"],[aria-readonly="true"]');
+  }
+  function isLockedFirstArrival(page,selection,itinerary,items){
+    const route=selection.entry.route,legs=page.transferLegs;
+    if(!selection.firstLegOnly||selection.form!==form()||page.url!==selection.url||!page.newBooking||
+       page.openedTaskId!==selection.taskId||page.taskMarkers.some(id=>!fieldMatches(id,selection.taskId))||
+       itinerary.arrivalPort!=='CNXMN'||itinerary.lockedPodEta&&itinerary.lockedPodEta!==page.podEta||
+       JSON.stringify(legs)!==JSON.stringify(itinerary.legs)||!Core.matchesFirstLegPodEta(route,page)||
+       !matchesSelectedFirstLeg(route,legs[0])||legs.some((leg,i)=>!connectedLeg(leg,legs[i-1])))return false;
+    const previous=legDates('',itinerary.initialPodEta||route.podEta||route.eta),current=legDates('',page.podEta);
+    if(!current.eta||previous.eta!==current.eta||
+       current.etaTime&&current.etaTime!==(previous.etaTime||legs[0].etaTime))return false;
+    return lockedPodArrival(page,items);
+  }
+  function lockedPodArrival(page,items){
+    const item=podArrivalItem(items);
+    if(!item)return false;
+    const inputs=labeledInputs(item);
+    if(inputs.length===1)return !editableArrival(inputs[0])&&value(inputs[0])===page.podEta;
+    const display=item.querySelector('.el-form-item__content');
+    return !inputs.length&&!!display&&!display.querySelector('input,select,textarea,button,[contenteditable="true"]')&&
+      text(display.textContent)===page.podEta;
+  }
+  // In a converted direct booking SITC can change POD only after the next
+  // row is added. Wait for the header to catch up before touching either date.
+  async function settleFirstLegArrival(itinerary,route,read,allowWrite){
+    const {legs,initialPodEta}=itinerary,first=legs[0];
+    const settle=async()=>{
+      const start=Date.now();
+      let previous,stableSince;
+      return wait(()=>{
+        if(Date.now()-start>=2000)return read();
+        const page=read(true),stamp=page.pod+'|'+page.podEta;
+        if(previous!==stamp){previous=stamp;stableSince=Date.now();}
+        if(page.pod&&!equal(page.pod,first.to)&&page.podEta&&!page.transferDateWarnings&&
+           Date.now()-stableSince>=600)return page;
+      },'SITC 首程信息仍在更新。');
+    };
+    const page=await settle();
+    const index=legs.findIndex(leg=>equal(leg.to,page.pod)),leg=legs[index];
+    if(index<1||!Core.isTransferSailing(leg.vessel)||!initialPodEta&&!page.podEta&&!podArrivalInput())return page;
+    itinerary.arrivalPort=leg.to;
+    // When the first header loaded late, both the selected schedule and
+    // the confirmed first row must establish the original arrival instead.
+    const originalEta=legDates('',initialPodEta||route.podEta||route.eta);
+    const currentEta=legDates('',page.podEta);
+    const firstTime=originalEta.etaTime||first.etaTime;
+    if(originalEta.eta!==first.eta||currentEta.eta!==first.eta||
+       currentEta.etaTime&&currentEta.etaTime!==firstTime)return page;
+    const stale=current=>current.podEta===page.podEta&&first.eta!==leg.eta&&current.transferDateWarnings?.length===1;
+    if(!allowWrite||!stale(page)||datePickerIsOpen())return page;
+    const header=podArrivalInput(),row=transferDateInput(index,'eta');
+    const direct=editableArrival(header)&&header.tagName==='INPUT'&&['text','date','datetime-local'].includes(header.type);
+    const input=direct?header:row,original=value(input);
+    if(!editableArrival(input)||direct&&original!==page.podEta||
+       !direct&&legDates('',original).eta!==leg.eta)return page;
+    // A locked header may listen for changes to the discharge row. Replay
+    // that row's own confirmed value once, without clearing or unlocking it.
+    const time=leg.etaTime||legDates('',value(row)).etaTime;
+    const expected=original.length===10?leg.eta:time&&leg.eta+original[10]+time.slice(0,original.length-11);
+    if(direct&&!expected)return page;
+    if(input.closest?.('.el-date-editor')){
+      input.focus();
+      const start=Date.now();
+      await wait(()=>datePickerIsOpen()||Date.now()-start>=1500,'SITC 未打开中转明细日期时间控件。');
+      if(!datePickerIsOpen()){input.blur();return read();}
+    }
+    try{
+      if(!stale(read())||!editableArrival(input)||value(input)!==original||
+         input!==(direct?podArrivalInput():transferDateInput(index,'eta')))return read();
+      if(direct)setText(input,expected,false);
+      else{
+        input.focus();
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        input.dispatchEvent(new Event('change',{bubbles:true}));
+      }
+      await delay(120);
+    }finally{
+      input.blur();
+      await closeTransferCalendar(transferLegTable().querySelector('thead tr'));
+    }
+    return settle();
+  }
+  // An actual DIRECT sailing initializes the read-only header. Build the
+  // onward legs on this very form, without feeding the first port back as DEL.
+  async function buildFirstLegItinerary(request,logs,read){
+    const {document,route,porCode,delCode,letterVessel}=request;
+    const plan={document,route,letterVessel,requireExactLetterVessel:true,selectedFirstLeg:route,readFirstLegForm:read,
+      ports:{pol:route.polCode,por:porCode,pod:route.podCode,del:delCode}};
+    await writePotLegs(plan,logs);
+    if(plan.skippedTransfer)throw Error(plan.skippedTransfer.message);
+    // SITC can derive DEL from the newly added rows after renumbering.
+    const started=Date.now();
+    await wait(()=>equal(inspectPage({scheduleOnly:true}).del,delCode)||Date.now()-started>=1600,
+      'SITC 中转明细行已变化，请核对。',3000);
+    const legs=readTransferLegs(form());
+    if(!matchesTransferPath(legs,plan.transferPath)||!matchesSelectedFirstLeg(route,legs[0])||
+       legs.some((leg,i)=>vesselKey(leg.vessel)!==plan.verifiedVoyages[i]||!connectedLeg(leg,legs[i-1])))
+      throw Error('首程表单与本票不一致，请核对船名航次、开航日和最终交货地。');
+    if(plan.feederFields)verifyFeederFields(plan.feederFields,-1);
+    return {path:plan.transferPath,legs,expectXiamen:plan.expectXiamen};
+  }
+  function verifyPreparedItinerary(plan,context){
+    const entry=openedSchedule,prepared=entry?.preparedItinerary;
+    if(!entry?.firstLegOnly||!prepared||entry.taskId!==plan.taskId||entry.form!==form()||
+       entry.url!==root.location.href||!sameTransferLegs(plan.route.legs,prepared.legs)||
+       JSON.stringify(stable(entry.entry.route))!==JSON.stringify(stable(plan.route.evidence.firstLeg))||
+       prepared.key!==JSON.stringify([plan.ports.por,plan.ports.del,Core.transferPortNames(plan.document.routing?.providedPOT)]))
+      throw Error('首程表单与本票不一致，请核对船名航次、开航日和最终交货地。');
+    plan.transferPath=prepared.path;
+    plan.arrivalPort=prepared.arrivalPort;
+    plan.verifiedVoyages=prepared.legs.map(leg=>vesselKey(leg.vessel));
+    plan.transferVessel=plan.route.vessel;
+    return verifyTransferLegs(plan,context);
+  }
+  function canDelayXiamenArrival(read,first){
+    const page=read(),input=transferDateInput(1,'eta');
+    if(page.pod!=='CNSHA'||legDates('',page.podEta).eta!==first.eta||
+       !lockedPodArrival(page)||!editableArrival(input)||value(input))return false;
+    const button=appendScheduleButton(transferLegTable());
+    return !button.disabled&&!button.classList.contains('is-disabled')&&button.getAttribute?.('aria-disabled')!=='true';
+  }
+  function checkPendingXiamen(plan,legs){
+    const page=plan.readFirstLegForm(),rows=page.transferLegs,second=rows[1],chosen=legs[1];
+    if(!page.transfer||!equal(page.por,plan.ports.por)||!['','CNSHA','CNFOC'].includes(page.del)||
+       !['','CNSHA','CNXMN'].includes(page.pod)||!second||
+       JSON.stringify(rows[0])!==JSON.stringify(legs[0])||
+       ['from','to','vessel','etd','etdTime'].some(key=>second[key]!==chosen[key])||
+       second.eta&&second.eta!==chosen.eta||
+       second.etaTime&&chosen.etaTime&&second.etaTime!==chosen.etaTime)
+      throw Error('SITC 中转明细在追加过程中发生变化，请核对。');
+    return rows;
+  }
+  async function finishXiamenArrival(plan,legs){
+    const [first,chosen,last]=legs;
+    const changed='SITC 中转明细在追加过程中发生变化，请核对。';
+    const check=()=>{
+      const rows=checkPendingXiamen(plan,legs);
+      if(rows.length!==legs.length||JSON.stringify(rows[2])!==JSON.stringify(last))throw Error(changed);
+      return rows[1];
+    };
+    // The site can switch POD after DEL. Do not retry a sailing search or
+    // wait indefinitely if this form derives its POD from completed dates.
+    if(last){
+      const start=Date.now();
+      await wait(()=>plan.readFirstLegForm().pod==='CNXMN'||Date.now()-start>=1800,'SITC 首程信息仍在更新。');
+    }
+    check();
+    await fillTransferArrival(1,chosen,input=>{
+      check();
+      if(input!==transferDateInput(1,'eta')||!editableArrival(input)||value(input))throw Error(changed);
+    });
+    const actual=check();
+    if(!sameTransferLegs([actual],[chosen])||!connectedLeg(actual,first)||
+       last&&(!last.feeder||last.etd||last.eta)&&!connectedLeg(last,actual))throw Error(changed);
+    // Only the new readback can enter the verified itinerary.
+    legs[1]=actual;
+    plan.expectXiamen=true;
+  }
+  async function writePotLegs(plan,logs){
+    // A through service can show another ship. The letter's complete first
+    // voyage takes precedence over that default, even for a manual entry.
+    const requested=Core.completeVesselVoyage(plan.letterVessel);
+    const wanted=requested||text(plan.route?.vessel||plan.letterVessel||plan.document.fields.vessel);
+    const requireExact=plan.requireExactLetterVessel||!!requested||!!plan.route?.vessel;
+    if(requireExact)plan.transferVessel=wanted;
+    const originalForm=form(),url=root.location.href;
+    let pendingArrival=false;
+    const checkForm=()=>{
+      if(!originalForm||form()!==originalForm||root.location.href!==url)
+        throw Error('SITC 当前订舱表单已变化，请重新匹配船期。');
+      if(pendingArrival)checkPendingXiamen(plan,retained);
+    };
+    const path=await resolveTransferPath(plan);
+    checkForm();
+    plan.transferPath=path;
+    if(plan.selectedFirstLeg&&path[1]!==plan.selectedFirstLeg.podCode)
+      throw Error('首程候选与托书或本次查询不一致，请重新查船期。');
+    const firstEtd=plan.route?.etd;
+    const allowShift=plan.allowFirstLegDateShift===true&&!!requested&&validQueryDate(firstEtd);
+    const existing=readTransferLegs(form()),oldRows=scheduleRows(transferLegTable()).length;
+    if(existing.length!==oldRows)throw Error('SITC 中转明细行已变化，请核对。');
+    const first=existing[0],selected=plan.selectedFirstLeg;
+    if(selected&&first&&!first.eta&&first.etd===selected.etd&&equal(first.from,path[0])&&
+       equal(first.to,path[1])&&equal(first.vessel,selected.vessel)){
+      const dates=legDates('',selected.podEta||selected.eta);
+      if(validQueryDate(dates.eta)){
+        await fillTransferArrival(0,dates);
+        checkForm();
+        existing[0]=readTransferLegs(form())[0];
+      }
+    }
+    const original=existingFeeder(existing,path);
+    // Only reuse real sailings before the lookup. If the final lookup has
+    // no usable sailing, an existing domestic feeder may stay in place.
+    let keep=0;
+    while(keep<existing.length&&keep<path.length-1){
+      const leg=existing[keep];
+      if(!equal(leg.from,path[keep])||!equal(leg.to,path[keep+1])||
+         !Core.isTransferSailing(leg.vessel)||!connectedLeg(leg,existing[keep-1]))break;
+      if(!keep&&((firstEtd&&leg.etd!==firstEtd)||(requireExact&&vesselKey(leg.vessel)!==vesselKey(wanted))))break;
+      if(!keep&&selected&&!matchesSelectedFirstLeg(selected,leg))
+        throw Error('首程表单与本票不一致，请核对船名航次、开航日和最终交货地。');
+      keep++;
+    }
+    const retained=existing.slice(0,keep),header=inspectPage({scheduleOnly:true});
+    delete plan.skippedTransfer;
+    delete plan.feederFields;
+    try{
+      while(retained.length<path.length-1){
+        const i=retained.length,from=path[i],to=path[i+1],previous=retained.at(-1);
+        const search={from,to,number:i+1,previous,firstEtd,wanted,requireExact,allowShift,
+          finalDomestic:i>0&&i===path.length-2&&from.startsWith('CN')&&to.startsWith('CN'),
+          nextFeeder:i===path.length-3&&original&&!original.leg.estimatedDates&&connectedLeg(original.leg)?original.leg:null,
+          headerEta:text(equal(to,header.pod)?header.podEta:equal(to,header.del)?header.eta:'').slice(0,10)};
+        if(selected&&i===1&&oldRows===keep&&path.join('/')==='IDBAT/CNSHA/CNXMN/CNFOC')
+          search.deferArrival=()=>canDelayXiamenArrival(plan.readFirstLegForm,previous);
+        let leg=await appendVvlLeg(search,checkForm);
+        checkForm();
+        if(!leg&&search.finalDomestic){
+          const sameRow=original?.leg.feeder&&keep===i&&original.index===i;
+          const keepDates=sameRow&&connectedLeg(original.leg,previous)&&(!original.leg.estimatedDates||!search.feederOffer);
+          if(sameRow&&(keepDates||!search.feederOffer&&Core.estimateXiamenFeederDates(existing))){
+            verifyFeederFields(original.source,i);
+            leg=original.leg;
+            keep++;
+          }else leg=await appendFeeder(search,original,checkForm);
+          if(leg){
+            const sequence=[...retained,leg];
+            if(!Core.isDomesticFeederRow(sequence,i)||leg.from!==from||leg.to!==to||
+               (leg.etd||leg.eta)&&!Core.isDomesticFeeder(sequence,i))throw Error(feederDateWarning(leg));
+            plan.feederFields=transferValues(-1);
+            retained.push(leg);
+            break;
+          }
+        }
+        if(!leg){
+          // A later leg has no verified origin time beyond this gap.
+          const message=Core.skippedTransferMessage(i+1,from,to);
+          plan.skippedTransfer={number:i+1,from,to,path,legs:retained,message};
+          break;
+        }
+        if(!i&&requireExact&&vesselKey(leg.vessel)!==vesselKey(wanted))
+          throw Error(`SITC 中转一程的船名航次回读与所选 ${wanted} 不符。`);
+        if(!i&&selected&&!matchesSelectedFirstLeg(selected,leg))
+          throw Error('首程表单与本票不一致，请核对船名航次、开航日和最终交货地。');
+        if(!equal(leg.from,from)||!equal(leg.to,to)||!connectedLeg(leg,previous))
+          throw Error(`SITC 中转第 ${i+1} 程 ${from}→${to} 的港口或日期与所选船期不一致，请核对。`);
+        retained.push(leg);
+        if(search.arrivalPending)pendingArrival=true;
+      }
+      if(pendingArrival){
+        await finishXiamenArrival(plan,retained);
+        pendingArrival=false;
+      }
+      plan.verifiedVoyages=retained.map(leg=>vesselKey(leg.vessel));
+      // If the operator changed a row while the picker was open, don't replace it.
+      const expected=existing.concat(retained.slice(keep)),current=readTransferLegs(form());
+      if(JSON.stringify(current)!==JSON.stringify(expected))
+        throw Error('SITC 中转明细在追加过程中发生变化，请核对。');
     }catch(error){
-      // Leave SITC's own transfer rows as they were, so the operator picks the legs by hand.
-      while(scheduleRows(transferLegTable()).length>oldRows){
-        const rows=scheduleRows(transferLegTable()),remove=all('i.el-icon-remove-outline',rows.at(-1)).filter(visible);
-        if(remove.length!==1)break;
-        remove[0].click();
-        await wait(()=>scheduleRows(transferLegTable()).length===rows.length-1,'').catch(()=>{});
+      // During the delayed arrival the operator or SITC may have changed
+      // the new rows. Never remove those rows from under the operator.
+      if(pendingArrival)throw error;
+      try{
+        checkForm();
+        const extra=scheduleRows(transferLegTable()).length-oldRows;
+        for(let i=0;i<extra;i++){checkForm();await removeTransferRow(-1);}
+      }catch{
+        throw Error(error.message+' 未能撤回全部新增航段，请在 SITC 手动核对。');
       }
       throw error;
     }
-    // The rows SITC brought with the schedule are replaced by the two legs, which are numbered 1 and 2.
-    table=transferLegTable();
-    for(let i=0;i<oldRows;i++){
-      const rows=scheduleRows(table),remove=all('i.el-icon-remove-outline',rows[0]).filter(visible);
-      if(remove.length!==1)throw Error('SITC 中转明细的原有航段无法删除，请手动处理。');
-      remove[0].click();
-      await wait(()=>scheduleRows(transferLegTable()).length===rows.length-1,'SITC 中转明细原有航段未删除。');
-      table=transferLegTable();
+    // Replace only the obsolete default rows, after verifying the new route.
+    for(let i=keep;i<oldRows;i++){checkForm();await removeTransferRow(keep);}
+    checkForm();
+    if(retained.length)numberTransferRows();
+    let final=readTransferLegs(form());
+    if(plan.feederFields)verifyFeederFields(plan.feederFields,-1);
+    const changed=retained.findIndex((leg,i)=>leg.vessel!==final[i]?.vessel);
+    if(changed>=0)throw Error(`SITC 中转第 ${changed+1} 程 ${path[changed]}→${path[changed+1]} 回读的船名航次与所选船期不一致，请核对。`);
+    if(!sameTransferLegs(final,retained))
+      throw Error('SITC 中转明细回读与所选船期不一致，请核对。');
+    const estimate=plan.feederFields&&Core.estimateXiamenFeederDates(final);
+    if(estimate)final=await fillEstimatedFeeder(plan,final,estimate,checkForm,logs);
+    const details=final.map((leg,i)=>`第 ${i+1} 程 ${leg.from}→${leg.to} ${leg.vessel}（${leg.etd||'待核对'} 开，${leg.eta||'待核对'} 到）`);
+    if(details.length)logs.push({stage:'中转航段',message:details.join('。\n')+'。'});
+    if(plan.feederFields&&!Core.isDomesticFeeder(final,final.length-1)){
+      const error=Error(feederDateWarning(final.at(-1)));
+      if(selected&&Core.isDomesticFeederRow(final,final.length-1))error.feederRows=feederReviewRows(final);
+      throw error;
     }
-    const headers=scheduleHeaders(table),trip=headers.findIndex(header=>matchingLabel(header,['Trip No','程次']));
-    scheduleRows(table).forEach((row,index)=>{const input=inputFor(all('td',row)[trip]);if(value(input)!==String(index+1))setText(input,String(index+1));});
-    const legs=readTransferLegs(form());
-    if(legs.length!==2||!equal(legs[0].from,from)||!equal(legs[0].to,pot.code)||!equal(legs[1].from,pot.code)||!equal(legs[1].to,to))
-      throw Error('SITC 中转明细回读与托书中转港不一致，请核对。');
-    // SITC shows the first leg's vessel as the booking's VVL.
-    return inspectPage().vessel;
+    if(plan.skippedTransfer){
+      logs.push({stage:'中转航段',message:plan.skippedTransfer.message});
+      return null;
+    }
+    return inspectPage({scheduleOnly:true}).vessel;
   }
   async function writePrecontainers(doc,issues,issuePaths,checks) {
     const unsafeDG=issues.some(issue=>issue.code?.startsWith('thai-dg-'));
@@ -2147,7 +3081,7 @@
       checks,['Precontainer','下货纸箱信息','Add','Add Container']);
   }
   function boundPreparedForm(request,context) {
-    const selected=openedSchedule?.entry.route,route=request?.route,currentForm=form();
+    const selected=openedSchedule?.entry.route,route=request?.route?.evidence?.firstLeg||request?.route,currentForm=form();
     // The transfer workflow can replace the list POD with the exact discharge port from the opened form.
     if(!selected||openedSchedule.taskId!==request.taskId||!currentForm||openedSchedule.form!==currentForm||openedSchedule.url!==context.url||
       selected.id!==route?.id||!selected.evidence.rowSignature||selected.evidence.rowSignature!==route.evidence?.rowSignature||
@@ -2178,18 +3112,43 @@
     setText(input,expected);
     checks.push({key:'remark',label:'Remark',input,expected,exact:true,owned:!body});
   }
+  async function withBookingWriteLock(run) {
+    if(!root.navigator?.locks)return {ok:false,beforeSave:true,error:'当前浏览器不支持跨标签串行执行锁，请更新 Chrome/Edge。'};
+    return root.navigator.locks.request('sitc-assistant-v2-write',{ifAvailable:true},lock=>lock?run():{ok:false,beforeSave:true,error:'另一个 SITC 标签正在执行，请等待。'});
+  }
+  // Resolved promises do not let the browser paint. Yield between complete
+  // field operations on long runs, then verify the live form before writing.
+  function fillCheckpoint(request,original,url){
+    const now=()=>root.performance?.now()??Date.now();
+    let started=now();
+    return async()=>{
+      if(now()-started<16)return;
+      if(root.scheduler?.yield)await root.scheduler.yield();
+      else if(!root.document.hidden)await delay(0);
+      if(form()!==original||root.location.href!==url)
+        throw Error('SITC 当前订舱表单已变化，请重新匹配船期。');
+      createPlan(request,inspectPage({scheduleOnly:true}));
+      started=now();
+    };
+  }
   async function performFill(request) {
     const logs=[],checks=[],extra={};
     let verifiedForm=null,verifiedUrl='';
     const issuePaths=new Set();
     try {
-      const context=inspectPage();
+      let context=inspectPage();
       boundPreparedForm(request,context);
       let plan=createPlan(request,context);
+      if(plan.route.evidence.firstLeg)verifyPreparedItinerary(plan,context);
       const issues=Core.validate(plan.document,{route:plan.route,context,attachments:plan.attachments}).filter(x=>x.level==='error');
       for(const issue of issues)issuePaths.add(issue.path);
       if(issues.length)logs.push({stage:'待补资料',message:[...new Set(issues.map(issue=>issue.message))].join('\n')});
-      await setTransfer(plan);plan=createPlan(request,inspectPage());
+      if(context.transfer!==plan.transfer){
+        await setTransfer(plan);
+        context=inspectPage();
+        plan=createPlan(request,context);
+      }
+      if(plan.route.evidence.firstLeg)verifyPreparedItinerary(plan,context);
       verifiedForm=form();verifiedUrl=root.location.href;
       if(verifiedForm!==boundPreparedForm(request,inspectPage()))throw Error('SITC 表单已经切换，请重新选择航次。');
       const prior=writtenForms.get(verifiedForm);
@@ -2198,29 +3157,59 @@
       const skipped=[];
       plan.document=documentForPrefill(plan.document,issues);
       writeTaskRemark(plan,checks,skipped);
+      const checkpoint=fillCheckpoint(request,verifiedForm,verifiedUrl);
       // Indonesian Excel can supply complete equipment rows even when a later cargo dictionary needs review.
       const fillContainersFirst=plan.document.region==='ID';
       if(fillContainersFirst){
         await writePrecontainers(plan.document,issues,issuePaths,checks);
         verifyFieldWrites(checks);
       }
-      await writeBookingFields(plan,checks,skipped,logs);
+      await writeBookingFields(plan,checks,skipped,logs,checkpoint);
       if(!fillContainersFirst)await writePrecontainers(plan.document,issues,issuePaths,checks);
+      await checkpoint();
       await writeConditionalRows(plan.document,checks);
       if(plan.transfer&&text(plan.document.routing?.providedPOT)){
-        try{
-          const vessel=text(await writePotLegs(plan,logs));
-          if(vessel&&(plan.requireExactLetterVessel||!equal(vessel,plan.route.vessel))){
-            // A new connection can change the itinerary while the first sailing stays the same.
-            const readback=inspectPage();
-            const legs=plan.requireExactLetterVessel?{legs:clone(verifyExactTransferLegs(plan,readback))}:
-              request.route.legs?.length?{legs:clone(readback.transferLegs||[])}:{};
-            request={...request,route:{...request.route,vessel,...legs},document:{...request.document,fields:{...request.document.fields,vessel}}};
-            Object.assign(plan.route,{vessel,...legs});plan.document.fields.vessel=vessel;Object.assign(extra,{potVessel:vessel,...(legs.legs?{potLegs:legs.legs}:{})});
-            // SITC-JIAXIANG: the opened sailing now sails on leg 1, so later review and submission check that vessel.
-            if(openedSchedule?.entry?.route)Object.assign(openedSchedule.entry.route,{vessel,...legs});
-          }
-        }catch(error){if(!skipped)throw error;skipped.push(error.message);}
+        if(!plan.route.evidence.firstLeg)await writePotLegs(plan,logs);
+        if(plan.skippedTransfer){
+          // Return a partial fill for every execution mode. Do not reach the
+          // save button, or promote an incomplete itinerary to the route.
+          await delay(150);
+          if(form()!==verifiedForm||root.location.href!==verifiedUrl)throw Error('SITC 当前订舱表单已变化，请重新匹配船期。');
+          const page=inspectPage(),legs=readTransferLegs(verifiedForm);
+          if(!page.newBooking||!sameTransferLegs(legs,plan.skippedTransfer.legs)||legs.some(leg=>!Core.isTransferSailing(leg.vessel)))
+            throw Error('SITC 中转明细回读与所选船期不一致，请核对。');
+          verifyFieldWrites(checks);
+          const pending=[{message:plan.skippedTransfer.message},...Array.from(new Set(skipped),message=>({message}))];
+          skipped.push(plan.skippedTransfer.message);
+          writtenForms.set(verifiedForm,{taskId:request.taskId,inputs:new Map(checks.map(check=>[check.input,check])),skipped});
+          return {ok:true,partial:true,beforeSave:true,skippedTransfer:plan.skippedTransfer,
+            pending,filledCount:Math.max(0,checks.length-1),logs,skipped,
+            context:{...page,transfer:true,transferLegs:legs}};
+        }
+        // SITC can refresh VVL before refreshing either date, or leave the
+        // original through-service dates on the header after all rows change.
+        const started=Date.now();
+        const readback=await wait(()=>{
+          if(form()!==verifiedForm||root.location.href!==verifiedUrl)throw Error('SITC 当前订舱表单已变化，请重新匹配船期。');
+          const page=inspectPage({scheduleOnly:true}),first=page.transferLegs?.[0];
+          if(Date.now()-started>=2000||first&&!page.transferDateWarnings&&
+             (!plan.transferVessel||vesselKey(page.vessel)===vesselKey(plan.transferVessel)))return page;
+        },'SITC 首程信息仍在更新。');
+        const legs=clone(plan.route.evidence.firstLeg?verifyPreparedItinerary(plan,readback):verifyTransferLegs(plan,readback));
+        const vessel=text(readback.vessel);
+        if(!vessel||!equal(readback.pol,plan.ports.pol)||!equal(readback.del,plan.ports.del))
+          throw Error('SITC 中转首程船名、起运港或最终目的港回读不一致，请核对。');
+        const discharge=legs.find(leg=>equal(leg.to,readback.pod));
+        if(!discharge)throw Error(`SITC 表头卸货港 ${readback.pod||'（空）'} 不在中转路径 ${plan.transferPath.join(' → ')} 中，请核对。`);
+        const etd=legs[0].etd;
+        if(etd!==plan.route.etd&&!plan.allowFirstLegDateShift)throw Error('ETD 日期与资料/真实船期不一致。');
+        const update={vessel,etd,legs,eta:legs.at(-1).eta,podCode:discharge.to,podEta:discharge.eta};
+        request={...request,route:{...request.route,...update},document:{...request.document,fields:{...request.document.fields,vessel,etd}}};
+        Object.assign(plan.route,update);
+        Object.assign(plan.document.fields,{vessel,etd});
+        Object.assign(extra,{potVessel:vessel,potEtd:etd,potLegs:legs,potPodCode:discharge.to,potPodEta:discharge.eta});
+        // The selected DIRECT row remains immutable evidence for a first-leg fallback.
+        if(!plan.route.evidence.firstLeg)Object.assign(openedSchedule.entry.route,update);
       }
       verifySectionSelection(plan.document,form(),{requireActive:false});
       await delay(150);
@@ -2271,8 +3260,7 @@
     if(request.attachments!==undefined&&(!Array.isArray(request.attachments)||request.attachments.length)){
       return {ok:false,beforeSave:true,error:'请在官网表单手动上传附件。'};
     }
-    if(!root.navigator?.locks)return {ok:false,beforeSave:true,error:'当前浏览器不支持跨标签串行执行锁，请更新 Chrome/Edge。'};
-    return root.navigator.locks.request('sitc-assistant-v2-write',{ifAvailable:true},lock=>lock?performFill(request):{ok:false,beforeSave:true,error:'另一个 SITC 标签正在执行，请等待。'});
+    return withBookingWriteLock(()=>performFill(request));
   }
 
   function preparedSubmission(request,draft=false,upload=false) {
@@ -2280,7 +3268,20 @@
     if(openedSchedule.submissionAttempted)throw Error('这张 SITC 表单已有提交尝试，请先核对官网记录。');
     const plan=createPlan({taskId:request.taskId,route:request.route,document:request.document,mode:'fill',fillAvailable:true,
       requireExactLetterVessel:request.requireExactLetterVessel,letterVessel:request.letterVessel},context);
-    if(plan.requireExactLetterVessel)verifyExactTransferLegs(plan,context);
+    // A provisional first-leg date can be inspected or filled but never saved.
+    if(context.podEtaFromFirstLeg)throw Error(Core.firstLegArrivalNotice(context));
+    if(plan.route.evidence.firstLeg)verifyPreparedItinerary(plan,context);
+    else if(plan.transfer&&text(plan.document.routing?.providedPOT)){
+      const via=Core.transferPortNames(plan.document.routing.providedPOT).map(name=>
+        validPortCode(name)?name:Ports.resolve(name).port?.code);
+      plan.transferPath=[plan.ports.pol,...via,plan.ports.del];
+      if(!via.length||via.some(code=>!code)||!plan.route.legs?.length||!sameTransferLegs(context.transferLegs,plan.route.legs))
+        throw Error('请核对本票中转航段和托书中转港顺序。');
+      plan.verifiedVoyages=plan.route.legs.map(leg=>vesselKey(leg.vessel));
+      plan.transferVessel=plan.route.vessel;
+      const legs=verifyTransferLegs(plan,context);
+      if(legs[0].etd!==plan.route.etd)throw Error('中转首程开航日与所选航次不一致。');
+    }
     const liveValues=labeledValues(currentForm);
     if(plan.testOnly||Core.isTestDocument({fields:{remark:readValues(liveValues,LABELS.remark),commodity:readValues(liveValues,LABELS.commodity)}},plan.taskId))
       throw Error('测试资料不能提交到正式 SITC 系统。');
@@ -2417,6 +3418,6 @@
   const submitPrepared=request=>savePrepared(request,false);
   const saveDraftPrepared=request=>savePrepared(request,true);
 
-  const api={VERSION,KIND,LABELS,inspectPage,search,prepareScheduleLink,selectSchedule,fill,reviewPrepared,uploadPrepared,submitPrepared,saveDraftPrepared,capture,poll,createPlan,documentForPrefill,writeBookingFields,verifyFieldWrites,extractRecord,fingerprint,fieldMatches,requiredDescriptor,requiredMissing,verifyScheduleRow,parseScheduleCells,matchesSavedTask,searchIntent,attachmentPlan,isTest};
+  const api={VERSION,KIND,LABELS,inspectPage,search,prepareScheduleLink,selectSchedule,prepareFirstLegTransfer,reviewFirstLegFeeder,reviewFirstLegHeader,fill,reviewPrepared,uploadPrepared,submitPrepared,saveDraftPrepared,capture,poll,createPlan,documentForPrefill,writeBookingFields,verifyFieldWrites,extractRecord,fingerprint,fieldMatches,requiredDescriptor,requiredMissing,verifyScheduleRow,parseScheduleCells,matchesSavedTask,searchIntent,attachmentPlan,isTest};
   root.SitcPortal=api;
 })(globalThis);

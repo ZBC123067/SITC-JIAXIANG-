@@ -36,6 +36,9 @@
 | 沿用订舱助手的公司配置 | 可将 `ILOG_API_DEFAULTS_FILE` 指向已获授权的 `ilog-api-defaults.js` 绝对路径。服务会作为 CommonJS 模块加载，仅使用可信文件。放在项目和静态发布目录外，不要将其提交到代码库。 |
 | 分别配置公司凭证 | 香港用 `ILOG_HK_CLIENT_ID` 和 `ILOG_HK_CLIENT_SECRET`，泰国、印尼、西马可共用 `ILOG_LOCAL_CLIENT_ID` 和 `ILOG_LOCAL_CLIENT_SECRET`。 |
 | 单独配置本地组织 | 将上述 `LOCAL` 换成 `TH`、`ID` 或 `MY`。单独配置优先于共用配置，环境变量优先于助手文件。 |
+| 授权上海 OFC | 在 `ILOG_SH_EBOOKING_ACCOUNT_IDS` 中填写获授权的 e-booking 账号 UUID，多个用英文逗号隔开。另配上海专用 `ILOG_SH_CLIENT_ID` 和 `ILOG_SH_CLIENT_SECRET` 或受信任的上海专用客户端。上海与香港客户端必须分开。默认不开放上海。 |
+
+单独分发的扩展包不含公司密钥，不能用作服务器默认凭证来源。上海属于 iLog 组织授权，网站的订舱地区和香港费用权限保持原范围。升级前备份 PostgreSQL，启动时会为原有组织字段更新检查约束。
 
 每个 e-booking 账号分别保存所属地区和嘉祥香港的 iLog 连接。即使订舱地区相同，各账号的连接、业务默认值和回写记录也相互独立。切换订舱地区后，原地区的连接仍保留，切回时可继续使用。升级前没有账号归属的连接和回执留在原数据库，不自动分配给当前登录者。单条和批量回写使用与系统设置相同的账号和组织范围。
 

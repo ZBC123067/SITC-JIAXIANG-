@@ -33,7 +33,10 @@
       logSearch: v => `查船期 ${v.origin} → ${v.destination} · ${v.startDate} 起 ${v.rangeWeeks} 周 · ${v.mode}${v.transit ? ` · POT ${v.transit}` : ""}${v.receiptPort ? ` · POR ${v.receiptPort}` : ""}${v.vessel ? ` · ${v.vessel}` : ""}`,
       viewPage: "查看页面", signinInSite: "请在弹出的 SITC 登录窗口完成登录，完成后自动继续查询。",
       noEbookingAccount: "未绑定 e-booking 账号",
-      assistantUpdate: "本机后台仍在运行旧版助手。请先保存手头的资料，重启本机网站服务后刷新页面，启用分票、附件和回执跟踪。",
+      assistantUpdate: "网页和本机订舱助手版本不一致。请保存资料，重启本机网站服务后刷新页面。",
+      firstLeg: "仅首程有舱，全程待核对",
+      checkTransfer: "复核中转航段",
+      transferPending: "请在已打开的 SITC 原表单核对各段船名、航次及日期，再点击同一航次的「复核中转航段」。",
       originRequired: "请输入起运港。", destinationRequired: "请输入目的港。",
       originRegion: () => {
         const region = globalThis.SitcEbooking?.selectedAccount?.()?.region || "";
@@ -103,7 +106,10 @@
       logSearch: v => `Sailing search ${v.origin} → ${v.destination} · from ${v.startDate}, ${v.rangeWeeks} weeks · ${v.mode}${v.transit ? ` · POT ${v.transit}` : ""}${v.receiptPort ? ` · POR ${v.receiptPort}` : ""}${v.vessel ? ` · ${v.vessel}` : ""}`,
       viewPage: "View page", signinInSite: "Complete sign-in in the SITC window that opened. The search continues afterwards.",
       noEbookingAccount: "No e-booking account bound",
-      assistantUpdate: "The local service is still running an earlier version. Save your work, restart the local server and refresh this page to enable booking tasks, attachments and receipt tracking.",
+      assistantUpdate: "The page and local booking assistant versions differ. Save your work, restart the local server and refresh this page.",
+      firstLeg: "Space confirmed on the first leg only. Check the onward legs.",
+      checkTransfer: "Recheck connections",
+      transferPending: "Check each vessel, voyage and date on the open SITC form, then select “Recheck connections” on the same sailing.",
       originRequired: "Enter the port of loading.", destinationRequired: "Enter the port of discharge.",
       originRegion: () => {
         const region = globalThis.SitcEbooking?.selectedAccount?.()?.region || "";
@@ -283,11 +289,12 @@
         form.elements.transport.value = route.mode;
         filled.push(names.mode);
       }
-      if (route.transitPort?.code) {
-        // A POT in the letter is checked against the two legs on the booking form.
+      const viaCodes = (route.transitPorts || [route.transitPort]).map(port => port?.code).filter(Boolean);
+      if (viaCodes.length) {
+        // Letter ports are checked in order on the booking form.
         // Only a manually selected POT narrows the site's sailing list.
         form.elements.transport.value = "transfer";
-        notes.push(t("letterPot", route.transitPort.code));
+        notes.push(t("letterPot", viaCodes.join(" → ")));
       }
       if (route.receiptPort?.code) {
         receiptPort.value = route.receiptPort.code;
@@ -473,7 +480,7 @@
       renderQueryLog();
       byId("officialBookingExtras").hidden = assistantEnabled;
       byId("officialMaterialSection").hidden = !assistantEnabled;
-      byId("officialAssistantUpdate").hidden = !assistantEnabled || Boolean(assistantVersion);
+      byId("officialAssistantUpdate").hidden = !assistantEnabled || assistantVersion === "0.8.47";
       renderAccountChoice(account);
       byId("copyOfficialConditions").hidden = assistantEnabled;
       showReceiptPort();
@@ -504,7 +511,11 @@
         : next === "results" ? (lastSearch?.available ? t("resultsCount", lastSearch.available) : t("resultsTitle"))
           : selectedBooking?.vessel || t("resultsTitle");
       const route = byId("officialStepRoute");
-      route.textContent = (next === "results" ? lastSearch?.line : next === "review" ? selectedBooking?.line : "") || "";
+      const summary = next === "results" ? lastSearch : next === "review" ? selectedBooking : null;
+      route.textContent = summary ? [
+        `${displayPort(summary.origin)} → ${displayPort(summary.destination)}`,
+        ...(next === "results" ? [summary.range] : [t(summary.mode), `ETD ${summary.etd}`, t("liveSource")]),
+      ].filter(Boolean).join(" · ") : "";
       route.hidden = !route.textContent;
       // Footer as in the booking request drawer: a quiet left button and one main action.
       byId("officialBookingCancel").textContent = t(next === "query" ? "cancel" : "back");
@@ -694,8 +705,8 @@
         (payload.queriedModes || []).map(mode => t(mode)).join(" → ")].filter(Boolean).join(" · ") : "";
       lastSearch = {
         values,
-        available: localAssistant ? shown.filter(row => row.bookable === true).length : 0,
-        line: [`${displayPort(routeOrigin)} → ${displayPort(routeDestination)}`, range].filter(Boolean).join(" · "),
+        available: localAssistant ? shown.filter(row => row.bookable === true && !row.firstLegOnly).length : 0,
+        origin: routeOrigin, destination: routeDestination, range,
       };
       showStep("results");
       const empty = payload.permissionDenied ? t("noPermission") : t(needle && rows.length ? "noVesselMatch" : "noSailings");
@@ -730,12 +741,13 @@
           via.length ? `${t("via")} ${via.map(displayPort).join(" / ")}` : "",
         ].filter(Boolean).join(" · ");
         const bookable = sailing.bookable === true;
-        const capacity = localAssistant && !bookable ? "assistantNoSpace"
+        const capacity = sailing.firstLegOnly ? "firstLeg" : localAssistant && !bookable ? "assistantNoSpace"
           : sailing.availability === "space-tight" ? "spaceTight" : bookable ? "bookable" : "space";
         const showAvailability = key => {
           const podEta = sailing.podEta && sailing.dischargePort && sailing.dischargePort !== sailing.destination
             ? `${sailing.dischargePort} ETA ${sailing.podEta}` : "";
-          dates.textContent = [podEta, sailing.eta && `${t("eta")} ${sailing.eta}`, t(capacity), key && t(key)].filter(Boolean).join(" · ");
+          const arrival = !sailing.firstLegOnly && sailing.eta ? `${t("eta")} ${sailing.eta}` : "";
+          dates.textContent = [podEta, arrival, t(capacity), key && t(key)].filter(Boolean).join(" · ");
         };
         showAvailability(bookable || localAssistant ? "" : "availabilityUnknown");
         dates.id = `official-availability-${index}`;
@@ -1151,7 +1163,7 @@
       });
       const controller = new AbortController();
       activeSearch = controller;
-      lastSearch = { available: 0, line: `${displayPort(values.origin)} → ${displayPort(values.destination)} · ${values.startDate}` };
+      lastSearch = { available: 0, origin: values.origin, destination: values.destination, range: values.startDate };
       showStep("results", { focus: true });
       results.setAttribute("aria-busy", "true");
       status.textContent = t("loading");
@@ -1201,9 +1213,8 @@
         const origin = booking.pol || sailing.origin;
         const destination = booking.del || booking.pod || sailing.destination;
         const mode = booking.mode || sailing.mode;
-        selectedBooking = { ...sailing, origin, destination, mode, vessel: booking.vessel,
-          etd: booking.etd, eta: booking.eta, receiptPort: booking.por || sailing.receiptPort,
-          line: [`${displayPort(origin)} → ${displayPort(destination)}`, t(mode), `ETD ${booking.etd}`, t("liveSource")].join(" · ") };
+        selectedBooking = { ...sailing, origin, destination, mode, vessel: booking.vessel, firstLegOnly: false,
+          etd: booking.etd, eta: booking.eta, receiptPort: booking.por || sailing.receiptPort };
         for (const button of sailings.querySelectorAll("[data-sailing-id]")) {
           button.textContent = t(button.dataset.sailingId === id ? "continueReview" : "assistantChoose");
         }
@@ -1214,6 +1225,11 @@
         // Only refresh the list. Never retry a form change, upload or submission.
         if (error.code === "assistant-refresh-required" && !preparedId && lastSearch?.values) {
           await searchWithAssistant(lastSearch.values, true);
+        } else if (error.code === "assistant-check-transfer") {
+          assistantFeedback.textContent = [error.message, t("transferPending")].filter(Boolean).join(" ");
+          for (const button of sailings.querySelectorAll("[data-sailing-id]")) {
+            if (button.dataset.sailingId === id) button.textContent = t("checkTransfer");
+          }
         } else assistantFeedback.textContent = error.message || t("assistantUnavailable");
       } finally {
         if (activePreparation === controller) activePreparation = null;
@@ -1226,7 +1242,7 @@
       importCriteria = { ...values, rangeWeeks };
       const controller = new AbortController();
       activeSearch = controller;
-      lastSearch = { available: 0, line: `${displayPort(values.origin)} → ${displayPort(values.destination)} · ${values.startDate}` };
+      lastSearch = { available: 0, origin: values.origin, destination: values.destination, range: values.startDate };
       showStep("results", { focus: true });
       results.setAttribute("aria-busy", "true");
       status.textContent = t("loading");

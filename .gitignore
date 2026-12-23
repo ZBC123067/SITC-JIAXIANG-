@@ -3,6 +3,7 @@ server/.cache/
 .local-data/
 .claude/
 sitc-jiaxiang-*-server.zip
+SITC-Booking-Assistant-*-clean.zip
 .env
 .env.*
 !.env.example

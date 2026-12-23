@@ -1,8 +1,8 @@
-/* SITC JIAXIANG Booking · shared mobile shell · SITC_MOBILE_BUILD_V18.1.0 */
+/* SITC JIAXIANG Booking · shared mobile shell · SITC_MOBILE_BUILD_V18.2.0 */
 (() => {
   "use strict";
 
-  const BUILD = "V18.1.0";
+  const BUILD = "V18.2.0";
   window.SITC_MOBILE_BUILD = BUILD;
   document.documentElement.dataset.sitcBuild = BUILD;
 

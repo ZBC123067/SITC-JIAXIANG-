@@ -91,7 +91,7 @@ function exportReceipt(saved) {
 // Retain unfinished operator entries as editable text only. A backup cannot establish verification.
 function archivedOperator(input) {
   if (!object(input)) return undefined;
-  const limits = { applicationNo: 64, carrierBookingNo: 64, billOfLadingNo: 40, status: 64, routeName: 120,
+  const limits = { siteBookingNo: 64, applicationNo: 64, carrierBookingNo: 64, billOfLadingNo: 40, status: 64, routeName: 120,
     vessel: 120, etd: 10, eta: 10, containers: 300, reference: 160 };
   return Object.fromEntries(Object.entries(limits).map(([key, max]) => [key, runtime.core.sanitizeText(line(input[key], max))]));
 }
@@ -104,7 +104,7 @@ function pausedReceipt(value) {
   const receipt = {
     applicationNo: accept('applicationNo', /^EGBK[A-Z0-9-]{1,60}$/i),
     carrierBookingNo: accept('carrierBookingNo', /^BKSIT[A-Z0-9-]{1,59}$/i),
-    siteBookingNo: accept('siteBookingNo', /^(?:EGBK|BKSIT)[A-Z0-9-]{1,59}$/i),
+    siteBookingNo: accept('siteBookingNo', /^(?!(?:NULL|NIL|NONE|N\/?A|PENDING|TBA|UNKNOWN)$)[A-Z0-9][A-Z0-9_/-]{1,63}$/i),
     billOfLadingNo: accept('billOfLadingNo', /^(?!EGBK|BKSIT)[A-Z0-9][A-Z0-9/-]{3,39}$/i),
     draftId: accept('draftId', /^\d{15,22}$/),
   };
@@ -160,6 +160,19 @@ function validateDocument(input, region) {
     Object.values(doc.evidence).some(values => !Array.isArray(values)) ||
     doc.containers.some(row => row.unNos && !Array.isArray(row.unNos))) throw bad();
   return structuredClone(doc);
+}
+
+// A production operator can transfer one editable booking to the matching
+// local account. No credentials, attachments, submission evidence or raw API reply.
+export async function sealIlogTask({ loginId, region, password, task, warnings }) {
+  const source = task.ilogSource;
+  if (!source?.officeId || !source.jobOrderId || !source.bkNo) throw bad();
+  const materialId = archiveId('ilog-booking-' + region, JSON.stringify([source.officeId, source.jobOrderId]));
+  const title = line(task.sourceName, 100);
+  const document = validateDocument(task.document, region);
+  const entry = { materialId, title, document, createdAt: stamp(task.createdAt), originals: [],
+    fileNames: [title], warnings: warnings.slice(0, 30).map(text => line(text, 200)) };
+  return seal({ serial: 0, tasks: [entry], records: [], attachments: [] }, password, scope(loginId, region));
 }
 
 export function createAssistantBackup({ loginId, tasks, attachments, submissions, prepare }) {
