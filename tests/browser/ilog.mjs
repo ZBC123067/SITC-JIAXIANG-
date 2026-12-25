@@ -121,11 +121,12 @@ const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1360, h
 page.setDefaultTimeout(6000);
 const errors = [];
 page.on('pageerror', error => errors.push(error.message));
+page.on('console', message => { if (message.text().includes('Content Security Policy')) errors.push(message.text()); });
 page.on('dialog', dialog => dialog.accept());
 page.on('response', response => { if (response.status() >= 400) console.error(response.status(), response.url()); });
 await page.route('**/*', route => {
   const url = new URL(route.request().url());
-  if (url.hostname === 'cdn.jsdelivr.net') {
+  if (url.pathname.endsWith('/supabase.js')) {
     const stub = `window.supabase={createClient:()=>({rpc:async()=>({data:true}),auth:{
       onAuthStateChange(listener){window.notifyAuth=listener},
       getSession:async()=>({data:{session:{access_token:"test",user:{id:"${owner}"}}}}),
