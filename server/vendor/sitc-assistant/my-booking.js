@@ -310,7 +310,7 @@
     return record?{ok:true,record}:{ok:true,matched:true,siteCreatedAt:row.siteCreatedAt,status:row.status};
   }
   // The booking list's read-only search returns the ID used by the shipping-instruction endpoint.
-  async function readSiteApi(path,{method='GET',body,timeoutMs=siRecordTimeout}={}){
+  async function readSiteApi(path,{method='GET',body,timeoutMs=siRecordTimeout,bare=false}={}){
     if(typeof root.fetch!=='function')return null;
     try{
       const token=decodeURIComponent((String(root.document?.cookie||'').split(/;\s*/).find(part=>part.startsWith('Booking-Token='))||'').slice(14));
@@ -319,6 +319,7 @@
         ...(token?{Authorization:token}:{})},...(body?{body:JSON.stringify(body)}:{}),...(signal?{signal}:{})});
       if(!response?.ok)return null;
       const result=await response.json();
+      if(bare&&result&&result.success===undefined&&!result.errorCode)return result;
       return result?.success===true?result.data:null;
     }catch{return null;}
   }
@@ -873,6 +874,9 @@
     if(!types.length)return null;
     return readSiteApi('/api/sitceb-system-service/dict/getMultiDictCode?codeTypes='+encodeURIComponent(types.join(',')),{timeoutMs});
   }
+  // SITC sends these lists as they are, without the success and data around its other replies.
+  const bookingDictionary=types=>types.length?readSiteApi('/api/sitceb-system-service/dict/getMultiDictCode?codeTypes='+
+    encodeURIComponent(types.join(',')),{timeoutMs:8000,bare:true}):null;
   const SITC_DOCUMENT_TYPES={'1':'BILL OF LADING','2':'SEA WAYBILL','3':'电放提单'};
   function siDictionaryLabel(data,type,value){
     const rows=Array.isArray(data?.[type])?data[type].filter(row=>apiText(row?.codeValue)===value):[];
@@ -1351,46 +1355,83 @@
   // so the booking list and every booking detail can be shown inside SITC-JIAXIANG. Nothing is written.
   const historyPath='/api/ebusiness/webBookingHeadCom/searhBookingHeadWebComHistory';
   const readFailed='未能读取 SITC「我的订舱」。请确认该 e-booking 账号已登录后重试。';
+  // The ETD the list shows: SITC's latest one, or the planned one while there is no other.
+  const shownEtd=row=>apiText(row.etdLatest)||apiText(row.latestEtdPol||row.etd);
+  const historyTotal=data=>{const total=Number.parseInt(data.totalRecord??data.total,10);return total>=0?total:null;};
+  // SITC's own date filter leaves out bookings whose listed ETD is inside the range, so every page is read without
+  // dates and the range is applied here, to the ETD shown.
+  const etdPageSize=100,etdMaxPages=60;
+  async function recordsByEtd(query,from,to,timeoutMs=20000){
+    const records=[];
+    let read=0;
+    for(let page=1;page<=etdMaxPages;page++){
+      const data=await readSiteApi(historyPath,{method:'POST',body:{...query,currentPage:page,pageSize:etdPageSize},timeoutMs});
+      if(!Array.isArray(data?.records))return null;
+      const total=historyTotal(data);
+      if(total>etdPageSize*etdMaxPages)break;
+      read+=data.records.length;
+      records.push(...data.records.filter(row=>{
+        const etd=row&&typeof row==='object'?shownEtd(row).slice(0,10).replace(/\//g,'-'):'';
+        return !from&&!to||/^\d{4}-\d{2}-\d{2}$/.test(etd)&&(!from||etd>=from)&&(!to||etd<=to);
+      }));
+      if(total!=null?read>=total:data.records.length<etdPageSize)return records;
+      if(!data.records.length)throw Error('SITC「我的订舱」分页数据不完整，请稍后重试。');
+    }
+    throw Error('按开航日期筛选最多读取 '+etdPageSize*etdMaxPages+' 票，请加上订舱号或提单号缩小范围。');
+  }
+  // SITC's names for the states that this script does not know by their number.
+  const statusDictionary=rows=>rows.some(row=>!apiBookingStatus(row.status)&&/^\d+$/.test(apiText(row.status)))
+    ?bookingDictionary(['BOOKING_WEB_STATUS_COM']):null;
+  function listedBooking(row,dictionary){
+    const code=apiText(row.status),id=apiText(row.bookingHeadWebComId);
+    return {id:/^\d{1,20}$/.test(id)?id:'',bookingNo:siteNumber(apiText(row.bkNo)),billNo:siteNumber(apiText(row.blNo)),
+      status:apiBookingStatus(code)||siDictionaryLabel(dictionary,'BOOKING_WEB_STATUS_COM',code)||code,
+      vessel:apiText(row.vesselName),voyage:apiVoyage(apiText(row.voyageNo),apiText(row.voyageLeg)),lane:apiText(row.serviceLineCode||row.lane),
+      pol:apiText(row.pol),pod:apiText(row.pod),del:apiText(row.del),etd:shownEtd(row),
+      originalEtd:apiText(row.latestEtdPol||row.etd),containers:apiText(row.crnt),remark:apiText(row.remark),createdAt:apiText(row.createTime)};
+  }
   async function listBookings(input={}){
     try{
       const pick=(value,max=40)=>String(value??'').trim().slice(0,max).toUpperCase();
       const day=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||''))?String(value):'';
       const page=Math.max(1,Math.min(1000,Number.parseInt(input.page,10)||1));
       const pageSize=[10,20,50,100].includes(Number(input.pageSize))?Number(input.pageSize):20;
-      const query={pol:pick(input.pol),pod:pick(input.pod),bkNo:pick(input.bookingNo),etd:day(input.etdFrom),etdTo:day(input.etdTo),
+      const query={pol:pick(input.pol),pod:pick(input.pod),bkNo:pick(input.bookingNo),etd:'',etdTo:'',
         currentPage:page,pageSize,blNo:pick(input.billNo),remark:'',status:'',vesselCode:'',vesselName:pick(input.vessel),vesselNameCn:'',
         voyageNo:pick(input.voyage),voyageLeg:'',createdFrom:day(input.createdFrom),createdTo:day(input.createdTo),preLock:''};
-      const data=await readSiteApi(historyPath,{method:'POST',body:query,timeoutMs:20000});
-      if(!Array.isArray(data?.records))return {ok:false,code:'SITC_READ_FAILED',error:readFailed};
-      const records=data.records.filter(row=>row&&typeof row==='object').slice(0,pageSize);
-      const dictionary=records.some(row=>!apiBookingStatus(row.status)&&/^\d+$/.test(apiText(row.status)))
-        ?await siDictionary(['BOOKING_WEB_STATUS_COM'],8000).catch(()=>null):null;
-      const bookings=records.map(row=>{
-        const code=apiText(row.status),id=apiText(row.bookingHeadWebComId);
-        return {id:/^\d{1,20}$/.test(id)?id:'',bookingNo:siteNumber(apiText(row.bkNo)),billNo:siteNumber(apiText(row.blNo)),
-          status:apiBookingStatus(code)||siDictionaryLabel(dictionary,'BOOKING_WEB_STATUS_COM',code)||code,
-          vessel:apiText(row.vesselName),voyage:apiVoyage(apiText(row.voyageNo),apiText(row.voyageLeg)),lane:apiText(row.serviceLineCode||row.lane),
-          pol:apiText(row.pol),pod:apiText(row.pod),del:apiText(row.del),etd:apiText(row.etdLatest)||apiText(row.latestEtdPol||row.etd),
-          originalEtd:apiText(row.latestEtdPol||row.etd),containers:apiText(row.crnt),remark:apiText(row.remark),createdAt:apiText(row.createTime)};
-      });
-      const total=Number(data.totalRecord??data.total);
-      return {ok:true,page,pageSize,total:Number.isFinite(total)&&total>=0?total:null,bookings};
+      const from=day(input.etdFrom),to=day(input.etdTo);
+      let records,total;
+      if(from||to){
+        const matched=await recordsByEtd(query,from,to);
+        if(!matched)return {ok:false,code:'SITC_READ_FAILED',error:readFailed};
+        total=matched.length;
+        records=matched.slice((page-1)*pageSize,page*pageSize);
+      }else{
+        const data=await readSiteApi(historyPath,{method:'POST',body:query,timeoutMs:20000});
+        if(!Array.isArray(data?.records))return {ok:false,code:'SITC_READ_FAILED',error:readFailed};
+        total=historyTotal(data);
+        records=data.records.filter(row=>row&&typeof row==='object').slice(0,pageSize);
+      }
+      const dictionary=await statusDictionary(records);
+      return {ok:true,page,pageSize,total,bookings:records.map(row=>listedBooking(row,dictionary))};
     }catch(error){return {ok:false,error:error.message};}
   }
+  const detailPath='/api/ebusiness/webBookingHeadCom/loadBookingHeadWebInitProps/';
   async function readBookingDetail(input={}){
     try{
       const id=String(input.id??'').trim();
       if(!/^\d{1,20}$/.test(id))return {ok:false,error:'订舱记录编号无效，请刷新列表。'};
-      const data=await readSiteApi('/api/ebusiness/webBookingHeadCom/loadBookingHeadWebInitProps/'+id,{timeoutMs:20000});
+      const data=await readSiteApi(detailPath+id,{timeoutMs:20000});
       if(!data||typeof data!=='object'||Array.isArray(data))return {ok:false,code:'SITC_READ_FAILED',error:'未能读取该票订舱详情。请确认该 e-booking 账号已登录后重试。'};
       if(data.bookingHeadWebComId!=null&&String(data.bookingHeadWebComId)!==id)return {ok:false,error:'SITC 返回的订舱与所选记录不一致，请刷新列表。'};
       const statusCode=apiText(data.status),documentMethod=apiText(data.deliveryDocumentMethod);
       const list=value=>Array.isArray(value)?value.filter(row=>row&&typeof row==='object'):[];
       const cargoCodes=list(data.webBkPreContainerComs).map(row=>apiText(row.cargoTypeCode)).filter(Boolean);
-      const types=[...(documentMethod?['DELIVERY_DOCMENT_METHOD']:[]),...(cargoCodes.length?['CARGO_GROUP']:[]),
+      const types=[...(documentMethod?['DELIVERY_DOCMENT_METHOD']:[]),
         ...(!apiBookingStatus(statusCode)&&/^\d+$/.test(statusCode)?['BOOKING_WEB_STATUS_COM']:[])];
-      const dictionary=await siDictionary(types,8000).catch(()=>null);
-      const parsed=siRecordMaterials(data,code=>siDictionaryLabel(dictionary,'CARGO_GROUP',code));
+      const [dictionary,cargoTypes]=await Promise.all([bookingDictionary(types),
+        cargoCodes.length?readSiteApi('/api/ebusiness/autocomplete/queryListCodeName?type=CARGO_TYPE&pageSize=1000&currentPage=1',{timeoutMs:8000}):null]);
+      const parsed=siRecordMaterials(data,code=>apiText(list(cargoTypes).find(row=>apiText(row.code)===code)?.name));
       const extend=list(data.webBkExtendComs)[0]||{};
       const shipment={...parsed.ports,etd:apiText(data.etd||data.saillingDate),eta:apiText(data.eta),
         paymentTerm:({'0':'PP','1':'CC'})[apiText(data.paidType)]||'',paymentPlace:apiText(data.paidPalce),
@@ -1402,7 +1443,8 @@
       for(const key of ['por','pol','pod','del'])shipment[key+'Name']||=apiText(extend[key+'Name']);
       const routing=list(data.webBkRoutingComs).map(row=>({sequence:apiText(row.tripNumber),lane:apiText(row.serviceLineCode),
         vessel:apiText(row.vesselName),voyage:apiVoyage(apiText(row.voyageNo),apiText(row.voyageLeg)),from:apiText(row.portFrom),to:apiText(row.portTo),
-        etd:apiText(row.portFromEtd),eta:apiText(row.portToEta),polTerminal:apiText(row.polTerminal),podTerminal:apiText(row.podTerminal)}));
+        etd:apiText(row.etd||row.portFromEtd),eta:apiText(row.eta||row.portToEta),
+        polTerminal:apiText(row.polTerminal),podTerminal:apiText(row.podTerminal)}));
       const {specialDetails,specialCargo}=specialFromApi(data);
       return {ok:true,detail:{id,bookingNo:siteNumber(apiText(data.bkNo||data.bookingNo)),billNo:parsed.billOfLadingNo,
         status:apiBookingStatus(statusCode)||siDictionaryLabel(dictionary,'BOOKING_WEB_STATUS_COM',statusCode)||statusCode,
@@ -1411,7 +1453,58 @@
         specialDetails:Object.entries(specialDetails).map(([label,lines])=>({label,lines}))}};
     }catch(error){return {ok:false,error:error.message};}
   }
+  // The same cargo may be booked already, for example on SITC's own page. SITC's list does not show the cargo, so the latest bookings
+  // between the same ports with the same boxes are opened and compared. Read only.
+  const cargoReads=12,cargoTimeout=8000;
+  const lettersOf=value=>apiText(value).normalize('NFKC').toUpperCase().replace(/[^\p{L}\p{N}]/gu,'');
+  const amountOf=value=>Number(apiText(value).normalize('NFKC').replace(/,/g,''))||0;
+  function boxesOf(rows){
+    const boxes=new Map();
+    for(const {type,quantity} of rows){
+      const name=root.ShipmentCore.normalizeContainerType(type);
+      boxes.set(name,(boxes.get(name)||0)+amountOf(quantity));
+    }
+    return [...boxes].map(([type,quantity])=>quantity+'*'+type).sort().join(',');
+  }
+  // The list shows 5*40HC or 40HC*5.
+  const listedBoxes=text=>[...apiText(text).toUpperCase().matchAll(/(\d+)\s*[X×*]\s*(\d\d[A-Z][A-Z0-9])|(\d\d[A-Z][A-Z0-9])\s*[X×*]\s*(\d+)/g)]
+    .map(([,before,type,first,after])=>({type:type||first,quantity:before||after}));
+  function cargoKey({containers,shipper,consignee,commodity,packages,grossWeight,volume}){
+    const name=value=>lettersOf(apiText(value).split('\n')[0]);
+    return {boxes:boxesOf(containers),weight:amountOf(grossWeight),shipper:name(shipper),consignee:name(consignee),
+      commodity:lettersOf(commodity),packages:amountOf(packages),volume:amountOf(volume)};
+  }
+  // SITC asks for boxes and weight in every booking. Names, packages and volume can be missing and count where both have them.
+  function sameCargo(left,right){
+    const both=name=>left[name]&&right[name],equal=name=>left[name]===right[name];
+    return equal('boxes')&&equal('weight')&&['shipper','consignee','packages','volume'].every(name=>!both(name)||equal(name))&&
+      ['shipper','commodity'].some(name=>both(name)&&equal(name));
+  }
+  async function findSameCargo({pol,del,createdFrom,...cargo}={}){
+    try{
+      const wanted=cargoKey(cargo);
+      const rows=await recordsByEtd({pol,pod:'',bkNo:'',etd:'',etdTo:'',blNo:'',remark:'',status:'',vesselCode:'',vesselName:'',vesselNameCn:'',
+        voyageNo:'',voyageLeg:'',createdFrom,createdTo:'',preLock:''},'','',cargoTimeout);
+      if(!rows)return {ok:false,code:'SITC_READ_FAILED',error:readFailed};
+      const dictionary=await statusDictionary(rows);
+      const similar=rows.map(row=>listedBooking(row,dictionary)).filter(booking=>{
+        const boxes=boxesOf(listedBoxes(booking.containers));
+        return (booking.del||booking.pod).toUpperCase()===del&&(!boxes||boxes===wanted.boxes)&&booking.status!=='CANCELED';
+      }).sort((left,right)=>right.createdAt.localeCompare(left.createdAt));
+      const opened=similar.slice(0,cargoReads);
+      const details=await Promise.all(opened.map(({id})=>readSiteApi(detailPath+id,{timeoutMs:cargoTimeout})));
+      const bookings=opened.flatMap((booking,index)=>{
+        if(!details[index])return [];
+        const {containers,cargo:goods,parties}=siRecordMaterials(details[index]);
+        const booked=cargoKey({...goods,containers,shipper:parties.shipper?.name,consignee:parties.consignee?.name,
+          commodity:goods.description,packages:goods.quantity});
+        return sameCargo(wanted,booked)?[{...booking,otherCommodity:booked.commodity!==wanted.commodity}]:[];
+      });
+      if(!bookings.length&&!details.every(Boolean))return {ok:false,code:'SITC_READ_FAILED',error:readFailed};
+      return {ok:true,bookings,compared:opened.length,unread:similar.length-opened.length};
+    }catch(error){return {ok:false,error:error.message};}
+  }
   const api={lookup,captureVisible,verifyLockedForIlog,searchSailingForIlog,readIlogMaterials,isListPage,confirmation,rowData,matches,taskMarkers,siteNumber,url,
-    listBookings,readBookingDetail};
+    listBookings,readBookingDetail,findSameCargo};
   if(typeof module==='object'&&module.exports)module.exports=api;else root.SitcMyBooking=api;
 })(globalThis);

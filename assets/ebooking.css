@@ -62,6 +62,10 @@
   line-height: var(--leading-body);
 }
 
+.ebooking-notice p {
+  margin: 0 0 10px;
+}
+
 .ebooking-signin:empty {
   display: none;
 }
@@ -239,6 +243,17 @@
   display: flex;
   gap: 8px;
   padding-top: 25px;
+}
+
+/* A new page of bookings starts below the sticky dialog header. The pager waits while a page is being read. */
+#ebookingListStatus,
+#ebookingTableWrap {
+  scroll-margin-top: 53px;
+}
+
+#ebookingBookings[aria-busy="true"] .ebooking-pager {
+  opacity: .55;
+  pointer-events: none;
 }
 
 .ebooking-table-wrap {

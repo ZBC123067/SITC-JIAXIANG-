@@ -275,7 +275,11 @@ test('an account chooses its booking region before searching sailings or reading
     assert.equal(blocked.status, 409);
     assert.equal((await blocked.json()).code, 'region-required');
   }
-  await send(`/accounts/${account.id}`, { method: 'PATCH', body: { region: 'ID', revision: account.revision } });
+  const { account: named } = await (await send(`/accounts/${account.id}`, {
+    method: 'PATCH', body: { displayName: 'Alias', revision: account.revision },
+  })).json();
+  assert.deepEqual([named.displayName, named.region], ['Alias', null], 'An alias can be saved without a region.');
+  await send(`/accounts/${account.id}`, { method: 'PATCH', body: { region: 'ID', revision: named.revision } });
   await send(`/accounts/${account.id}/assistant/search`, { method: 'POST', body: { origin: 'IDJKT', destination: 'CNSHA' } });
   assert.deepEqual(calls, ['bookings', ['search', 'ID']]);
 });
@@ -443,7 +447,7 @@ test('reads the SITC booking list and booking detail through read-only requests'
     }
     return { ok: false };
   });
-  const list = await reader.listBookings({ page: 2, pageSize: 20, bookingNo: 'bksit', etdFrom: '2027-01-01', etdTo: 'bad' });
+  const list = await reader.listBookings({ page: 2, pageSize: 20, bookingNo: 'bksit', etdFrom: '', etdTo: 'bad' });
   assert.equal(list.ok, true, list.error);
   assert.equal(list.total, 21);
   assert.deepEqual({ ...list.bookings[0] }, {
@@ -467,6 +471,51 @@ test('reads the SITC booking list and booking detail through read-only requests'
   assert.equal((await reader.readBookingDetail({ id: '../1' })).ok, false);
   const signedOut = await (await carrierPage(async () => ({ ok: false }))).listBookings({});
   assert.equal(signedOut.code, 'SITC_READ_FAILED');
+});
+
+test('filters bookings by the ETD the list shows, on every SITC page', async () => {
+  // SITC's own date filter leaves out bookings whose latest ETD is inside the range, so it is never asked to filter.
+  const booking = (id, etdLatest, planned = '2026-11-30 08:48:00.0') => ({ bookingHeadWebComId: id, bkNo: 'BKSIT' + id, status: '4',
+    etdLatest, latestEtdPol: planned });
+  const records = Array.from({ length: 130 }, (_, index) => booking(index + 1, index % 10 ? '2026-10-05' : '2026-12-08'));
+  records[1] = booking(2, '2026-12-01');
+  records[2] = booking(3, '2026-12-15');
+  records[3] = booking(4, '2026-12-16');
+  records[4] = booking(5, '', '2026-12-10 07:00:00.0');
+  records[5] = booking(6, '', '');
+  records[128] = booking(129, '2026/12/02');
+  let requests = [], reply = body => ({ totalRecord: records.length, records: records.slice((body.currentPage - 1) * body.pageSize, body.currentPage * body.pageSize) });
+  const reader = await carrierPage(async (path, init) => {
+    const body = JSON.parse(init.body);
+    requests.push(body);
+    const data = reply(body);
+    return { ok: Boolean(data), json: async () => ({ success: true, data }) };
+  });
+  const read = async input => { requests = []; return reader.listBookings({ pageSize: 10, ...input }); };
+  const ids = list => Array.from(list.bookings, item => Number(item.id));
+
+  const first = await read({ etdFrom: '2026-12-01', etdTo: '2026-12-15', bookingNo: 'bksit' });
+  assert.equal(first.ok, true, first.error);
+  assert.equal(first.total, 17);
+  assert.deepEqual(ids(first), [1, 2, 3, 5, 11, 21, 31, 41, 51, 61]);
+  assert.equal(first.bookings[3].etd, '2026-12-10 07:00:00.0');
+  assert.deepEqual(requests.map(body => [body.currentPage, body.pageSize, body.etd, body.etdTo, body.bkNo]),
+    [[1, 100, '', '', 'BKSIT'], [2, 100, '', '', 'BKSIT']]);
+  const second = await read({ etdFrom: '2026-12-01', etdTo: '2026-12-15', page: 2 });
+  assert.deepEqual([second.page, second.total, ids(second)], [2, 17, [71, 81, 91, 101, 111, 121, 129]]);
+  assert.deepEqual(ids(await read({ etdFrom: '2026-12-15' })), [3, 4]);
+  assert.equal((await read({ etdTo: '2026-10-05' })).total, 111);
+  assert.equal((await read({ etdFrom: '2027-01-01' })).total, 0);
+
+  // A list that could not be read completely is reported, never shown as the whole result.
+  const all = reply;
+  reply = body => body.currentPage === 1 ? all(body) : null;
+  assert.equal((await read({ etdFrom: '2026-12-01' })).code, 'SITC_READ_FAILED');
+  reply = body => ({ totalRecord: 130, records: body.currentPage === 1 ? records.slice(0, 100) : [] });
+  assert.match((await read({ etdFrom: '2026-12-01' })).error, /分页数据不完整/);
+  reply = () => ({ totalRecord: 6001, records: records.slice(0, 100) });
+  assert.match((await read({ etdFrom: '2026-12-01' })).error, /最多读取 6000 票/);
+  assert.equal(requests.length, 1);
 });
 
 test('keeps an account sign-in encrypted and only for its own account', async t => {
