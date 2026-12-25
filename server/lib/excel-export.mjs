@@ -71,7 +71,7 @@ function formatPortBilingual(portObj, fallbackCode = "") {
 }
 
 /**
- * Restores exact Git-history SpreadsheetML 2003 layout (commit 8017268:index.html buildScheduleExcelXml)
+ * Restores exact Git-history SpreadsheetML 2003 layout (commit b414a2b:index.html buildScheduleExcelXml)
  * extended to dynamically handle any POL/POD, extended date ranges, and 0/1/2-transshipment legs.
  */
 export function buildScheduleExcelXml({
@@ -333,7 +333,7 @@ export function buildScheduleExcelXml({
 }
 
 /**
- * Restores exact Git-history 19-column Batch B/L Excel template (commit 8017268:index.html buildBatchTrackingExcelXml)
+ * Restores exact Git-history 19-column Batch B/L Excel template (commit b414a2b:index.html buildBatchTrackingExcelXml)
  * from real SITC ebusiness cargoTrack responses, plus Sheet 2 with full Container & Event details.
  */
 export function buildBatchTrackingExcelXml({ items = [] } = {}) {

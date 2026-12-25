@@ -47,7 +47,7 @@
 
 ## V18.1.0 · 2026-12-15
 
-本版基于 [主分支 V18](https://github.com/ZBC123067/SITC-JIAXIANG-/commit/80172684e60c5d80cd44e3aaebbe80422ef1cf86)，项目版本沿用 [package.json](package.json) 的 18.1.0。本机订舱助手单独使用 0.8.20 版号。
+本版基于 [主分支 V18](https://github.com/ZBC123067/SITC-JIAXIANG-/commit/b414a2b195a7fbf722348ffaa55b776fe36d261a)，项目版本沿用 [package.json](package.json) 的 18.1.0。本机订舱助手单独使用 0.8.20 版号。
 
 ### 船期、地图与报价
 
