@@ -122,7 +122,7 @@
           <a class="mobile-header-button mobile-admin-link" id="mobileAdminLink" href="${adminHref}" aria-label="Admin">${icon("admin")}</a>
         </div>
       </div>
-      <nav class="mobile-primary-nav" id="mobilePrimaryNav" aria-label="Primary services">
+      <nav class="mobile-primary-nav" id="mobilePrimaryNav" data-needs="service" aria-label="Primary services">
         <button class="mobile-primary-tab active" type="button" data-mobile-action="search">${icon("search")}<span data-mobile-label="search"></span></button>
         <button class="mobile-primary-tab" type="button" data-mobile-action="vessel">${icon("map")}<span data-mobile-label="vessel"></span></button>
         <button class="mobile-primary-tab" type="button" data-mobile-action="tracking">${icon("tracking")}<span data-mobile-label="tracking"></span></button>
@@ -155,7 +155,8 @@
       ["booking", "booking"],
       ["account", "account"]
     ].map(([action, glyph]) => `
-      <button class="mobile-tab${action === "search" ? " active" : ""}" type="button" data-mobile-action="${action}">
+      <button class="mobile-tab${action === "search" ? " active" : ""}" type="button" data-mobile-action="${action}"
+        ${{ tracking: 'data-needs="service"', booking: 'data-needs="booking"' }[action] || ""}>
         ${icon(glyph)}<span data-mobile-label="${action}"></span>${action === "account" ? '<i class="mobile-tab-badge" id="mobileAccountBadge">1</i>' : ""}
       </button>`).join("");
 
@@ -168,7 +169,7 @@
         <div class="mobile-more-grid">
           <button class="mobile-more-action" type="button" data-action="rate-export">${icon("excel")}<strong data-more-title="rateExport"></strong><small id="mobileRateExportHint"></small></button>
           <button class="mobile-more-action" type="button" data-action="schedule-export">${icon("excel")}<strong data-more-title="scheduleExport"></strong><small data-more-hint="scheduleExport"></small></button>
-          <button class="mobile-more-action" type="button" data-action="ebooking">${icon("tracking")}<strong data-more-title="ebooking"></strong><small data-more-hint="ebooking"></small></button>
+          <button class="mobile-more-action" type="button" data-needs="booking" data-action="ebooking">${icon("tracking")}<strong data-more-title="ebooking"></strong><small data-more-hint="ebooking"></small></button>
           <button class="mobile-more-action" type="button" data-action="ilog">${icon("tracking")}<strong data-more-title="ilog"></strong><small data-more-hint="ilog"></small></button>
           <button class="mobile-more-action" type="button" data-action="admin">${icon("admin")}<strong data-more-title="admin"></strong><small data-more-hint="admin"></small></button>
           <button class="mobile-more-action" type="button" data-action="install">${icon("install")}<strong data-more-title="install"></strong><small data-more-hint="install"></small></button>

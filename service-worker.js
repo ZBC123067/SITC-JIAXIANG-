@@ -1,4 +1,4 @@
-const CACHE_NAME = "sitc-jiaxiang-18.2.0-shell-v49";
+const CACHE_NAME = "sitc-jiaxiang-18.2.0-shell-v51";
 const homePath = new URL("./", self.location.href).pathname;
 const LEAFLET_PATH = "./assets/vendor/leaflet-1.9.4/";
 const leafletAssetPrefix = new URL(LEAFLET_PATH, self.location.href).pathname;
@@ -12,11 +12,11 @@ const CORE_ASSETS = [
   "./manifest.webmanifest",
   "./assets/typography.css?v=1",
   "./assets/brand.css?v=1",
-  "./assets/mobile-v2.css?v=18.12",
-  "./assets/mobile-v2.js?v=18.15",
+  "./assets/mobile-v2.css?v=18.13",
+  "./assets/mobile-v2.js?v=18.16",
   "./assets/homepage.css?v=5",
   "./assets/live.css?v=1",
-  "./assets/live-ui.js?v=2",
+  "./assets/live-ui.js?v=3",
   "./assets/live-controls.js",
   "./assets/live-rates.js",
   "./assets/live-schedules.js",
@@ -28,23 +28,23 @@ const CORE_ASSETS = [
   "./assets/config/quick-ports.json",
   "./assets/map-place-labels.js?v=2",
   "./assets/homepage-ports.js?v=1",
-  "./assets/online-booking.css?v=28",
-  "./assets/ebooking.css?v=9",
+  "./assets/online-booking.css?v=29",
+  "./assets/ebooking.css?v=10",
   "./assets/ebooking-registration.js?v=2",
-  "./assets/ebooking.js?v=18",
-  "./assets/online-booking.js?v=21",
-  "./assets/rate-engine.js?v=2",
-  "./assets/rate-display.js?v=3",
+  "./assets/ebooking.js?v=19",
+  "./assets/online-booking.js?v=22",
+  "./assets/rate-engine.js?v=3",
+  "./assets/rate-display.js?v=4",
   "./assets/rate-display.css?v=1",
   "./assets/rate-quote.js?v=2",
   "./assets/rate-quote.css?v=1",
-  "./assets/admin-rates.js?v=3",
+  "./assets/admin-rates.js?v=4",
   "./assets/admin-rates.css?v=2",
-  "./assets/rate-import.js?v=2",
+  "./assets/rate-import.js?v=3",
   "./assets/rate-import.css?v=4",
   "./assets/booking-query.js?v=2",
   "./assets/sitc-booking-clipboard.js?v=3",
-  "./assets/assistant-backup.js?v=1",
+  "./assets/assistant-backup.js?v=2",
   "./assets/assistant-ai.js?v=1",
   "./assets/assistant-tasks.js?v=2",
   "./assets/assistant-manual-receipt.js?v=3",
@@ -53,12 +53,15 @@ const CORE_ASSETS = [
   "./assets/vendor/sitc-thai-dg.js?v=1",
   "./assets/assistant-cargo.js?v=1",
   "./assets/assistant-attachments.js?v=1",
-  "./assets/assistant-review.js?v=13",
+  "./assets/assistant-review.js?v=14",
   "./assets/vendor/sitc-booking-ports/sitc-ports-data.js",
   "./assets/vendor/sitc-booking-ports/sitc-ports.js",
   "./assets/booking.css",
   "./assets/customer-account.css",
   "./assets/config.js",
+  "./assets/vendor/supabase-2.120.1/supabase.js",
+  "./assets/xlsx.js?v=1",
+  "./assets/vendor/fflate-0.8.4/browser.js",
   LEAFLET_PATH + "leaflet.css",
   LEAFLET_PATH + "leaflet.js",
   LEAFLET_PATH + "images/layers-2x.png",
@@ -66,8 +69,10 @@ const CORE_ASSETS = [
   LEAFLET_PATH + "images/marker-icon-2x.png",
   LEAFLET_PATH + "images/marker-icon.png",
   LEAFLET_PATH + "images/marker-shadow.png",
-  "./assets/admin.js?v=32",
-  "./assets/admin-agreement-import.js?v=2",
+  "./assets/local-test-data.js?v=1",
+  "./assets/admin-schedules.js?v=1",
+  "./assets/admin.js?v=33",
+  "./assets/admin-agreement-import.js?v=3",
   "./assets/admin-ilog.css?v=24",
   "./assets/admin-ilog.js?v=21",
   "./assets/ilog-connection-fields.js",
@@ -86,7 +91,7 @@ const CORE_ASSETS = [
   "./assets/admin-writeback-batch.js",
   "./assets/admin-writeback-voyages.js",
   "./assets/admin-writeback-suggestions.js",
-  "./assets/admin.css?v=31",
+  "./assets/admin.css?v=32",
   "./assets/admin-price-periods.css?v=20",
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png",
@@ -122,9 +127,10 @@ async function cacheResponse(request, response) {
 
 async function networkFirst(request, fallback) {
   try {
-    // Shell files must never be satisfied by an old HTTP cache entry. Query
-    // versioning in index.html plus this policy makes a deployment self-heal.
-    const response = await fetch(request, { cache: "no-store" });
+    // Shell files must never be satisfied by an old HTTP cache entry, so the server is asked every time.
+    // It answers briefly when the file has not changed. Together with the query versions in index.html,
+    // a deployment self-heals.
+    const response = await fetch(request, { cache: "no-cache" });
     if (request.mode === "navigate" && (response.type === "opaqueredirect" || response.status === 404)) return response;
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return await cacheResponse(request, response);
