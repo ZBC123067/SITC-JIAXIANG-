@@ -344,7 +344,7 @@ quoteSpecial(dataset, context, type, cargo)
 | 新市场价 | 固定价同步回填 `rate20 = of["20GP"]`、`rate40 = of["40HC"]`。单票确认或无法表达的条件价不保留过期旧金额。同步更新 HTML 与 `service-worker.js` 资源版本 |
 | 两档协议价 | 市场和协议先分别按 ETD 选期并转换，再按箱型取价。旧协议矩阵只标明 20GP / 40HC，未明确覆盖的 40GP 标「协议价待确认」。避免直接合并对象后把市场 `of` 标成锁定协议价 |
 | 数据集 | `schema_version` 从 2 升至 3。`data/fallback-public.json` 与 `applyCloudDataset()` 支持箱型、重量档、特种箱和冷箱价格期。缺少新配置时保留普箱功能，特种箱显示待确认 |
-| 草稿与发布 | 生产使用 `save_dataset_draft` 和 `publish_dataset`。本机预览在同一浏览器、同一地址下分开保存草稿和已发布版本。前台刷新后只读已发布版本 |
+| 草稿与发布 | 生产使用 `save_dataset` 保存草稿和发布，并核对版本。本机预览在同一浏览器、同一地址下分开保存草稿和已发布版本。前台刷新后只读已发布版本 |
 
 ## 7. 实施顺序与验收
 

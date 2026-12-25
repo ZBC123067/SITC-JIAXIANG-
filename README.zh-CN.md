@@ -29,7 +29,7 @@ npm run preview
 打开 [客户首页](http://127.0.0.1:4173/)，选择目的港和开航日期查询。随附的 [上海出口船期](data/fallback-public.json) 来自 2026 年 12 月工作表，开航日期覆盖 2026 年 12 月 1 日至 2027 年 1 月 10 日。查不到结果时，先核对日期和当前加载的数据版本。后续船期和运价以业务人员发布的数据为准。
 
 - **Windows 启动**　解压带依赖的服务器包后，可双击 [启动网站.cmd](启动网站.cmd)。源码安装先运行 `npm ci`。启动器只复用匹配版本的服务。升级前请保存工作并退出旧服务。
-- **已有安装升级**　备份原安装目录，保留原 `.env`、`.local-data` 及 `server/data/agreements-table.json`，外置的数据库或协议表沿用原路径。将新程序部署到备份后的原目录，重启并刷新页面。新目录若缺少原配置和私有表，将看不到原任务和协议报价。独立浏览器扩展为可选组件。
+- **已有安装升级**　备份原安装目录，保留原 `.env`、`.local-data`，以及 `server/data/` 下的 `agreements-table.json` 和 `rates-table.json`，外置的数据库或协议表沿用原路径。将新程序部署到备份后的原目录，重启并刷新页面。新目录若缺少原配置和私有表，将看不到原任务和协议报价。独立浏览器扩展为可选组件。
 - **本机存储**　预览无需配置 `.env`。数据库、密钥和账号会话默认放在 `.local-data/`。升级前备份整个目录。需要隔离测试时，可设置 `ILOG_PREVIEW_DIR` 和 `PORT`。
 - **只看页面**　设置 `SITC_LOCAL_ASSISTANT=0` 后用 `npm run preview` 启动，可关闭本机助手和 e-booking 登录。双击启动脚本需要登录服务开启。
 
@@ -39,16 +39,16 @@ npm run preview
 
 首页默认显示上海发布船期。选择「SITC 实时查询」可按起运港、目的港和日期查船期或运价。点船名可看计划和实际挂靠时间。「提单跟踪」支持粘贴或导入最多 100 票提单号，向 SITC 查询后导出 TGL 表格。实时功能需通过本站 Node 服务打开。详见 [实时查询、海图与多港运价](docs/live-integration.md)。
 
-[管理后台](http://127.0.0.1:4173/admin.html) 可维护船期、运价和协议，处理已有的站内申请。默认测试模式将修改保存在当前浏览器。云端管理员需在云端模式核对草稿并发布，客户才能看到变更。
+[管理后台](http://127.0.0.1:4173/admin.html) 可维护船期、运价和协议。默认测试模式将修改保存在当前浏览器。云端管理员需在云端模式核对草稿并发布，客户才能看到变更。
 
 ### 办理官网订舱
 
 1. 在首页选择「网上订舱 → 新建订舱」或「一键订舱」。手机端从「更多」进入。由本人完成 SITC 登录验证，首次使用请在「我的 SITC 账号」确认订舱地区。
 2. 粘贴客户资料或导入 Excel、Word、文字型 PDF、TXT。多票资料可按客户分票，逐票核对港口、开航日、箱型箱量和附件。
 3. 点击「查官网舱位」。首页公开船期仅用于展示。以官网同一行的舱位和普通订舱按钮为准，过滤 `No Space`。粘贴结果缺少按钮状态时，需返回官网核对后确认。
-4. 选航后复核官网必填项。结果不明时，先查「订舱回执与跟踪」或「我的订舱」，避免重复提交。
+4. 选航后复核官网必填项，核对无误后直接提交，不保存草稿。结果不明时，先查「订舱回执与跟踪」或「我的订舱」，避免重复提交。
 
-> **本机预览能操作真实 SITC 官网。** 上传附件、保存官网草稿或正式提交前，请核实当前账号、航次和本票资料。开发验证请使用测试账号和模拟数据。
+> **本机预览能操作真实 SITC 官网。** 上传附件或正式提交前，请核实当前账号、航次和本票资料。开发验证请使用测试账号和模拟数据。
 
 ### 核对 iLog 回写
 
@@ -60,11 +60,11 @@ npm run preview
 
 静态展示请参阅 [GitHub Pages 发布与检查](GITHUB_PAGES_DEPLOY.md)。运行企业接口需另行部署 [Node.js 服务](server/index.mjs)。
 
-1. 准备 PostgreSQL 数据库和 Supabase 项目。按 [环境变量示例](.env.example) 在服务器设置数据库连接、加密密钥、HTTPS 来源和 Supabase 公开参数。
+1. 准备 PostgreSQL 数据库和 Supabase 项目，在 Supabase 中运行 [云端建表脚本](database/cloud.sql)。按 [环境变量示例](.env.example) 在服务器设置数据库连接、加密密钥、HTTPS 来源和 Supabase 公开参数。
 2. 在 [前端配置](assets/config.js) 填写对应的 Supabase URL 和 publishable key。数据库连接、集成密钥、iLog 凭证及本机数据都应留在服务端。
 3. 依照 [服务器部署与企业接口](docs/server-deployment.md) 配置管理员权限、账号归属、SITC 上游及组织授权。在服务器执行 `npm ci --omit=dev`、`npm start`，通过同一 HTTPS 域名提供页面和 `/api/`。
 
-仓库提供 [应用数据库脚本](database/ilog.sql)。云端业务表、Supabase 业务函数和企业 SITC 授权服务需要部署方提供。生产环境不会启用本机浏览器助手。
+服务启动时会自行执行 [应用数据库脚本](database/ilog.sql)。企业 SITC 授权服务需要部署方提供。生产环境不会启用本机浏览器助手。
 
 ## 测试与维护
 
@@ -72,11 +72,12 @@ npm run preview
 | --- | --- |
 | `npm test` | 检查船期、地图、计价、订舱、权限、存储和 iLog 业务规则 |
 | `npm run test:browser` | 在隔离浏览器中验证订舱、iLog、离线缓存、官网查询、登录、海图、提单跟踪和多港运价 |
-| `npm run test:reference` | 本机可读取协议原表时，逐条比对 218 条市场价、5 组共 84 条协议价及 Excel 导出读回结果 |
+| `npm run test:reference` | 本机有私有价格原表时，逐条比对市场价、协议价及 Excel 导出读回结果 |
 | `node scripts/sync-inline-styles.mjs` | 修改 `assets/booking.css` 或 `assets/customer-account.css` 后同步首页内联样式 |
 
 浏览器测试在 Windows 默认使用 Edge，其他平台默认使用 Chrome，可通过 `SITC_TEST_BROWSER` 指定浏览器可执行文件。测试通过后，仍需在获授权的环境核对实际官网表单和组织权限。
 
 - [前端资源](assets/) 与 [公开数据](data/) 由首页、管理后台及工作台共用。新增港口或港口组合后，按 [航线生成脚本](scripts/build-sea-lanes.py) 的说明更新本地海上路径并运行测试。
+- [通过 SITC 官网接口订舱](docs/sitc-api-booking.md) 说明登录方式、切换设置、使用限制和首次核对步骤。
 - [订舱助手指南](docs/assistant-parity.md) 介绍分票、回执、加密备份与迁移。[e-booking 设计](docs/ebooking-design.md) 和 [运价与超限箱设计](docs/pricing-oog-design.md) 说明业务规则。
 - [版本标识](VERSION.txt) 与 [更新记录](CHANGELOG.md) 记录对外版本。发布前核对 [静态资源检查页](http://127.0.0.1:4173/deploy-check.html) 及 [离线资源清单](service-worker.js)。
