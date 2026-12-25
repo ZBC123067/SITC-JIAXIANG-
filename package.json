@@ -14,7 +14,7 @@
     "preview": "node --env-file-if-exists=.env server/index.mjs --preview",
     "start": "node --env-file-if-exists=.env server/index.mjs",
     "test": "node --test tests/*.test.mjs",
-    "test:browser": "node tests/browser/booking.mjs && node tests/browser/ilog.mjs && node tests/browser/offline.mjs && node tests/browser/official-search.mjs && node tests/browser/ebooking-login.mjs && node tests/browser/live.mjs && node tests/browser/admin-drafts.mjs",
+    "test:browser": "node tests/browser/booking.mjs && node tests/browser/ilog.mjs && node tests/browser/offline.mjs && node tests/browser/official-search.mjs && node tests/browser/ebooking-login.mjs && node tests/browser/ebooking-bookings.mjs && node tests/browser/sitc-api.mjs && node tests/browser/live.mjs && node tests/browser/admin-drafts.mjs && node tests/browser/home-data.mjs",
     "test:reference": "node scripts/check-live-rates.mjs"
   },
   "dependencies": {
