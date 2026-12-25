@@ -83,7 +83,7 @@ function archivedVersions(values = []) {
 function exportReceipt(saved) {
   const value = receiptResult(saved);
   return { id: saved.id, taskId: saved.proof?.taskId, operation: value.operation, at: value.attemptedAt,
-    vessel: value.vessel, etd: value.etd, delCode: saved.proof?.delCode,
+    vessel: value.vessel, etd: value.etd, finalEta: saved.proof?.route?.finalEta, delCode: saved.proof?.delCode,
     documentDigest: saved.proof?.documentDigest, operatorInput: value.manual || value.archivedOperator,
     receipt: value.receipt, versions: value.receipts || [] };
 }
@@ -109,7 +109,8 @@ function pausedReceipt(value) {
     draftId: accept('draftId', /^\d{15,22}$/),
   };
   const hasReference = Object.values(receipt).some(Boolean);
-  const route = { vessel: line(value.vessel, 120), etd: line(value.etd, 10) };
+  const route = { vessel: line(value.vessel, 120), etd: line(value.etd, 10),
+    ...(/^\d{4}-\d{2}-\d{2}$/.test(value.finalEta) ? { finalEta: value.finalEta } : {}) };
   const lookup = typeof taskId === 'string' && /^[A-Z0-9_-]{1,120}$/i.test(taskId) &&
     route.vessel && /^\d{4}-\d{2}-\d{2}$/.test(route.etd);
   return { id, status: 'pending-verification', ...(hasReference ? { receipt } : {}),

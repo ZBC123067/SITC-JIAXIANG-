@@ -8,7 +8,7 @@ const criteria = { origin: 'THLCH', destination: 'CNSHA', mode: 'transfer', rece
 
 // Run the injected browser operation and carrier adapter in an isolated page. On the
 // initial page the API is unavailable and the port dropdown has no usable input.
-async function fixture({ alterLink, openForm, switchAccount, switchLocalSession, repeatFailure } = {}) {
+async function fixture({ alterLink, openForm, switchAccount, switchLocalSession, repeatFailure, expired } = {}) {
   const node = (children = {}, textContent = '') => ({ textContent, getClientRects: () => [{}],
     querySelectorAll: selector => children[selector] || [], querySelector: selector => children[selector]?.[0] || null });
   const form = node({ 'button,a[role="button"]': [node({}, '查询')],
@@ -23,6 +23,8 @@ async function fixture({ alterLink, openForm, switchAccount, switchLocalSession,
   async function fetch(request, options) {
     const url = new URL(request, location);
     assert.equal(url.origin, 'https://ebusiness.sitcline.com');
+    if (expired?.test(url.pathname)) return { ok: true, status: 200,
+      json: async () => ({ errorMessages: ['获取Token失败.'], errorCode: 10000, success: false }) };
     let data;
     if (url.pathname.endsWith('/getSessionAttrsAndNoPermits')) {
       const userCode = switchAccount && linked() ? 'OTHER' : 'TEST';
@@ -122,4 +124,17 @@ test('does not loop when SITC reports another dictionary failure', async () => {
   await assert.rejects(browser.search(criteria), /字典重试失败/);
   assert.equal(searches.length, 2);
   assert.equal(navigations.length, 2);
+});
+
+test('an expired SITC sign-in asks the person to sign in again, whichever request meets it first', async () => {
+  // Checked before the search, so no sailing is requested for an unknown account.
+  const atCheck = await fixture({ expired: /getSessionAttrsAndNoPermits$/ });
+  await assert.rejects(atCheck.browser.search(criteria), { status: 409, code: 'assistant-login-required' });
+  assert.equal(atCheck.searches.length, 0);
+  // The account was verified, then the sign-in ran out before the sailings were read.
+  const atSearch = await fixture({ expired: /queryVoyagePlanPage$/ });
+  await assert.rejects(atSearch.browser.search(criteria), { status: 409, code: 'assistant-login-required' });
+  assert.deepEqual(atSearch.accounts, ['TEST']);
+  assert.equal(atSearch.searches.length, 1);
+  assert.equal(atSearch.navigations.length, 1);
 });

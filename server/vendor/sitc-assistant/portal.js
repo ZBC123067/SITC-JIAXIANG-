@@ -42,7 +42,7 @@
       flashPointUnit:[['C','℃','°C','摄氏度'],['F','℉','°F','华氏度']],
       limitedQuantity:[['YES','Y','是','1'],['NO','N','否','0']],marinePollutant:[['YES','Y','是','1'],['NO','N','否','0']],
       contactType:[['TE','Tel','Telephone'],['EM','Email'],['FX','Fax']],
-      direction:[['0','One Way','单程'],['1','Two Way','双程']],
+      direction:[['0','One Way','ONEWAY','单程'],['1','Two Way','Round trip','ROUNDTRIP','双程']],
       hangerType:[['0','Horizontal bar','单杠'],['1','Parallel bars','双杠']]};
     if(equivalents[key])return equivalents[key].some(group=>group.some(x=>fieldMatches(x,actual))&&group.some(x=>fieldMatches(x,expected)));
     if(key==='containerType')return Core.normalizeContainerType(actual)===Core.normalizeContainerType(expected);
@@ -556,8 +556,10 @@
     const page={kind:newBooking?'NEW_BOOKING':'EXISTING_BOOKING',newBooking,accountHint:'当前员工会话',vessel:read('vessel'),etd:read('etd'),eta:finalEta(values),podEta:read('podEta'),pol:read('pol'),pod:read('pod'),por:read('por'),del:read('del'),transfer,transferLegs:transfer?transferLegs:[],requiredFields:required,requiredFieldLabels:required.map(x=>x.label),defaults,identifiers,taskMarkers,openedTaskId,url:root.location.href};
     if(newBooking&&page.transferLegs.length>=2){
       const prepared=openedSchedule?.preparedItinerary;
-      if(prepared?.lockedPodEta&&isLockedFirstArrival(page,openedSchedule,prepared,items))
+      if(prepared?.lockedPodEta&&isLockedFirstArrival(page,openedSchedule,prepared,items)){
         page.podEtaFromFirstLeg=true;
+        page.headerArrival={port:page.pod,date:page.podEta,leg:page.transferLegs.find(leg=>equal(leg.to,page.pod)).eta};
+      }
       const warnings=transferDateConflicts(page);
       if(warnings.length)page.transferDateWarnings=warnings;
     }
@@ -1351,6 +1353,8 @@
     if(response.status===401)throw Object.assign(Error('SITC 登录已失效，请在网站完成登录。'),{code:'LOGIN'});
     if(!response.ok)throw Error('SITC 接口暂不可用（'+response.status+'）。');
     const payload=await response.json();
+    // SITC reports an expired sign-in with HTTP 200 and errorCode 10000.
+    if(String(payload?.errorCode)==='10000')throw Object.assign(Error('SITC 登录已失效，请在网站完成登录。'),{code:'LOGIN'});
     if(payload?.success!==true)throw Error('SITC 接口返回：'+(text(payload?.message||payload?.msg)||'未成功')+'。');
     return payload.data;
   }
@@ -1394,33 +1398,39 @@
     const {records,incomplete}=await readScheduleApiRows(body,!!selectedVessel);
     // Booking is open only where this SITC account may book from the POL, as on SITC's own 订舱 button.
     const permitted=records.length?await siteApi('/api/sitceb-system-service/ebSysAccountRolePort/validatePortPermission/'+encodeURIComponent(queryPorts.pol.code))===true:false;
-    const portCodes=value=>(Array.isArray(value)?value:[value]).map(item=>text(item).toUpperCase()).filter(code=>validPortCode(code));
+    // SITC names the POR of a transfer, and a name such as BATAM would pass for a code.
+    const portCodes=(value,asked)=>(Array.isArray(value)?value:[value]).map(item=>text(item).toUpperCase())
+      .filter(code=>validPortCode(code)&&(equal(code,asked?.code)||!equal(code,asked?.name)));
     const rows=records.flatMap((row,index)=>{
       const polCode=text(row.polHidden).toUpperCase(),podCode=text(row.podHidden).toUpperCase();
       const delCode=validPortCode(text(row.del))?text(row.del).toUpperCase():podCode;
       if(!equal(polCode,queryPorts.pol.code)||!equal(delCode,queryPorts.pod.code))return [];
       const isTs=text(row.isTs);
       if(['0','1'].includes(isTs)&&isTs!==body.isTs)return [];
-      const porCodes=portCodes(row.porHidden||row.por),potCodes=portCodes(row.potHidden||row.pot);
+      const porCodes=portCodes(row.porHidden||row.por,queryPorts.por),potCodes=portCodes(row.potHidden||row.pot,queryPorts.pot);
+      // Where the cargo changes ships. SITC leaves the columns for it empty, the legs behind the row tell it.
+      const onward=mode==='TRANSFER'&&Array.isArray(row.routeList)?portCodes(row.routeList.slice(0,-1).map(leg=>leg?.podCode)):[];
+      const viaCodes=onward.length?onward:potCodes;
       if(queryPorts.por&&porCodes.length&&!porCodes.includes(queryPorts.por.code))return [];
-      if(queryPorts.pot&&potCodes.length&&!potCodes.includes(queryPorts.pot.code))return [];
+      if(queryPorts.pot&&viaCodes.length&&!viaCodes.includes(queryPorts.pot.code))return [];
       const vessel=text([text(row.vesselName),text(row.voyageNo)+text(row.voyageLeg)].join(' '));
       const etdTime=siteDateTime(row.polEtdStr||row.etd),etd=etdTime.slice(0,10),podEta=siteDateTime(row.podEtaStr||row.eta);
       if(!text(row.vesselName)||!/^\d{4}-\d{2}-\d{2}$/.test(etd)||etd<queryDate||etd>endDate)return [];
-      return [{row,index,polCode,podCode,delCode,vessel,etdTime,etd,podEta,potCodes}];
+      return [{row,index,polCode,podCode,delCode,vessel,etdTime,etd,podEta,potCodes,viaCodes}];
     });
     const matches=selectedVessel?rows.filter(candidate=>equal(selectedVessel,candidate.vessel)):rows;
     const unmatchedVessel=allowAlternativeVessels&&selectedVessel&&!matches.length&&rows.length?selectedVessel:'';
     const resolvedQuery=unmatchedVessel?{...scheduleQuery,vessel:''}:scheduleQuery;
     const source=pageSource(),result=[];
-    for(const {row,index,polCode,podCode,delCode,vessel,etdTime,etd,podEta,potCodes} of unmatchedVessel?rows:matches){
-      const signature=JSON.stringify(['sitc-api',text(row.voyagePlanId),vessel,etdTime,polCode,podCode,delCode,mode,potCodes,text(row.status)]);
+    for(const {row,index,polCode,podCode,delCode,vessel,etdTime,etd,podEta,potCodes,viaCodes} of unmatchedVessel?rows:matches){
+      const signature=JSON.stringify(['sitc-api',text(row.voyagePlanId),vessel,etdTime,polCode,podCode,delCode,mode,viaCodes,text(row.status)]);
       const id='route-'+mode+'-'+schedules.size+'-'+etd+'-'+norm(vessel);
       const space=SITC_SPACE[text(row.status)]||text(row.status);
       const route={id,mode,polCode,podCode,porCode:mode==='TRANSFER'?queryPorts.por?.code||'':'',delCode,
         originName:queryPorts.pol.name||text(row.pol),destinationName:queryPorts.pod.name||text(row.pod),finalDestination:text(row.del)||text(row.pod),
-        vessel,etd,etdTime,eta:equal(delCode,podCode)?podEta:'',podEta,potCodes,lane:text(row.serviceLineCode||row.polLane),terminal:text(row.terminalCodeF||row.terminalCode),
-        spaceStatus:text(row.status),
+        vessel,etd,etdTime,eta:equal(delCode,podCode)?podEta:'',podEta,potCodes,viaCodes,lane:text(row.serviceLineCode||row.polLane),
+        // SITC's own Terminal column. terminalCodeF lists one terminal per leg, each on a line of its own.
+        terminal:text(row.terminalCode||String(row.terminalCodeF||'').split('\n')[0]),spaceStatus:text(row.status),
         rowNumber:String(index+1),transferRequired:mode==='TRANSFER',porRequired:mode==='TRANSFER',legs:[],
         bookable:permitted&&['2','3'].includes(text(row.status)),
         evidence:{source:'sitc-visible',via:'sitc-api',...source,query:clone(queryPorts),...(resolvedQuery?{scheduleQuery:clone(resolvedQuery)}:{}),
@@ -1447,7 +1457,7 @@
       const weeks=scheduleQuery?.rangeWeeks,range=scheduleRangeWeeks(weeks);
       const normalized=explicit?{startDate:queryDate,mode:intent.modes[0],por:intent.modes[0]==='TRANSFER'?intent.por:'',...(intent.pot?{pot:intent.pot}:{}),vessel:text(scheduleQuery.vessel),...(weeks===undefined?{}:{rangeWeeks:range})}:undefined;
       const candidates=[],warnings=[],apiNotes=[];
-      let dictionaryFailure=false,datePanelFailure=false,unmatchedVessel='',incompleteVesselSearch=false;
+      let apiFailure='',dictionaryFailure=false,datePanelFailure=false,unmatchedVessel='',incompleteVesselSearch=false;
       const summary={rows:0,matched:0,empty:false,vesselFiltered:0};
       for(const mode of intent.modes) {try {
         latestVerifiedSearch=null;
@@ -1457,7 +1467,10 @@
           unmatchedVessel||=apiFound.unmatchedVessel;
         }catch(error){
           incompleteVesselSearch||=error.code==='SCHEDULE_PAGES';
+          // SITC refused the token itself, so its visible page cannot answer either.
+          if(error.code==='LOGIN'&&siteToken())return {ok:false,error:error.message,candidates:[],context:{...inspectPage(),kind:'LOGIN_REQUIRED'}};
           if(error.code!=='LOGIN')apiNotes.push(`${mode==='DIRECT'?'直达':'中转'}船期接口未取得结果（${error.message}），改读网站页面。`);
+          apiFailure||=error.message;
         }
         if(apiFound){
           incompleteVesselSearch||=apiFound.incomplete===true;
@@ -1499,7 +1512,7 @@
       for(const route of candidates) {const entry=schedules.get(route.id);if(entry)entry.query=clone(doc);}
       summary.empty=summary.empty&&!summary.rows&&!warnings.length;
       const vesselLogs=unmatchedVessel?[{stage:'船名航次',message:'未匹配 '+unmatchedVessel+'，已列出同次查询的其他航次，等待选择。'}]:[];
-      return {ok:candidates.length>0||!warnings.length,error:!candidates.length&&warnings.length?warnings.join('；'):undefined,dictionaryFailure,datePanelFailure,candidates,summary,unmatchedVessel,incompleteVesselSearch,context:inspectPage(),logs:[{stage:'查询条件',message:`起运港 ${intent.pol}，最终目的港 ${intent.pod}，查询起始时间 ${queryDate}，时间范围 ${range} 周，${intent.modes.map(mode=>mode==='DIRECT'?'直达':'中转').join('/')} ${intent.por?'，POR '+intent.por:''}。`},{stage:'搜索船期',message:`SITC 显示 ${summary.rows} 条船期，本票匹配 ${summary.matched} 条${summary.vesselFiltered?'，另有 '+summary.vesselFiltered+' 条被船名筛选排除':''}。`},...vesselLogs,...apiNotes.map(message=>({stage:'SITC 船期接口',message})),...warnings.map(message=>({stage:'待核对',message}))]};
+      return {ok:candidates.length>0||!warnings.length,error:!candidates.length&&warnings.length?warnings.join('；'):undefined,apiFailure,dictionaryFailure,datePanelFailure,candidates,summary,unmatchedVessel,incompleteVesselSearch,context:inspectPage(),logs:[{stage:'查询条件',message:`起运港 ${intent.pol}，最终目的港 ${intent.pod}，查询起始时间 ${queryDate}，时间范围 ${range} 周，${intent.modes.map(mode=>mode==='DIRECT'?'直达':'中转').join('/')} ${intent.por?'，POR '+intent.por:''}。`},{stage:'搜索船期',message:`SITC 显示 ${summary.rows} 条船期，本票匹配 ${summary.matched} 条${summary.vesselFiltered?'，另有 '+summary.vesselFiltered+' 条被船名筛选排除':''}。`},...vesselLogs,...apiNotes.map(message=>({stage:'SITC 船期接口',message})),...warnings.map(message=>({stage:'待核对',message}))]};
     } catch(error) {return {ok:false,error:error.message,candidates:[],context:inspectPage()};}
   }
   function freshSearchError(message){
@@ -1754,7 +1767,7 @@
           const actual=legDates('',context.podEta).eta;
           if(actual!==expected&&!reviewHeader&&isLockedFirstArrival(context,selection,itinerary)){
             // Retain the actual header and the entire original itinerary.
-            // This exact read-only mismatch permits filling only.
+            // The person sees this exact read-only mismatch before saving.
             itinerary.lockedPodEta=context.podEta;
             context.podEtaFromFirstLeg=true;
             const remaining=transferDateConflicts(context);
@@ -3263,13 +3276,11 @@
     return withBookingWriteLock(()=>performFill(request));
   }
 
-  function preparedSubmission(request,draft=false,upload=false) {
+  function preparedSubmission(request,upload=false) {
     const context=inspectPage(),currentForm=boundPreparedForm(request,context);
     if(openedSchedule.submissionAttempted)throw Error('这张 SITC 表单已有提交尝试，请先核对官网记录。');
     const plan=createPlan({taskId:request.taskId,route:request.route,document:request.document,mode:'fill',fillAvailable:true,
       requireExactLetterVessel:request.requireExactLetterVessel,letterVessel:request.letterVessel},context);
-    // A provisional first-leg date can be inspected or filled but never saved.
-    if(context.podEtaFromFirstLeg)throw Error(Core.firstLegArrivalNotice(context));
     if(plan.route.evidence.firstLeg)verifyPreparedItinerary(plan,context);
     else if(plan.transfer&&text(plan.document.routing?.providedPOT)){
       const via=Core.transferPortNames(plan.document.routing.providedPOT).map(name=>
@@ -3296,7 +3307,7 @@
     }
     const original=preparedUploads.get(currentForm),dangerous=Core.sectionEnabled(plan.document,'dg');
     if(!upload&&original&&(!dangerous||original.taskId!==plan.taskId||!original.proof))throw Error('请核对本票 MSDS 上传状态和对应的危险品明细，勿重复上传。');
-    if(!upload&&dangerous&&(original||!draft)){
+    if(!upload&&dangerous){
       if(!original)throw Error('请核对本票全部 UN 并上传 MSDS 原件。');
       verifyDeclaredRows(plan.document,currentForm,original.attachment);
       const proof=original.proof;
@@ -3304,15 +3315,14 @@
         throw Error('SITC 的 MSDS 成功记录已改变，请核对原件。');
     }
     const pending=missingRequiredFields(currentForm,original?.proof?[original.proof]:[]).map(missingFieldNotice);
-    if(draft||upload||dangerous){
+    if(upload||dangerous){
       const markers=MyBooking.taskMarkers(readValues(liveValues,LABELS.remark));
       if(markers.length!==1||!equal(markers[0],plan.taskId))throw Error('请先填入本票资料并核对任务标记。');
     }
     if(upload)return {currentForm,plan};
-    const button=unique(namedButtons(draft?SAVE_BUTTONS.draft:SAVE_BUTTONS.submit),
-      draft?'未找到唯一的 SITC「保存草稿」按钮。':'未找到唯一的 SITC「保存并提交」按钮。');
+    const button=unique(namedButtons(SAVE_BUTTONS.submit),'未找到唯一的 SITC「保存并提交」按钮。');
     if(button.disabled||button.getAttribute?.('aria-disabled')==='true'||button.classList?.contains('is-disabled'))
-      throw Error(draft?'SITC「保存草稿」按钮当前不可用。':'SITC「保存并提交」按钮当前不可用。');
+      throw Error('SITC「保存并提交」按钮当前不可用。');
     return {context,currentForm,plan,pending,button};
   }
 
@@ -3323,7 +3333,7 @@
       if(!lock)return blocked('另一个 SITC 标签正在执行，请等待。');
       let attempted=false;
       try{
-        const {currentForm,plan}=preparedSubmission(request,false,true);
+        const {currentForm,plan}=preparedSubmission(request,true);
         if(preparedUploads.has(currentForm))throw Error('本票已有 MSDS 上传尝试，请先到官网核对附件。');
         attachmentPlan(attachment);
         if(!attachment.id||attachment.reviewed!==true)throw Error('请先人工核对原件。');
@@ -3341,28 +3351,26 @@
   }
 
   function reviewPrepared(request) {
-    let canSaveDraft=false;
-    try{preparedSubmission(request,true);canSaveDraft=true;}catch{}
     try {
       const {context,pending}=preparedSubmission(request);
-      return {ok:true,canSaveDraft,readyToSubmit:pending.length===0,beforeSave:true,pending,context};
-    } catch(error){return {ok:false,canSaveDraft,readyToSubmit:false,beforeSave:true,error:error.message};}
+      return {ok:true,readyToSubmit:pending.length===0,beforeSave:true,pending,context};
+    } catch(error){return {ok:false,readyToSubmit:false,beforeSave:true,error:error.message};}
   }
 
-  async function performSubmit(request,draft=false) {
+  async function performSubmit(request) {
     // The Node bridge persists the reservation before invoking this action. The live form also guards itself.
     let clicked=false;
     try {
       const scope=boundPreparedForm(request,inspectPage()),original=preparedUploads.get(scope);
       if(original?.proof?.dialog){
-        preparedSubmission(request,draft);
+        preparedSubmission(request);
         const open=unique(namedButtons(['MSDS Upload','Upload MSDS','MSDS 附件上传','MSDS 上传','上传 MSDS 附件'],scope),'MSDS 上传入口不唯一。');
         // This pass can only read the saved filename and time. It may never dispatch a file change.
         const [proof]=await uploadInDialog([{...original.attachment,signature:original.proof.signature}],scope,open,request.taskId,true);
         original.proof=proof;
       }
-      const {context,currentForm,plan,pending,button}=preparedSubmission(request,draft);
-      if(!draft&&pending.length)return {ok:false,readyToSubmit:false,beforeSave:true,pending,error:'请补齐 SITC 必填资料后重新核对。'};
+      const {context,currentForm,plan,pending,button}=preparedSubmission(request);
+      if(pending.length)return {ok:false,readyToSubmit:false,beforeSave:true,pending,error:'请补齐 SITC 必填资料后重新核对。'};
       const priorDialogs=new Set(all('.el-message-box').filter(visible));
       const errors=()=>all('.el-message--error,.el-form-item__error').filter(visible);
       const priorErrors=new Map(errors().map(node=>[node,text(node.textContent)]));
@@ -3373,16 +3381,6 @@
       openedSchedule.submissionAttempted=true;
       clicked=true;
       button.click();
-      if(draft){
-        const record=await wait(()=>{
-          const captured=capture({taskId:plan.taskId,route:plan.route});
-          if(captured.ok&&isDraftStatus(captured.record.status)&&captured.record.draftId)return captured.record;
-          const fresh=errors().find(node=>text(node.textContent)&&text(node.textContent)!==priorErrors.get(node));
-          if(fresh)throw Error(text(fresh.textContent));
-          return null;
-        },'已点击 SITC「保存草稿」，尚未核实本票草稿。',15000);
-        return {ok:true,beforeSave:false,draftConfirmed:true,record};
-      }
       const receipt=await wait(()=>{
         // A fresh exact success dialog belongs to this click. Never use an existing or unrelated receipt.
         const confirmations=all('.el-message-box').filter(dialog=>visible(dialog)&&!priorDialogs.has(dialog)&&
@@ -3409,15 +3407,22 @@
     }
   }
 
-  async function savePrepared(request,draft) {
+  async function submitPrepared(request) {
     if(openedSchedule?.submissionAttempted)return {ok:false,beforeSave:false,error:'这张 SITC 表单已有提交尝试，请先核对官网记录。'};
     if(!root.navigator?.locks)return {ok:false,beforeSave:true,error:'当前浏览器无法锁定提交，请更新 Chrome/Edge。'};
-    return root.navigator.locks.request('sitc-assistant-v2-write',{ifAvailable:true},lock=>lock?performSubmit(request,draft):
+    return root.navigator.locks.request('sitc-assistant-v2-write',{ifAvailable:true},lock=>lock?performSubmit(request):
       {ok:false,beforeSave:true,error:'另一个 SITC 标签正在执行，请等待。'});
   }
-  const submitPrepared=request=>savePrepared(request,false);
-  const saveDraftPrepared=request=>savePrepared(request,true);
 
-  const api={VERSION,KIND,LABELS,inspectPage,search,prepareScheduleLink,selectSchedule,prepareFirstLegTransfer,reviewFirstLegFeeder,reviewFirstLegHeader,fill,reviewPrepared,uploadPrepared,submitPrepared,saveDraftPrepared,capture,poll,createPlan,documentForPrefill,writeBookingFields,verifyFieldWrites,extractRecord,fingerprint,fieldMatches,requiredDescriptor,requiredMissing,verifyScheduleRow,parseScheduleCells,matchesSavedTask,searchIntent,attachmentPlan,isTest};
+  // The verified row and the DOM-free rules shared with booking over SITC's own endpoints (server/sitc-api-booking.mjs).
+  function apiSchedule(route){
+    const known=schedules.get(route?.id);
+    return known?.api&&JSON.stringify(stable(known.route))===JSON.stringify(stable(route))?clone(known.api):null;
+  }
+  const bookingRules={bookingValueMatches,missingFieldNotice,noticeText,readSitePort,scheduleEndDate,legDates,sailingName,vesselKey,
+    connectedLeg,chooseFirstLeg,chooseSecondLeg,selectVvlLeg,matchesTransferPath,matchesSelectedFirstLeg,sameTransferLegs,
+    transferDateConflicts,feederDateWarning};
+
+  const api={VERSION,KIND,LABELS,apiSchedule,bookingRules,inspectPage,search,prepareScheduleLink,selectSchedule,prepareFirstLegTransfer,reviewFirstLegFeeder,reviewFirstLegHeader,fill,reviewPrepared,uploadPrepared,submitPrepared,capture,poll,createPlan,documentForPrefill,writeBookingFields,verifyFieldWrites,extractRecord,fingerprint,fieldMatches,requiredDescriptor,requiredMissing,verifyScheduleRow,parseScheduleCells,matchesSavedTask,searchIntent,attachmentPlan,isTest};
   root.SitcPortal=api;
 })(globalThis);

@@ -209,6 +209,8 @@ export function reconcileReceipt(saved, input, { direct = false, reference } = {
   if (proof.record && Date.parse(incoming.source.observedAt) < Date.parse(proof.record.source.observedAt)) return null;
   if (draft(status) && saved.status === 'submitted') return null;
   if (proof.operation === 'draft' && !draft(status) && !numberMatch) return null;
+  // SITC's list repeats the arrival of the header. Where that belongs to another ship, the last leg tells when the cargo arrives.
+  if (proof.route.finalEta) incoming.eta = proof.route.finalEta;
   if (renumbered && !incoming.applicationNo && old.applicationNo) incoming.applicationNo = old.applicationNo;
   let next;
   try {

@@ -98,7 +98,7 @@
           const link = node("a");
           const url = URL.createObjectURL(new Blob([JSON.stringify(backup)], { type: "application/json" }));
           link.href = url;
-          link.download = "SITC-tasks-" + new Date().toISOString().slice(0,10) + ".json";
+          link.download = "SITC-tasks-" + SitcRates.chinaDay() + ".json";
           link.click();
           setTimeout(() => URL.revokeObjectURL(url), 30000);
           clearSecret();
