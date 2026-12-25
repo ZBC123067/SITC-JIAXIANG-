@@ -215,7 +215,7 @@ export function mount(ctx) {
   }
   translate();
   return {
-    openVessel, translate, redraw, selectPort: views.live.selectPort,
+    openVessel, translate, redraw, selectPort: views.live.selectPort, search: views.live.open,
     activate(view) {
       if (view === "live") views.live.start();
       redraw();

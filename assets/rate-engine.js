@@ -6,18 +6,28 @@
     CNSHA: { zh: '上海', en: 'Shanghai' }, MYBKI: { zh: '亚庇', en: 'Kota Kinabalu' },
     MYBTU: { zh: '民都鲁', en: 'Bintulu' }, MYKCH: { zh: '古晋', en: 'Kuching' }
   });
+  // Port codes in the source sheets that differ from the ones SITC books and answers with.
+  const oldCodes = {
+    CNTSN: 'CNTXG', CNSHG: 'CNSHA', CNBJO: 'CNBJA', CNSSH: 'CNSSN', CNSSU: 'CNSAS', CNTOL: 'CNTLG', TWTAO: 'TWTYN',
+    JPSEN: 'JPSDJ', IDBTH: 'IDBAT', IDBTM: 'IDBAT', IDSEM: 'IDSRG', MYPKW: 'MYWSP', THBMT: 'THBKK', THLKR: 'THLKB',
+    KHSIH: 'KHSHV', KHPNH: 'KHPPH', PHCGY: 'PHCDO', PHMNL: 'PHMNS',
+    INHLD: 'INHAL', INDGP: 'INDUR', INSLG: 'INSIL', NPBRG: 'NPBSI'
+  };
+  const samePort = code => oldCodes[code] || code;
   // Legacy rows and agreements have Shanghai as their implicit origin.
   const originCode = row => String(row?.origin_code || 'CNSHA').trim().toUpperCase();
   function ratePorts(dataset, origin) {
     if (origin === 'CNSHA') return dataset.ports || {};
     const result = {};
     for (const port of Object.values(dataset.ports || {})) {
-      if (port.code && port.code !== origin) result[port.code] = port;
+      if (port.code && port.code !== origin) result[samePort(port.code)] = port;
     }
     Object.assign(result, dataset.rate_ports);
     delete result[origin];
     return result;
   }
+  // Prices and sailings follow the calendar in China. The UTC date is still yesterday until 08:00 there.
+  const chinaDay = (time = Date.now()) => new Date(new Date(time).getTime() + 8 * 3600e3).toISOString().slice(0, 10);
   const SCOPE = ['service', 'via', 'delivery', 'commodity'];
   const text = value => String(value ?? '').normalize('NFKC').trim();
   const message = (context, zh, en) => context.lang === 'en' ? en : zh;
@@ -368,6 +378,6 @@
 
   root.SitcRates = Object.freeze({
     defaultSpecs, defaultTiers, parseRateText, parseLssText, resolveGeneralRate, classifyOog, quoteSpecial,
-    normalizeCondition: condition, originCode, originPorts, ratePorts,
+    normalizeCondition: condition, originCode, originPorts, ratePorts, samePort, chinaDay,
   });
 })(globalThis);

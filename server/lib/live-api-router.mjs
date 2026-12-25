@@ -1,4 +1,5 @@
 import path from "node:path";
+import { createSitcScheduleService } from "../sitc-schedules.mjs";
 import { createSitcClient } from "./sitc-client.mjs";
 import { createSitcSyncService } from "./sitc-sync.mjs";
 import { createPortSearchService } from "./port-search.mjs";
@@ -6,7 +7,7 @@ import { createEbusinessClient } from "./ebusiness-client.mjs";
 import { createScheduleEnricher } from "./schedule-enrichment.mjs";
 import { createMaritimeRouter } from "./maritime-router.mjs";
 import { createTrackingService } from "./tracking/tracking-service.mjs";
-import { createSlidingWindowLimiter, logApiMetadata } from "./security-middleware.mjs";
+import { createSlidingWindowLimiter, logApiMetadata, visitorAddress } from "./security-middleware.mjs";
 import { serveSchedules, serveNavigation } from "./live-schedules.mjs";
 import { serveTracking, serveExport } from "./live-documents.mjs";
 import { serveEastMalaysia, serveMarket } from "./east-my-rates.mjs";
@@ -58,7 +59,8 @@ function positive(value, fallback) {
 export function createLiveApi({
   rootDir, requestProvider, readJson, sendJson, client, syncService, portSearchService,
   ebusinessClient, maritimeRouter, trackingService, ratesFile, logSink,
-  rateLimits = {}, preview = false, agreementsFile, publishedAgreement, publishedDataset
+  rateLimits = {}, preview = false, agreementsFile, publishedAgreement, publishedDataset,
+  siteSchedules = createSitcScheduleService({ requestProvider }), trustedProxies = new Set()
 }) {
   const cacheDir = path.join(rootDir, "server/.cache");
   const sitcClient = client || createSitcClient({ cacheDir, fetchImpl: requestProvider });
@@ -87,7 +89,7 @@ export function createLiveApi({
   };
   let reference;
   const context = {
-    preview, publishedAgreement, publishedDataset, requestProvider,
+    preview, publishedAgreement, publishedDataset, siteSchedules,
     reference: () => reference ??= loadReference(agreementsFile).catch(error => { reference = undefined; throw error; }),
     sendJson, readJson, network, configured, sitcSync, ebusClient, getCoordRegistry, portSearch,
     trackingSvc, ratesFile,
@@ -95,6 +97,18 @@ export function createLiveApi({
     seaRouter: maritimeRouter || createMaritimeRouter(),
     reachableCache: new Map(), scheduleRouteCache: new Map()
   };
+  const logFor = (path, start = Date.now()) => (status, meta = {}) => logApiMetadata(path.split("/").at(-1), {
+    status, elapsed_ms: Date.now() - start, ...meta
+  }, { sink: logSink });
+  // Each visitor has a number of requests per minute. Beyond that the answer is 429 and this returns false.
+  function allow(req, res, group, log = logFor(new URL(req.url, "http://local").pathname)) {
+    const quota = limits[group].check(visitorAddress(req, trustedProxies));
+    if (quota.allowed) return true;
+    log(429, { code: "RATE_LIMITED" });
+    res.setHeader("retry-after", quota.retryAfterSec);
+    sendJson(res, 429, { ok: false, code: "RATE_LIMITED", message: "请求过于频繁，请稍后重试。" });
+    return false;
+  }
   async function handle(req, res, url) {
     const [methods, serve] = routeFor(url.pathname);
     if (!methods.split(" ").includes(req.method)) {
@@ -105,18 +119,8 @@ export function createLiveApi({
     const group = path.startsWith("/api/tracking/") ? "tracking"
       : path === "/api/agreements/lookup" ? "heavy"
       : (req.method === "POST" || serve === serveSchedules || path.endsWith("/maritime-route")) ? "heavy" : "query";
-    const ip = req.socket.remoteAddress;
-    const start = Date.now();
-    const log = (status, meta = {}) => logApiMetadata(path.split("/").at(-1), {
-      status, elapsed_ms: Date.now() - start, ...meta
-    }, { sink: logSink });
-    const quota = limits[group].check(ip);
-    if (!quota.allowed) {
-      log(429, { code: "RATE_LIMITED" });
-      res.setHeader("retry-after", quota.retryAfterSec);
-      return sendJson(res, 429, { ok: false, code: "RATE_LIMITED", message: "请求过于频繁，请稍后重试。" });
-    }
-    return serve({ ...context, ip, log }, req, res, url);
+    const log = logFor(path);
+    if (allow(req, res, group, log)) return serve({ ...context, log }, req, res, url);
   }
 
   function startSync(server) {
@@ -138,5 +142,5 @@ export function createLiveApi({
       server.once("close", () => clearInterval(timer));
     }
   }
-  return { handles: path => Boolean(routeFor(path)), handle, startSync };
+  return { handles: path => Boolean(routeFor(path)), handle, allow, startSync };
 }

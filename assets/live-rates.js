@@ -1,11 +1,5 @@
 import { $, t, en, escape, request, message } from "./live-controls.js";
 
-const podAliases = {
-  CNTSN: "CNTXG", CNSHG: "CNSHA", IDBTH: "IDBAT", THBMT: "THBKK",
-  KHSIH: "KHSHV", KHPNH: "KHPPH", PHCGY: "PHCDO", PHMNL: "PHMNS"
-};
-const pod = code => podAliases[code] || code;
-
 function agreementRate(lane, scope, dataset) {
   if (lane.of && SitcRates.originCode(scope) === "CNSHA") {
     return SitcRateView.general(dataset, scope, { code: lane.agreementCode, rates: { [scope.destination]: lane } });
@@ -27,20 +21,17 @@ function agreementRate(lane, scope, dataset) {
 
 function localAgreement(query, dataset) {
   const { code, origin, destination, etd } = query;
-  try {
-    const entries = JSON.parse(localStorage.getItem("sitc-jiaxiang-test-agreements-v12") || "[]");
-    const record = entries.find(item => item.code === code);
-    const lanes = record?.published_rates?.__lanes;
-    if (!record) return null;
-    if (!record.active || record.valid_from > etd || (record.valid_to && record.valid_to < etd)) {
-      return { valid: false, matched: false };
-    }
-    const lane = Array.isArray(lanes) && lanes.find(item => item.originCode === origin && item.podCode === pod(destination));
-    if (!lane && origin === "CNSHA") {
-      return SitcRateView.shanghaiLane(dataset, query, { ...record, rates: record.published_rates });
-    }
-    return { ...lane, agreementCode: code, valid: true, matched: !!lane };
-  } catch { return null; }
+  const record = SitcTestData.agreements().find(item => item.code === code);
+  if (!record) return null;
+  if (!record.active || record.valid_from > etd || (record.valid_to && record.valid_to < etd)) {
+    return { valid: false, matched: false };
+  }
+  const lanes = record.published_rates?.__lanes;
+  const lane = Array.isArray(lanes) && lanes.find(item => item.originCode === origin && item.podCode === SitcRates.samePort(destination));
+  if (!lane && origin === "CNSHA") {
+    return SitcRateView.shanghaiLane(dataset, query, { ...record, rates: record.published_rates });
+  }
+  return { ...lane, agreementCode: code, valid: true, matched: !!lane };
 }
 
 export function mountLiveRates({ getDataset, state }) {
@@ -68,7 +59,7 @@ export function mountLiveRates({ getDataset, state }) {
     const useReference = preview && reference && !base.rate_ports && origin !== "CNSHA";
     const dataset = useReference ? { ...base, rate_ports: reference.ports,
       base_rate_periods: [...(base.base_rate_periods || []), ...reference.rows.map(row => row.rate)] } : base;
-    const route = { ...sailing, origin, destination: origin === "CNSHA" ? destination : pod(destination), etd: query.etd };
+    const route = { ...sailing, origin, destination: origin === "CNSHA" ? destination : SitcRates.samePort(destination), etd: query.etd };
     const context = SitcRateView.route(dataset, route) ||
       { origin_code: origin, destination: route.destination, etd: query.etd };
     const scope = { ...context, lang: en() ? "en" : "zh", agreementCode: lane?.matched ? code : "" };

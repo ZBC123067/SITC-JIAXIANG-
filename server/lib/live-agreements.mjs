@@ -7,6 +7,7 @@ import "../../assets/rate-engine.js";
 import "../../assets/rate-display.js";
 import { sendXlsx } from "./live-documents.mjs";
 import { verifyUploadedFileBuffer } from "./intake/file-security.mjs";
+import { importMessage, unreadNote } from "./sheet-problems.mjs";
 
 export async function loadReference(file = process.env.SITC_AGREEMENTS_FILE || DEFAULT_AGREEMENTS_FILE) {
   const raw = await readFile(file, "utf8");
@@ -18,6 +19,7 @@ export async function loadReference(file = process.env.SITC_AGREEMENTS_FILE || D
 export function agreementPreview(store) {
   return {
     ok: true, source: store.source_label, updated_at: store.updated_at, warnings: store.warnings,
+    unread: unreadNote(store.skipped),
     groups: summarizeAgreements(store.items).map(group => ({
       ...group, lanes: store.items.filter(item => item.agreementCode === group.code).map(item => {
         // Only selling terms may reach draft_rates / published_rates.
@@ -53,7 +55,7 @@ export async function serveAgreements(ctx, req, res, url) {
     const origin = String(input.origin || "").trim().toUpperCase();
     const destination = String(input.destination || "").trim().toUpperCase();
     const { service = "", via = "" } = input;
-    const etd = input.etd || new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format(new Date());
+    const etd = input.etd || SitcRates.chinaDay();
     if (!/^[A-Z0-9_-]{1,64}$/.test(code) || !/^[A-Z]{2}[A-Z0-9]{3}$/.test(origin) ||
       !/^(?:[A-Z]{2}[A-Z0-9]{3}|LIANYUGANG)$/.test(destination) ||
       [service, via].some(value => typeof value !== "string" || value.length > 100) ||
@@ -75,12 +77,14 @@ export async function serveAgreements(ctx, req, res, url) {
     }
     const buffer = Buffer.from(base64, "base64");
     if (buffer.length > 2 * 1024 * 1024) return sendJson(res, 413, { message: "协议表不能超过 2 MB。" });
+    let message = "请核对协议号、起运港、目的港及卖价列。";
     try {
       const file = verifyUploadedFileBuffer(buffer, filename);
       const parsed = file.kind === "xlsx" ? parseAgreementsFromXlsxBuffer(buffer) : parseAgreementsFromCsvText(buffer.toString("utf8"));
       if (parsed.items.length) return sendJson(res, 200, agreementPreview(parsed));
-    } catch { /* No cell contents in parser errors. */ }
-    return sendJson(res, 422, { message: "请核对协议号、起运港、目的港及卖价列。" });
+      message = unreadNote(parsed.skipped) || message;
+    } catch (error) { message = importMessage(error, message); }
+    return sendJson(res, 422, { message });
   }
   const mode = url.searchParams.get("mode") === "template" ? "template" : "current";
   const xlsx = url.pathname.endsWith("/template-xlsx");

@@ -268,16 +268,17 @@ export function createEbusinessClient({
   baseUrl = DEFAULT_EBUS_BASE_URL,
   fetchImpl = globalThis.fetch,
   timeoutMs = 15_000,
-  cacheTtlMs = 3 * 60 * 1000,
+  cacheTtlMs = 10 * 60 * 1000,
+  vesselListTtlMs = 12 * 3600 * 1000,
   batchConcurrency = 3
 } = {}) {
   const cleanBase = baseUrl.replace(/\/+$/, "");
   const cache = new Map();
 
-  function getCached(key, allowStale = false) {
+  function getCached(key, allowStale = false, ttlMs = cacheTtlMs) {
     const entry = cache.get(key);
     if (!entry) return null;
-    if (allowStale || (Date.now() - entry.at) < cacheTtlMs) {
+    if (allowStale || (Date.now() - entry.at) < ttlMs) {
       return entry;
     }
     return null;
@@ -350,7 +351,7 @@ export function createEbusinessClient({
   async function searchVessels(keyword = "") {
     const q = String(keyword || "").trim();
     const cacheKey = `vessels:${q.toUpperCase()}`;
-    const hit = getCached(cacheKey);
+    const hit = getCached(cacheKey, false, vesselListTtlMs);
     if (hit) return hit.data;
 
     try {

@@ -11,6 +11,7 @@ import { createTrackingService } from "../../server/lib/tracking/tracking-servic
 import { createEbusinessClient } from "../../server/lib/ebusiness-client.mjs";
 import { parseXlsxBuffer } from "../../server/lib/intake/xlsx-safe-reader.mjs";
 import { createSitcSyncService } from "../../server/lib/sitc-sync.mjs";
+import { marketTable } from "../helpers/market-table.mjs";
 
 const { ports } = JSON.parse(await readFile(new URL("../../server/data/port-coordinates.json", import.meta.url)));
 const { fixtures } = JSON.parse(await readFile(new URL("../fixtures/tracking-redacted.json", import.meta.url)));
@@ -22,6 +23,8 @@ const agreements = Array.from({ length: 5 }, (_, i) => ({
   rate20: i ? 345 : null, rate40: 745 + i, cost20: null, cost40: 673
 }));
 await writeFile(agreementsFile, JSON.stringify({ items: agreements }));
+const ratesFile = join(folder, "market.json");
+await writeFile(ratesFile, JSON.stringify({ items: marketTable().items }));
 
 const voyage = {
   vessel_name: "SITC SAMPLE", vessel_code: "T99", voyage_id: "demo-1", voyage_number: "3511N",
@@ -72,11 +75,29 @@ const server = createIlogServer({
   preview: true,
   store: { list: async () => [] },
   requestProvider: async () => { errors.push("unexpected external call"); throw new Error("Offline"); },
-  live: { syncService, client: { isConfigured: () => false }, ebusinessClient, trackingService, agreementsFile, logSink: e => logs.push(e) }
+  live: { syncService, client: { isConfigured: () => false }, ebusinessClient, trackingService, agreementsFile, ratesFile, logSink: e => logs.push(e) }
 });
-server.listen(0, "127.0.0.1");
-await once(server, "listening");
-const origin = "http://127.0.0.1:" + server.address().port;
+// Without a V21 client the live view reads SITC's public schedule. SITC wants a person to verify for one of the routes.
+const asked = [];
+const website = createIlogServer({
+  preview: true,
+  store: { list: async () => [] },
+  requestProvider: async url => {
+    const pod = url.searchParams.get("pod"), direct = url.pathname.endsWith("searchPlan");
+    asked.push(pod);
+    if (pod === "NAGOYA") return Response.json({ code: 429, message: "Please verify", verify_token: "" });
+    return Response.json({ success: true, data: { list: direct ? [{ voyagePlanId: "demo", vesselName: "SITC SAMPLE", voyageNo: "3511",
+      voyageLeg: "N", serviceLineCode: "DEMO", polCode: "MYKCH", podCode: "CNSHA", polTerminalName: "TEST PIER",
+      weekEtd: "2035-03-02", weekEta: "2035-03-11" }] : [] } });
+  },
+  live: { syncService: { ...syncService, getNetworkSnapshot: async () => ({ snapshot: null, meta: {} }) },
+    client: { isConfigured: () => false }, agreementsFile, ratesFile }
+});
+for (const service of [server, website]) {
+  service.listen(0, "127.0.0.1");
+  await once(service, "listening");
+}
+const [origin, websiteOrigin] = [server, website].map(service => "http://127.0.0.1:" + service.address().port);
 let browser;
 try {
   browser = await chromium.launch(process.env.SITC_TEST_BROWSER ? { executablePath: process.env.SITC_TEST_BROWSER }
@@ -84,12 +105,14 @@ try {
   const context = await browser.newContext({ locale: "zh-CN", serviceWorkers: "block", viewport: { width: 1366, height: 850 } });
   await context.route("**/*", route => {
     const url = new URL(route.request().url());
-    if (url.origin !== origin) return route.abort();
+    if (![origin, websiteOrigin].includes(url.origin)) return route.abort();
     if (url.pathname === "/assets/config.js") return route.fulfill({ contentType: "application/javascript", body: "" });
     if (url.pathname === "/api/ebooking/session") return route.fulfill({ json: {} });
     return route.continue();
   });
   const page = await context.newPage();
+  // A day on which the published Shanghai sheet still has sailings.
+  await page.clock.setFixedTime(new Date("2026-12-24T03:00:00Z"));
   page.setDefaultTimeout(7500);
   page.on("pageerror", error => { console.error(error); errors.push(error.message); });
   const $ = selector => page.locator(selector);
@@ -147,17 +170,17 @@ try {
     await click("#closeCustomerAccountButton");
     await click(".schedule-card .schedule-top");
     await visible("#floatRoute");
+    await page.evaluate(() => localStorage.setItem("sitc-jiaxiang-test-agreements-v12", JSON.stringify([{
+      code: "DEMO-TEST", active: true, published_at: new Date().toISOString(), published_rates: {
+        Tokyo: { rate20: 100, rate40: 200, lss_included: true, remark: "Sample terms for this sailing. ".repeat(4) }
+      }
+    }])));
     await click("#languageButton");
     await click("#themeButton");
     await page.setViewportSize({ width: 841, height: 680 });
     await fit("#floatingCard");
     await visible('#closeFloatButton[aria-label="Close sailing details"]');
     await shot("sailing-details-en-dark");
-    await page.evaluate(() => localStorage.setItem("sitc-jiaxiang-test-agreements-v12", JSON.stringify([{
-      code: "DEMO-TEST", active: true, published_rates: {
-        Tokyo: { rate20: 100, rate40: 200, lss_included: true, remark: "Sample terms for this sailing. ".repeat(4) }
-      }
-    }])));
     await $("#agreementInput").fill("DEMO-TEST");
     await visible("#floatPriceGrid");
     assert.deepEqual(await $("#floatPriceGrid strong").allTextContents(), ["USD 100", "—", "USD 200"]);
@@ -349,21 +372,35 @@ try {
   await page.goto(origin + "/admin.html?mode=test#rates", { waitUntil: "domcontentloaded" });
   await click("#rateImportHost button");
   await click('[name="ri-format"][value="east"]');
+  const csv = text => ({ name: "sheet.csv", mimeType: "text/csv", buffer: Buffer.from(text) });
+  await $("#ri-file").setInputFiles(csv("起运港,目的港,运价\n古晋,厦门,133/255\n,某某港,140/260\n"));
+  await waitText("#ri-unread", "1 处目的港未识别，没有读入：第 3 行「某某港」。");
+  assert.equal(await $("#ri-check").isEnabled(), true);
+  await shot("east-unread");
+  await click(".ri-upload [data-remove]");
+  assert.equal(await $("#ri-unread").isVisible(), false);
   await click("#ri-reference");
   await visible("#ri-check");
   await click("#ri-check");
-  assert.match(await $(".ri-foot").innerText(), /214.*218/);
+  assert.match(await $(".ri-foot").innerText(), /16.*18/);
+  // A doubtful price is only taken when the administrator ticks its row, and the list keeps saying so.
+  await $(".ri-table tbody tr").filter({ hasText: "马尼拉北港" }).locator("input").check();
+  assert.match(await $(".ri-foot").innerText(), /17.*18/);
   await shot("east-preview");
   await click("#ri-apply");
   assert.notEqual(await $('#ratesOrigin :checked').inputValue(), "CNSHA");
   await click("#ratesSave");
   const storage = key => page.evaluate(key => JSON.parse(localStorage.getItem(key)), key);
   const draftKey = "sitc-jiaxiang-test-dataset-draft-v12";
-  assert.equal((await storage(draftKey)).base_rate_periods.filter(x => x.origin_code?.startsWith("MY")).length, 214);
+  assert.equal((await storage(draftKey)).base_rate_periods.filter(x => x.origin_code?.startsWith("MY")).length, 17);
   assert.equal(await storage("sitc-jiaxiang-test-dataset-v12"), null);
   await click('#ratesOrigin [value="CNSHA"]');
   await click("#ratesOnly");
   assert.equal(await $("#ratesList tr[data-row]").count(), 0);
+  await click('#ratesOrigin [value="MYBKI"]');
+  await waitText("#ratesList tr:has(.r-warning)", "40 尺价低于 20GP，请核对");
+  assert.match(await $("#ratesList tr:has(.r-warning)").innerText(), /马尼拉北港/);
+  await shot("rates-doubtful");
   await click('#ratesOrigin [value="MYKCH"]');
   await $("#ratesSearch").fill("CNSHA");
   assert.equal(await $("#ratesList tr[data-row]").count(), 1);
@@ -378,8 +415,12 @@ try {
   const shanghaiPrice = $('.agreement-card [data-rate="Nagoya"] [data-r="rate20"]');
   await shanghaiPrice.fill("123");
   await click("#importAgreement");
+  await $("#agFile").setInputFiles(csv("协议号,起运港,目的港,20GP,40HC\nDEMO9,古晋,重庆,11,12\n,,NOWHERE,13,14\n"));
+  await waitText("#agUnread", "第 3 行「NOWHERE」");
+  assert.match(await $(".ri-table").innerText(), /MYKCH → CNCKG/);
   await click("#agReference");
   await visible("#agSelect");
+  assert.equal(await $("#agUnread").isVisible(), false);
   assert.equal(await $("#agSelect option").count(), 5);
   assert.doesNotMatch(await $(".ri-table").innerText(), /673/);
   await shot("agreement-preview");
@@ -409,7 +450,7 @@ try {
   await $("#liveAgreement").fill("");
   await click("#liveRateOnly");
   await waitText("#liveQuote", "市场价");
-  assert.deepEqual(await $("#liveQuote dd").allTextContents(), ["300","500","500"]);
+  assert.deepEqual(await $("#liveQuote dd").allTextContents(), ["105","205","205"]);
   await $("#liveOrigin").fill("CNSHA");
   await $("#liveDestination").fill("JPNGO");
   await $("#liveAgreement").fill("DEMO0");
@@ -426,13 +467,37 @@ try {
   await $("#liveAgreement").fill("DEMO0");
   await click("#liveRateOnly");
   await waitText("#liveQuote", "未查到有效协议");
-  assert.deepEqual(await $("#liveQuote dd").allTextContents(), ["300","500","500"]);
+  assert.deepEqual(await $("#liveQuote dd").allTextContents(), ["105","205","205"]);
+
+  // The same search asks SITC once. After SITC wanted a person, the page says when searches resume and links to SITC's own page.
+  await page.goto(websiteOrigin, { waitUntil: "domcontentloaded" });
+  await click('label:has([name="schedule-source"][value="live"])');
+  await waitText("#liveSource", "SITC 官网公开船期");
+  await $("#liveDate").fill("2035-03-01");
+  await click("#liveSubmit");
+  await page.waitForFunction(() => /^共 1 个方案 · 查询于 \d\d:\d\d$/.test(document.querySelector("#liveTotal").textContent));
+  await click("#liveSubmit");
+  await visible("#liveResult .live-leg");
+  assert.deepEqual(asked, ["SHANGHAI", "SHANGHAI"]);
+  await $("#liveDestination").fill("JPNGO");
+  await click("#liveSubmit");
+  await waitText("#liveInfo", "SITC 要求人工验证，请先到官网查询。本站约 10 分钟后恢复查询。");
+  await shot("live-pause");
+  await click("#liveSubmit");
+  await waitText("#liveInfo", "本站约 10 分钟后恢复查询。");
+  assert.deepEqual(asked.slice(2), ["NAGOYA", "NAGOYA"]);
+  assert.match(await $("#liveOfficial").getAttribute("href"), /pol=KUCHING.*&pod=NAGOYA&datefrom=2035-03-01&dateto=2035-03-14/);
+  await click("#languageButton");
+  await waitText("#liveInfo", "Searches here resume in about 10 min.");
   assert.deepEqual(errors, []);
   console.log("Live UI passed. V21, maritime map, vessel calls, streaming B/L, XLSX, East Malaysia and agreement publishing in isolated test storage.");
 } finally {
   await browser?.close();
-  server.closeAllConnections();
-  await new Promise(resolve => server.close(resolve));
+  for (const service of [server, website]) {
+    service.closeAllConnections();
+    await new Promise(resolve => service.close(resolve));
+  }
   await unlink(agreementsFile);
+  await unlink(ratesFile);
   await rmdir(folder);
 }

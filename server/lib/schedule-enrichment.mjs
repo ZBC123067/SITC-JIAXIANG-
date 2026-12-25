@@ -16,6 +16,8 @@
  *      - Detects & flags when Leg N arrives at Terminal A while Leg N+1 departs from Terminal B at the same port.
  */
 
+import { chinaDay } from "./china-day.mjs";
+
 const EBUS_API_BASE = "https://ebusiness.sitcline.com/api";
 
 // Official SITC ebusiness port-name quirks where UN/LOCODE English name differs from ebusiness query param
@@ -124,7 +126,7 @@ function splitVesselAndVoyage(raw = "") {
  * Only applies when the user's requested dateFrom is today (or earlier) and includeCutoff !== true.
  */
 export function applyBookingCutoffFilter(schedules = [], {
-  todayIso = new Date().toISOString().slice(0, 10),
+  todayIso = chinaDay(),
   dateFrom = todayIso,
   includeCutoff = false
 } = {}) {
@@ -509,7 +511,7 @@ export function createScheduleEnricher({ ebusClient = null, fetchImpl = fetch } 
     destCode,
     dateFrom,
     dateTo,
-    todayIso = new Date().toISOString().slice(0, 10),
+    todayIso = chinaDay(),
     portsMap = {},
     seaRouter = null,
     fastMode = false,

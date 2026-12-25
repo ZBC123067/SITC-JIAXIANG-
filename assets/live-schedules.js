@@ -4,6 +4,7 @@ import { mountLiveRates } from "./live-rates.js";
 
 const keys = ["direct", "transshipment1", "transshipment2"];
 const codePattern = /^[A-Z]{2}[A-Z0-9]{3}$/;
+const officialPage = "https://ebusiness.sitcline.com/#/topMenu/voyagePlanSearch";
 const stopCodes = row => row.legs.flatMap(leg => leg.portCalls?.length ?
   leg.portCalls.map(call => call.portCode) : [leg.from, leg.to]).filter(Boolean);
 
@@ -36,7 +37,7 @@ function searchForm() {
     </div>
     <small id="liveSource"></small>
     <p id="liveInfo" role="status" hidden></p>
-    <a class="live-link" id="liveOfficial" href="https://ebusiness.sitcline.com/#/topMenu/voyagePlanSearch" target="_blank"
+    <a class="live-link" id="liveOfficial" href="${officialPage}" target="_blank"
       rel="noopener noreferrer" hidden>${copy("在 SITC 官网核对船期", "Check on the SITC site")}</a>
   </form>
   <div class="live-card" id="liveQuote" aria-live="polite" hidden></div>
@@ -177,6 +178,20 @@ export function mountSchedules(ctx) {
     if (from.dataset.code !== to.dataset.code && to.dataset.code) fieldError(to);
     if (from.dataset.code === to.dataset.code) validate(to);
   }
+  // From the published Shanghai list: the same route, date and agreement, searched at once.
+  async function open(route) {
+    await start();
+    if (!network) return;
+    for (const port of [route.origin, route.destination]) {
+      ports[port.code] ||= { port_code: port.code, port_name: port.en, port_name_cn: port.zh };
+    }
+    clear();
+    setPort(from, route.origin.code);
+    setPort(to, route.destination.code);
+    day.value = route.date || today();
+    agreement.value = route.agreement;
+    await search("schedule");
+  }
   $("liveSwap").onclick = () => {
     const origin = from.dataset.code, destination = to.dataset.code;
     if (!origin || !destination) { validate(from); validate(to); return; }
@@ -265,6 +280,8 @@ export function mountSchedules(ctx) {
   function render() {
     rates.render();
     source();
+    // The SITC page with this search filled in, when the server knows its address.
+    $("liveOfficial").href = (lastError || response)?.official_url || officialPage;
     if (lastError) { notice(info, message(lastError), true); $("liveOfficial").hidden = false; }
     if (sea) {
       const ok = auditedPath(sea).length;
@@ -282,7 +299,10 @@ export function mountSchedules(ctx) {
     notice(info, warnings.join(" "), !!warnings.length);
     $("liveOfficial").hidden = !warnings.length;
     $("liveTools").hidden = !rows.length;
-    $("liveTotal").textContent = t(`共 ${rows.length} 个方案`, `${rows.length} options`);
+    const queried = response.queried_at && new Date(response.queried_at)
+      .toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+    $("liveTotal").textContent = t(`共 ${rows.length} 个方案`, `${rows.length} options`) +
+      (queried ? t(` · 查询于 ${queried}`, ` · checked at ${queried}`) : "");
     list.innerHTML = rows.map(card).join("");
   }
   function choose(i) {
@@ -369,5 +389,5 @@ export function mountSchedules(ctx) {
     agreement.placeholder = t("留空查询市场价", "Leave blank for market rates");
     render();
   }
-  return { translate, redraw, start, selectPort };
+  return { translate, redraw, start, selectPort, open };
 }

@@ -8,7 +8,10 @@ SITC-Booking-Assistant-*-clean.zip
 .env.*
 !.env.example
 
-# Private agreement sources, transient writes and exports
+# Private price sources, transient writes and exports
 server/data/agreements-table.json*
+server/data/rates-table.json*
 SITC_Agreements_current*.xlsx
 内部协议原表*.xlsx
+SITC_East_Malaysia_current*.xlsx
+东马市场价格表*.xlsx
