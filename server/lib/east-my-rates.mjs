@@ -1,16 +1,18 @@
 import { buildRateTemplateXlsxBuffer, loadRatesStore, lookupRate, originLabelForCode,
   parseRatesFromCsvText, parseRatesFromXlsxBuffer, summarizeOrigins } from "./rate-engine.mjs";
 import { verifyUploadedFileBuffer } from "./intake/file-security.mjs";
+import { importMessage, laneProblem, unreadNote } from "./sheet-problems.mjs";
 import { sendXlsx } from "./live-documents.mjs";
 import "../../assets/rate-engine.js";
 
 const origins = new Set(["MYBKI", "MYBTU", "MYKCH"]);
+const originNames = /^\s*(?:KK|KOTA KINABALU|BINTULU|KUCHING|亚庇|民都鲁|古晋)\s*$/i;
 const boxes = (small, large) => ({ "20GP": small, "40GP": large, "40HC": large });
 
 // Compatibility for clients using GET /api/rates. Reuse the same per-lane,
 // effective-date and formula resolution as the homepage on published data.
 export async function serveMarket({ preview, ratesFile, sendJson, publishedDataset }, req, res, url) {
-  const { origin, destination, etd = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format(new Date()) } =
+  const { origin, destination, etd = SitcRates.chinaDay() } =
     Object.fromEntries(url.searchParams);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(etd) || !Number.isFinite(Date.parse(etd)) || !new Date(etd).toISOString().startsWith(etd)) {
     return sendJson(res, 400, { message: "请核对开船日。" });
@@ -46,10 +48,12 @@ export async function serveMarket({ preview, ratesFile, sendJson, publishedDatas
 export function eastMalaysiaPreview(store) {
   const ports = {};
   const rows = store.items.map(item => {
-    const { originCode, podCode, podNameCn, podNameEn, formulaBaseCode, includes, area } = item;
+    const { originCode, podCode, podNameCn, podNameEn, formulaBaseCode, area } = item;
     if (!origins.has(originCode) || !/^[A-Z]{2}[A-Z0-9]{3}$/.test(podCode) || podCode === originCode) {
-      throw new Error("Invalid origin or destination in East Malaysia sheet");
+      throw laneProblem(item, "不能导入。东马表仅支持亚庇、民都鲁和古晋起运，目的港须为其他港口。");
     }
+    // A remark that only repeats the origin says nothing about the price. The row keeps its warning.
+    const includes = originNames.test(item.includes) ? "" : item.includes;
     ports[podCode] = { code: podCode, zh: podNameCn || podNameEn, en: podNameEn, area };
     const source = originLabelForCode(originCode) + " → " + podCode;
     const rate = {
@@ -65,13 +69,15 @@ export function eastMalaysiaPreview(store) {
     return { source, label: podNameCn || podNameEn || podCode, destination: podCode, rate,
       warning: item.warnings?.join(" · ") || "" };
   });
-  return { ok: true, kind: "general", ports, rows, total_count: rows.length, origins: summarizeOrigins(store.items) };
+  return { ok: true, kind: "general", ports, rows, total_count: rows.length, origins: summarizeOrigins(store.items),
+    unread: unreadNote(store.skipped) };
 }
 
 // Read-only source workbook. The existing admin draft and publish workflow is
 // the only writer of customer-facing prices, including in local preview.
 export async function serveEastMalaysia({ readJson, sendJson, ratesFile }, req, res, url) {
   if (req.method === "POST") {
+    let message = "请核对东马表的起运港、目的港和运价列，仅支持亚庇、民都鲁和古晋。";
     const { base64, filename } = await readJson(req, 3 * 1024 * 1024);
     if (typeof base64 !== "string" || !/^[a-zA-Z0-9+/]+={0,2}$/.test(base64) || !/\.(xlsx|csv)$/i.test(filename)) {
       return sendJson(res, 415, { message: "请选择东马 .xlsx 或 .csv 运价表。" });
@@ -83,14 +89,17 @@ export async function serveEastMalaysia({ readJson, sendJson, ratesFile }, req, 
       const parsed = file.kind === "xlsx" ? parseRatesFromXlsxBuffer(buffer)
         : ["csv", "text"].includes(file.kind) ? parseRatesFromCsvText(buffer.toString("utf8")) : null;
       if (parsed?.items.length) return sendJson(res, 200, eastMalaysiaPreview(parsed));
-    } catch { /* Return a validation error without echoing workbook cells. */ }
-    return sendJson(res, 422, { message: "请核对东马表的起运港、目的港和运价列，仅支持亚庇、民都鲁和古晋。" });
+      message = unreadNote(parsed?.skipped) || message;
+    } catch (error) { message = importMessage(error, message); }
+    return sendJson(res, 422, { message });
   }
+  const xlsx = url.pathname.endsWith("/template-xlsx");
+  const mode = url.searchParams.get("mode") === "template" ? "template" : "current";
   const store = loadRatesStore(ratesFile);
-  if (url.pathname.endsWith("/template-xlsx")) {
-    const mode = url.searchParams.get("mode") === "template" ? "template" : "current";
-    return sendXlsx(res, "SITC_East_Malaysia_" + mode + ".xlsx", buildRateTemplateXlsxBuffer(store, { mode }));
+  if (!store.items.length && !(xlsx && mode === "template")) {
+    return sendJson(res, 503, { message: "服务器没有东马运价原表。请导入工作簿，或配置 SITC_EAST_MY_RATES_FILE。" });
   }
+  if (xlsx) return sendXlsx(res, "SITC_East_Malaysia_" + mode + ".xlsx", buildRateTemplateXlsxBuffer(store, { mode }));
   const { origin, destination } = Object.fromEntries(url.searchParams);
   const matched = origin && destination ? lookupRate(store, origin, destination) : undefined;
   return sendJson(res, 200, { ...eastMalaysiaPreview(store), matched, source: store.source_label, updated_at: store.updated_at });

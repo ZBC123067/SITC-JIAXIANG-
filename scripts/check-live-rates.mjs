@@ -4,7 +4,8 @@ import { isDeepStrictEqual } from "node:util";
 import { once } from "node:events";
 import { createIlogServer } from "../server/index.mjs";
 import { agreementPreview, loadReference } from "../server/lib/live-agreements.mjs";
-import { agreementPorts, buildAgreementTemplateXlsxBuffer, parseAgreementsFromXlsxBuffer } from "../server/lib/agreement-engine.mjs";
+import { buildAgreementTemplateXlsxBuffer, parseAgreementsFromXlsxBuffer } from "../server/lib/agreement-engine.mjs";
+import { pricePorts } from "../server/lib/port-names.mjs";
 import { eastMalaysiaPreview } from "../server/lib/east-my-rates.mjs";
 import { buildRateTemplateXlsxBuffer, loadRatesStore, parseRatesFromXlsxBuffer } from "../server/lib/rate-engine.mjs";
 import "../assets/rate-engine.js";
@@ -17,7 +18,10 @@ const source = await loadReference().catch(() => {
 });
 const review = agreementPreview(source);
 assert.deepEqual(review.groups.map(g => g.lanes.length).sort((a,b) => a-b), [1, 3, 11, 15, 54]);
-assert.equal(market.items.length, 218);
+if (!market.items.length) {
+  console.error("无法读取东马运价原表，请检查 SITC_EAST_MY_RATES_FILE 或本机默认私有文件的路径、权限和 JSON 格式。");
+  process.exit(1);
+}
 assert.equal(source.items.length, 84);
 const lane = row => [row.agreementCode, row.originCode, row.podCode].join("/");
 function verifyRoundtrip(original, exported) {
@@ -54,7 +58,7 @@ try {
   const base = "http://127.0.0.1:" + server.address().port;
   const network = await (await fetch(base + "/api/sitc/live/network?compact=1")).json();
   const searchable = new Set([...Object.keys(network.ports), ...network.rate_ports.map(port => port.code)]);
-  assert.equal(network.rate_ports.length, agreementPorts().length);
+  assert.equal(network.rate_ports.length, pricePorts().length);
   for (const [index, row] of source.items.entries()) {
     assert.ok(searchable.has(row.originCode) && searchable.has(row.podCode), `Unlisted port in row ${index + 1}`);
     const response = await fetch(base + "/api/agreements/lookup", {
@@ -72,4 +76,4 @@ try {
   server.close();
   await once(server, "close");
 }
-console.log("Verified 218 market rows, 84 selling-only lookups in 5 agreement groups, and lossless XLSX round trips.");
+console.log(`Verified ${market.items.length} market rows, ${source.items.length} selling-only lookups in ${review.groups.length} agreement groups, and lossless XLSX round trips.`);

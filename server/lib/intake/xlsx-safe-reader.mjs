@@ -126,15 +126,18 @@ function parseSheetNames(workbookXml = "", relsXml = "") {
 
 function parseWorksheetRows(sheetXml = "", sharedStrings = [], dateStyleIdxs = new Set()) {
   const rows = [];
-  const rowRegex = /<row\b[^>]*>([\s\S]*?)<\/row>/gi;
+  const rowNumbers = [];
+  const rowRegex = /<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/gi;
   let rm;
   let rowCount = 0;
+  let rowNumber = 0;
 
   while ((rm = rowRegex.exec(sheetXml)) !== null) {
     rowCount += 1;
     if (rowCount > 1500) break; // Guard excessive rows
+    rowNumber = Number(rm[1].match(/\br="(\d+)"/)?.[1] || rowNumber + 1);
 
-    const rowInner = rm[1];
+    const rowInner = rm[2] || "";
     const cellsByCol = new Map();
     let maxCol = -1;
     let nextAutoCol = 0;
@@ -189,10 +192,11 @@ function parseWorksheetRows(sheetXml = "", sharedStrings = [], dateStyleIdxs = n
         arr[cIdx] = val;
       }
       rows.push(arr);
+      rowNumbers.push(rowNumber);
     }
   }
 
-  return rows;
+  return { rows, rowNumbers };
 }
 
 export function parseXlsxBuffer(buffer, preUnpackedEntries = null) {
@@ -214,10 +218,11 @@ export function parseXlsxBuffer(buffer, preUnpackedEntries = null) {
   for (const sheet of sheetDefs.slice(0, 8)) {
     const xml = sheet.path ? readUtf8(sheet.path) : "";
     if (!xml) continue;
-    const rows = parseWorksheetRows(xml, sharedStrings, dateStyleIdxs);
+    const { rows, rowNumbers } = parseWorksheetRows(xml, sharedStrings, dateStyleIdxs);
     if (!rows.length) continue;
 
-    tables.push({ sheetName: sheet.name, rows });
+    // Empty rows are left out, so each row keeps the number that Excel shows.
+    tables.push({ sheetName: sheet.name, rows, rowNumbers });
     const lines = rows.map((r) => r.filter(Boolean).join(" : "));
     textBlocks.push(`[Sheet: ${sheet.name}]\n${lines.join("\n")}`);
   }
@@ -238,9 +243,16 @@ export function parseCsvText(rawText = "") {
   const delimiter = (firstLine.split("\t").length > firstLine.split(",").length) ? "\t" : ",";
 
   const rows = [];
+  const rowNumbers = [];
+  let rowNumber = 1;
   let row = [];
   let cur = "";
   let inQuotes = false;
+  const keepRow = () => {
+    if (!row.some(Boolean)) return;
+    rows.push(row);
+    rowNumbers.push(rowNumber);
+  };
 
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i];
@@ -262,7 +274,8 @@ export function parseCsvText(rawText = "") {
       cur = "";
     } else if (ch === "\n") {
       row.push(cur.trim());
-      if (row.some(Boolean)) rows.push(row);
+      keepRow();
+      rowNumber += 1;
       row = [];
       cur = "";
       if (rows.length >= 1500) break;
@@ -272,12 +285,12 @@ export function parseCsvText(rawText = "") {
   }
   if (cur.trim() || row.length) {
     row.push(cur.trim());
-    if (row.some(Boolean)) rows.push(row);
+    keepRow();
   }
 
   const lines = rows.map((r) => r.filter(Boolean).join(" : "));
   return {
     text: lines.join("\n"),
-    tables: rows.length ? [{ sheetName: "CSV", rows }] : []
+    tables: rows.length ? [{ sheetName: "CSV", rows, rowNumbers }] : []
   };
 }

@@ -1,3 +1,4 @@
+import { chinaDay } from "../server/lib/china-day.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
@@ -523,7 +524,7 @@ test("P9: splitVoyagePortCallBranches isolates conflicting merged services and b
 
 test("P9: syncNow paginates hasMore, backfills boundary single-stop voyages without fabricating stops, and queryExtendedSchedules respects window.etdFrom", async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "sitc-p9-bf-"));
-  const today = new Date().toISOString().slice(0, 10);
+  const today = chinaDay();
   const addDays = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
   const clippedDay = addDays(today, 55);
   const destDay = addDays(today, 62);
@@ -953,7 +954,7 @@ test("P9-R2 Fix C: carrier classification covers all 4 categories and removes SI
 
 test("P9-R4 Audit A & B: dynamic partial-fleet supplemental fetch recovers excluded vessels (OSAKA) and rejects stale/partial EBUS as CONFIRMED", async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "sitc-p9r4-ab-"));
-  const today = new Date().toISOString().slice(0, 10);
+  const today = chinaDay();
   const addDays = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
   const depDay = addDays(today, 5);
   const arrDay = addDays(today, 8);

@@ -104,8 +104,9 @@
           </div>
           ${uploadMarkup("agFile", "XLSX · CSV · 单个文件不超过 2 MB", ".xlsx,.csv", { admin: true })}
           <p role="status" class="ri-status"></p>
+          <p role="alert" class="agreement-validation" id="agUnread" hidden></p>
           <div id="agGroup" class="ri-tools"></div>
-          <p role="alert" class="agreement-validation" hidden></p>
+          <p role="alert" class="agreement-validation" id="agWarning" hidden></p>
           <div class="ri-table" hidden><table><thead><tr><th>起运港 → 目的港</th>
             <th>20GP / 40HC（USD）</th><th>经转及附加费</th><th>起运港 / 目的港 D&D</th></tr></thead>
             <tbody></tbody></table></div>
@@ -122,17 +123,19 @@
         status.textContent = "";
         picker.replaceChildren();
         find(".ri-foot span").textContent = "";
-        find(".agreement-validation").hidden = find(".ri-table").hidden = apply.disabled = true;
+        find("#agUnread").hidden = find("#agWarning").hidden = find(".ri-table").hidden = apply.disabled = true;
       }
       function options(data) {
         const groups = data.groups;
         const count = groups.reduce((n, group) => n + group.lanes.length, 0);
         status.textContent = `共 ${groups.length} 组协议，${count} 条航线。每次选择一组。`;
+        find("#agUnread").textContent = data.unread;
+        find("#agUnread").hidden = !data.unread;
         function choose(i) {
           chosen = groups[i];
           const warning = data.warnings.filter(text => text.includes(chosen.code));
-          find(".agreement-validation").textContent = warning.join(" · ");
-          find(".agreement-validation").hidden = !warning.length;
+          find("#agWarning").textContent = warning.join(" · ");
+          find("#agWarning").hidden = !warning.length;
           find(".ri-foot span").textContent = chosen.code + " · " + chosen.lanes.length + " 条";
           find("tbody").innerHTML = chosen.lanes.map(lane => `<tr>
             <td>${esc(lane.originCode)} → ${esc(lane.podCode)}<small>${esc(lane.podNameCn || lane.podNameEn)}</small></td>

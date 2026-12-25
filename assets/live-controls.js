@@ -23,7 +23,11 @@ export function fieldError(input, message = "") {
 
 export function message(error) {
   if (error?.name === "AbortError") return t("已取消。", "Cancelled.");
-  if (error?.code === "verification-required") return t("SITC 要求验证，请前往官网查询。", "Verification required. Continue on the SITC site.");
+  if (error?.code === "verification-required") {
+    const minutes = Math.ceil(error.retryAfterMs / 60000);
+    return t("SITC 要求人工验证，请先到官网查询。", "SITC asks for a manual check. Use the SITC site for now.") +
+      (minutes ? t(`本站约 ${minutes} 分钟后恢复查询。`, ` Searches here resume in about ${minutes} min.`) : "");
+  }
   if (error?.status === 429) return t("查询较频繁，请稍后重试。", "Too many requests. Try again later.");
   if (error?.status === 401) return t("请登录后重试。", "Sign in to try again.");
   if (error?.code === "DATA_UNAVAILABLE") return t("暂无同步船期，请改查官网公开船期。", "No snapshot is available. Try the public schedule.");
@@ -39,10 +43,12 @@ export async function debounceQuery(signal) {
   signal.throwIfAborted();
 }
 
-// Same-origin only. Do not send customer information to static hosting.
+// The server that delivered the page answers, or the one that config.js names for a page on static hosting.
+// Never send customer information to the static hosting itself.
 export async function request(path, { query, body, signal, token, stream, download } = {}) {
-  if (location.protocol === "file:" || location.hostname.endsWith(".github.io")) throw new Error("Static site");
-  const url = new URL("./api/" + path, location.href);
+  const service = window.SITC_API_BASE_URL;
+  if (!service && (location.protocol === "file:" || location.hostname.endsWith(".github.io"))) throw new Error("Static site");
+  const url = new URL("./api/" + path, service ? service.replace(/\/*$/, "/") : location.href);
   if (query) url.search = new URLSearchParams(query);
   const headers = { Accept: stream ? "application/x-ndjson" : download ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "application/json" };
   if (token) headers.Authorization = "Bearer " + token;
@@ -57,7 +63,8 @@ export async function request(path, { query, body, signal, token, stream, downlo
   const type = response.headers.get("content-type") || "";
   if (!response.ok) {
     const info = type.includes("json") ? await response.json().catch(() => ({})) : {};
-    throw Object.assign(new Error(info.message || ""), { status: response.status, code: info.code });
+    throw Object.assign(new Error(info.message || ""), { status: response.status, code: info.code,
+      retryAfterMs: info.retryAfterMs, official_url: info.official_url });
   }
   if (stream && type.includes("ndjson")) return response.body;
   if (download && type.includes("spreadsheetml")) {

@@ -1,3 +1,14 @@
+const plainAddress = address => String(address ?? "").trim().replace(/^::ffff:(?=\d+\.)/i, "");
+
+// Behind a reverse proxy every connection comes from the proxy, which puts the visitor's address at the end of
+// X-Forwarded-For. Whatever stands before it was sent by the visitor and may be made up.
+export function visitorAddress(request, trustedProxies) {
+  let address = plainAddress(request.socket.remoteAddress);
+  const hops = String(request.headers["x-forwarded-for"] ?? "").split(",").map(plainAddress).filter(Boolean);
+  while (trustedProxies.has(address) && hops.length) address = hops.pop();
+  return address;
+}
+
 export function createSlidingWindowLimiter({
   windowMs = 60_000,
   maxRequests = 10,

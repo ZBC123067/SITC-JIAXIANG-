@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
+import { chinaDay } from "./china-day.mjs";
 
 const REGIONAL_COUNTRIES = new Set([
   "MY", "SG", "TH", "VN", "ID", "PH", "KH", "BN", "MM", "LA",
@@ -92,8 +93,7 @@ export function parseSitcTimestampMs(value) {
 }
 
 function isoDateOffset(days) {
-  const d = new Date(Date.now() + days * 86_400_000);
-  return d.toISOString().slice(0, 10);
+  return chinaDay(Date.now() + days * 86_400_000);
 }
 
 export function normalizeDateTime(val) {

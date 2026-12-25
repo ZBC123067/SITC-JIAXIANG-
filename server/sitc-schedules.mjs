@@ -6,8 +6,10 @@ const carrierOrigin = 'https://ebusiness.sitcline.com';
 const portCatalogue = globalThis.SitcPorts;
 const codePattern = /^[A-Z]{2}[A-Z0-9]{3}$/;
 const modes = new Map([['direct', 'searchPlan'], ['transfer', 'searchTsPlan']]);
-const maxResponseBytes = 512 * 1024;
-const maxSailings = 100;
+const maxResponseBytes = 2 * 1024 * 1024;
+const maxSailings = 400;
+// SITC's own schedule page asks for up to four weeks at a time.
+const maxWeeks = 4;
 
 function lookupError(status, code, message, voyageUrl) {
   return Object.assign(new Error(message), { status, code, voyageUrl });
@@ -38,11 +40,17 @@ async function getPort(code, requestProvider) {
   return official;
 }
 
-function dateWindow(startDate) {
+function addDays(day, count) {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + count);
+  return date.toISOString().slice(0, 10);
+}
+
+const daysBetween = (from, to) => (Date.parse(to) - Date.parse(from)) / 86400000;
+
+function dateWindow(startDate, weeks) {
   if (!isDate(startDate)) throw lookupError(400, 'invalid-date', '请输入有效的查询起始日期。');
-  const start = new Date(`${startDate}T00:00:00Z`);
-  start.setUTCDate(start.getUTCDate() + 14);
-  const end = start.toISOString().slice(0, 10);
+  const end = addDays(startDate, 7 * weeks);
   if (!isDate(end)) throw lookupError(400, 'invalid-date', '请输入有效的查询起始日期。');
   return end;
 }
@@ -109,32 +117,47 @@ async function readJson(response) {
   return JSON.parse(json + decoder.decode());
 }
 
-export async function searchSitcSchedules(criteria, { requestProvider = fetch, signal } = {}) {
-  const { origin, destination, startDate, mode } = criteria ?? {};
+// SITC's own schedule page with this search filled in. Only for ports whose official name is known here.
+export function sitcSchedulePage({ origin, destination, startDate, endDate, mode = 'direct' }) {
+  const [pol, pod] = [origin, destination].map(code => portCatalogue.resolve(code, 1).port);
+  return pol?.code === origin && pod?.code === destination ? pageUrl(pol, pod, startDate, endDate, mode) : undefined;
+}
+
+const pageQuery = (pol, pod, startDate, endDate) =>
+  new URLSearchParams({ pol: pol.name, pod: pod.name, datefrom: startDate, dateto: endDate, type: 'false' });
+
+function pageUrl(pol, pod, startDate, endDate, mode) {
+  const params = pageQuery(pol, pod, startDate, endDate);
+  if (mode === 'transfer') params.set('isTs', 'true');
+  return `${carrierOrigin}/#/topMenu/voyagePlanSearch?${params}`;
+}
+
+export async function searchSitcSchedules(criteria, { requestProvider = fetch } = {}) {
+  const { origin, destination, startDate, mode, weeks = 2 } = criteria ?? {};
   if (!codePattern.test(origin) || !codePattern.test(destination) || origin === destination) {
     throw lookupError(400, 'invalid-port', '请选择不同的 SITC 起运港和目的港。');
   }
   if (!modes.has(mode)) throw lookupError(400, 'invalid-mode', '请选择直达或中转。');
-  const endDate = dateWindow(startDate);
+  if (!Number.isInteger(weeks) || weeks < 1 || weeks > maxWeeks) {
+    throw lookupError(400, 'invalid-range', 'SITC 船期每次最多查询 4 周。');
+  }
+  const endDate = dateWindow(startDate, weeks);
   const [pol, pod] = await Promise.all([
     getPort(origin, requestProvider), getPort(destination, requestProvider),
   ]);
-  const params = new URLSearchParams({ pol: pol.name, pod: pod.name, datefrom: startDate, dateto: endDate, type: 'false' });
   const url = new URL(`/api/equery/voyageInfo/${modes.get(mode)}`, carrierOrigin);
-  url.search = params;
-  if (mode === 'transfer') params.set('isTs', 'true');
-  const voyageUrl = `${carrierOrigin}/#/topMenu/voyagePlanSearch?${params}`;
+  url.search = pageQuery(pol, pod, startDate, endDate);
+  const voyageUrl = pageUrl(pol, pod, startDate, endDate, mode);
 
   let response;
   let payload;
   try {
-    const timeout = AbortSignal.timeout(10000);
     response = await requestProvider(url, {
       method: 'POST',
       credentials: 'omit',
       headers: { accept: 'application/json' },
       redirect: 'error',
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      signal: AbortSignal.timeout(10000),
     });
     payload = await readJson(response);
   } catch (error) {
@@ -171,4 +194,77 @@ export async function searchSitcSchedules(criteria, { requestProvider = fetch, s
   }
   const sailings = [...sailingsById.values()].sort((a, b) => a.etd.localeCompare(b.etd));
   return { source: 'SITC', sailings: sailings.slice(0, maxSailings), startDate, endDate, voyageUrl };
+}
+
+// One schedule search for all visitors, so that SITC gets as few requests as possible. An answer stays in use for ten
+// minutes, a search under way is shared, and a longer or later period asks for the missing days only. Once SITC wants a
+// person to verify, or finds the site too busy, nothing more is sent until the pause is over.
+export function createSitcScheduleService({ requestProvider = fetch, now = Date.now, keepFor = 10 * 60000,
+  pauses = { 'verification-required': 10 * 60000, 'rate-limited': 60000 } } = {}) {
+  const routes = new Map();
+  let pause;
+
+  // The answers for one route and mode that can still be used, each with the days it covers.
+  function answersFor(key) {
+    const time = now();
+    const answers = routes.get(key) || [];
+    answers.splice(0, answers.length, ...answers.filter(answer => time - answer.at < keepFor));
+    routes.delete(key);
+    routes.set(key, answers);
+    if (routes.size > 300) routes.delete(routes.keys().next().value);
+    return answers;
+  }
+
+  function ask(criteria, answers) {
+    if (pause && now() < pause.until) {
+      throw Object.assign(lookupError(429, pause.error.code, pause.error.message), { retryAfterMs: pause.until - now() });
+    }
+    // SITC does not document whether it includes the end date, so the day itself is not counted as covered.
+    const { startDate: from, weeks } = criteria;
+    const answer = { from, weeks, to: addDays(dateWindow(from, weeks), -1), at: now() };
+    answer.result = searchSitcSchedules(criteria, { requestProvider }).catch(error => {
+      if (answers.includes(answer)) answers.splice(answers.indexOf(answer), 1);
+      if (pauses[error.code]) {
+        error.retryAfterMs = pauses[error.code];
+        pause = { error, until: now() + error.retryAfterMs };
+      }
+      throw error;
+    });
+    answers.push(answer);
+    return answer;
+  }
+
+  // The sailings that SITC published for the days from..to. problem says why some of these days are missing.
+  async function search({ origin, destination, mode, from, to }) {
+    const answers = answersFor([origin, destination, mode].join(' '));
+    // Whoever asks again is looking around: the next request covers four weeks and saves the ones after it.
+    const again = answers.length > 0;
+    const sailings = new Map();
+    let day = from, queriedAt, problem;
+    try {
+      while (day <= to) {
+        const [ready] = answers.filter(answer => answer.from <= day && day <= answer.to).sort((a, b) => b.to.localeCompare(a.to));
+        const answer = ready || ask({ origin, destination, mode, startDate: day,
+          weeks: again ? maxWeeks : Math.min(maxWeeks, Math.ceil((daysBetween(day, to) + 1) / 7)) }, answers);
+        for (const sailing of (await answer.result).sailings) {
+          const departure = sailing.etd.slice(0, 10);
+          if (departure >= from && departure <= to) sailings.set(sailing.id, sailing);
+        }
+        queriedAt = Math.min(queriedAt ?? answer.at, answer.at);
+        day = addDays(answer.to, 1);
+      }
+    } catch (error) {
+      problem = error;
+    }
+    return { sailings: [...sailings.values()].sort((a, b) => a.etd.localeCompare(b.etd)), queriedAt, problem };
+  }
+
+  // Two weeks from startDate, exactly as SITC answered.
+  async function lookup({ origin, destination, startDate, mode }) {
+    const answers = answersFor([origin, destination, mode].join(' '));
+    const ready = answers.find(answer => answer.from === startDate && answer.weeks === 2);
+    return (ready || ask({ origin, destination, startDate, mode, weeks: 2 }, answers)).result;
+  }
+
+  return { search, lookup };
 }

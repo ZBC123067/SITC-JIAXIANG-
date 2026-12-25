@@ -10,9 +10,9 @@
   function portKey(dataset, input) {
     const raw = String(input || "").trim();
     if (!raw) return "";
-    const code = raw.split("·").at(-1).trim().toUpperCase();
+    const code = SitcRates.samePort(raw.split("·").at(-1).trim().toUpperCase());
     const matches = Object.entries(dataset.ports || {}).filter(([key, port]) =>
-      key === raw || port.code === code || port.zh === raw || port.en?.toUpperCase() === raw.toUpperCase());
+      key === raw || SitcRates.samePort(port.code) === code || port.zh === raw || port.en?.toUpperCase() === raw.toUpperCase());
     return matches.length === 1 ? matches[0][0] : "";
   }
 

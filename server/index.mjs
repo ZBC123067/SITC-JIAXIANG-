@@ -1,10 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isIP } from "node:net";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { serveFile } from "./static-files.mjs";
 import { searchSitcPorts } from "./sitc-ports.mjs";
-import { searchSitcSchedules } from "./sitc-schedules.mjs";
+import { createSitcScheduleService } from "./sitc-schedules.mjs";
 import { createLiveApi } from "./lib/live-api-router.mjs";
 import { createSitcBookingProvider, SitcBookingError } from "./sitc-booking.mjs";
 import { createIlogWriteback, IlogWritebackError } from "./ilog-writeback.mjs";
@@ -33,18 +35,10 @@ const assistantActions = new Map([
 ]);
 const loopbackHosts = new Set(["127.0.0.1", "localhost", "::1"]);
 const loopbackAddresses = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
-const publicPages = new Set(["index.html", "admin.html", "admin-writebacks.html", "deploy-check.html", "VERSION.txt", "manifest.webmanifest", "service-worker.js"]);
-const mimeTypes = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".txt": "text/plain; charset=utf-8",
-  ".webmanifest": "application/manifest+json; charset=utf-8",
-  ".png": "image/png"
-};
 const ilogLoginUrl = "https://logistics.sitc.com/mcpapi/api/v1/auth/login";
 const bodyLimit = 16 * 1024;
+// Bodies up to this size are ordinary requests. Larger ones are uploads, which may take longer.
+const uploadLimit = 128 * 1024;
 
 class ApiError extends Error {
   constructor(status, message, errors, code) {
@@ -60,36 +54,9 @@ function sendJson(response, status, value) {
   response.end(JSON.stringify(value));
 }
 
-function pathWithin(root, file) {
-  const fromRoot = relative(root, file);
-  return fromRoot !== "" && !isAbsolute(fromRoot) && fromRoot !== ".." && !fromRoot.startsWith(".." + sep);
-}
-
 async function serveStatic(request, response, path, rootDir) {
   if (request.method !== "GET" && request.method !== "HEAD") throw new ApiError(405, "该页面只支持读取。");
-  const file = path === "/" ? "index.html" : path.slice(1);
-  const parts = file.split("/");
-  const assetGroup = parts[0] === "assets" || parts[0] === "data";
-  const contentType = mimeTypes[extname(file)];
-  const safeParts = parts.every(part => /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(part));
-  if (!safeParts || !contentType || !(publicPages.has(file) || (assetGroup && parts.length > 1))) {
-    throw new ApiError(404, "找不到页面。");
-  }
-  const root = await realpath(rootDir);
-  let contents;
-  try {
-    const filename = await realpath(join(root, ...parts));
-    const publicDirectory = assetGroup ? join(root, parts[0]) : root;
-    const withinPublicDir = pathWithin(publicDirectory, filename);
-    const allowedFile = assetGroup || filename === join(root, basename(file));
-    if (!withinPublicDir || !allowedFile) throw new ApiError(404, "找不到页面。");
-    contents = await readFile(filename);
-  } catch (error) {
-    if (["ENOENT", "ENOTDIR", "EISDIR"].includes(error.code)) throw new ApiError(404, "找不到页面。");
-    throw error;
-  }
-  response.writeHead(200, { "content-type": contentType, "cache-control": "no-cache" });
-  response.end(request.method === "HEAD" ? undefined : contents);
+  if (!await serveFile(request, response, path, rootDir)) throw new ApiError(404, "找不到页面。");
 }
 
 function previewOrigin(request) {
@@ -169,13 +136,18 @@ async function readJson(request, limit = bodyLimit) {
   }
   const chunks = [];
   let length = 0;
-  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
-    length += chunk.length;
-    if (length > limit) {
-      request.resume();
-      throw new ApiError(413, "配置内容过长。");
+  const late = limit > uploadLimit ? undefined : setTimeout(() => request.destroy(new ApiError(408, "接收超时，请重试。")), 15_000);
+  try {
+    for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+      length += chunk.length;
+      if (length > limit) {
+        request.resume();
+        throw new ApiError(413, "配置内容过长。");
+      }
+      chunks.push(chunk);
     }
-    chunks.push(chunk);
+  } finally {
+    clearTimeout(late);
   }
   let value;
   try {
@@ -824,18 +796,16 @@ async function handleWriteback(request, response, path, options) {
   }));
 }
 
-async function handleSitcLookup(request, response, url, options) {
+async function handleSitcLookup(request, response, url, options, live) {
   if (request.method !== "GET") throw new ApiError(405, "该接口只支持查询。");
   const allowedOrigin = options.preview ? previewOrigin(request) : options.publicOrigin;
   checkOrigin(request, allowedOrigin);
-  const { requestProvider } = options;
+  if (!live.allow(request, response, url.pathname.endsWith("/ports") ? "query" : "heavy")) return;
   try {
     const result = url.pathname === "/api/sitc/ports"
-      ? await searchSitcPorts(url.searchParams.get("q"), { requestProvider })
-      : await searchSitcSchedules(
-        Object.fromEntries(["origin", "destination", "startDate", "mode"].map(key => [key, url.searchParams.get(key)])),
-        { requestProvider },
-      );
+      ? await searchSitcPorts(url.searchParams.get("q"), { requestProvider: options.requestProvider })
+      : await options.siteSchedules.lookup(
+        Object.fromEntries(["origin", "destination", "startDate", "mode"].map(key => [key, url.searchParams.get(key)])));
     return sendJson(response, 200, result);
   } catch (error) {
     if ([400, 429, 502, 504].includes(error.status)) {
@@ -847,7 +817,8 @@ async function handleSitcLookup(request, response, url, options) {
 }
 
 export function createIlogServer({ rootDir = projectRoot, requestProvider = fetch, ...settings }) {
-  const options = { ...settings, requestProvider, ilogSessions: createIlogSessions(settings.store?.loginVault) };
+  const options = { ...settings, requestProvider, ilogSessions: createIlogSessions(settings.store?.loginVault),
+    siteSchedules: createSitcScheduleService({ requestProvider }) };
   async function publicRpc(name, args) {
     const result = await requestProvider(options.supabaseUrl + "/rest/v1/rpc/" + name, {
       method: "POST", headers: { apikey: options.supabasePublishableKey, "content-type": "application/json" },
@@ -857,14 +828,16 @@ export function createIlogServer({ rootDir = projectRoot, requestProvider = fetc
     return result.json();
   }
   const live = createLiveApi({
-    rootDir, requestProvider, readJson, sendJson, ...settings.live, preview: Boolean(settings.preview),
+    rootDir, requestProvider, readJson, sendJson, siteSchedules: options.siteSchedules, trustedProxies: settings.trustedProxies, ...settings.live,
+    preview: Boolean(settings.preview),
     publishedAgreement: code => publicRpc("lookup_agreement", { p_code: code }),
     publishedDataset: () => publicRpc("get_public_dataset", {})
   });
   if (!options.preview && options.store?.forAccount) {
     options.ebookingStore = createEbookingStore(options.store.query);
   }
-  const server = createServer({ requestTimeout: 15000 }, async (request, response) => {
+  // An upload over a slow connection has 5 minutes. readJson ends other requests after 15 seconds.
+  const server = createServer({ headersTimeout: 15_000, requestTimeout: 300_000 }, async (request, response) => {
     response.setHeader("x-content-type-options", "nosniff");
     response.setHeader("referrer-policy", "strict-origin-when-cross-origin");
     try {
@@ -883,11 +856,19 @@ export function createIlogServer({ rootDir = projectRoot, requestProvider = fetc
       } else if (path === "/api/sitc/booking-options") {
         await handleBookingOptions(request, response, url, options);
       } else if (path === "/api/sitc/ports" || path === "/api/sitc/schedules") {
-        await handleSitcLookup(request, response, url, options);
+        await handleSitcLookup(request, response, url, options, live);
       } else if (live.handles(path)) {
-        checkOrigin(request, options.preview ? previewOrigin(request) : options.publicOrigin);
         const adminRate = path.startsWith("/api/rates/") ||
           (path.startsWith("/api/agreements") && path !== "/api/agreements/lookup");
+        // Pages on static hosting may read schedules, vessels and tracking here. They get nothing that needs a sign-in.
+        if (!adminRate && options.pageOrigins?.has(request.headers.origin)) {
+          response.setHeader("access-control-allow-origin", request.headers.origin);
+          response.setHeader("vary", "origin");
+          if (request.method === "OPTIONS") {
+            return void response.writeHead(204, { "access-control-allow-methods": "GET, POST",
+              "access-control-allow-headers": "content-type", "access-control-max-age": 86400 }).end();
+          }
+        } else checkOrigin(request, options.preview ? previewOrigin(request) : options.publicOrigin);
         if (!options.preview && adminRate) await requireAdmin(request, options);
         await live.handle(request, response, url);
       } else if (path.startsWith("/api/")) {
@@ -930,13 +911,20 @@ function requiredEnv(name) {
   return value;
 }
 
-function secureOrigin(name) {
-  const raw = requiredEnv(name);
+function secureOrigin(name, raw = requiredEnv(name)) {
   const url = URL.parse(raw);
   if (url?.protocol !== "https:" || ![url.origin, url.origin + "/"].includes(raw)) {
     throw new Error(`${name} 必须为 HTTPS 网站来源，且不含路径。`);
   }
   return url.origin;
+}
+
+const listEnv = name => (process.env[name] ?? "").split(",").map(item => item.trim()).filter(Boolean);
+
+function trustedProxies() {
+  const addresses = listEnv("TRUSTED_PROXIES");
+  if (!addresses.every(isIP)) throw new Error("TRUSTED_PROXIES 只能填代理服务器的 IP 地址，多个用英文逗号隔开。");
+  return new Set(addresses);
 }
 
 async function loadPreviewKey(dir) {
@@ -1013,6 +1001,8 @@ async function start() {
   const options = preview ? { preview } : {
     preview,
     publicOrigin: secureOrigin("ILOG_PUBLIC_ORIGIN"),
+    pageOrigins: new Set(listEnv("CORS_ALLOWED_ORIGINS").map(origin => secureOrigin("CORS_ALLOWED_ORIGINS", origin))),
+    trustedProxies: trustedProxies(),
     ilogClients: companyClients(process.env),
     supabaseUrl: secureOrigin("SUPABASE_URL"),
     supabasePublishableKey: requiredEnv("SUPABASE_PUBLISHABLE_KEY")
@@ -1103,7 +1093,7 @@ async function start() {
   }
 }
 
-const configErrorPrefixes = ["请设置 ", "PORT ", "ILOG_", "SITC_BOOKING_API_", "SUPABASE_URL ", "本地"];
+const configErrorPrefixes = ["请设置 ", "PORT ", "ILOG_", "SITC_BOOKING_API_", "SUPABASE_URL ", "CORS_ALLOWED_ORIGINS ", "TRUSTED_PROXIES ", "本地"];
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   start().catch(error => {
