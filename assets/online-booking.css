@@ -171,7 +171,8 @@
   font-weight: var(--weight-medium);
 }
 
-.official-field label small {
+.official-field label small,
+.official-field legend small {
   color: var(--muted);
   font-size: var(--text-note);
   font-weight: var(--weight-regular);
@@ -1043,7 +1044,8 @@
   line-height: var(--leading-body);
 }
 
-.official-task-tools, #officialMaterialImport { display: grid; gap: 10px; min-width: 0; }
+#officialRegionMissing .booking-secondary { margin-top: 8px; }
+.official-task-tools, #officialMaterialImport:not([hidden]) { display: grid; gap: 10px; min-width: 0; }
 .official-task-tools { margin-block: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .official-task-tools .official-field-help, .official-task-queue .official-field-help { margin: 0; }
 .official-task-queue { margin-block: 12px; padding: 0 12px; border: 1px solid var(--line); border-radius: 14px; }

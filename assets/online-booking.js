@@ -12,7 +12,7 @@
       sitcPage: "SITC 页面", resultsTitle: "船期查询结果", resultsCount: count => `选择一个可订航次（${count} 条）`,
       backToQuery: "返回查询条件", backToResults: "返回船期查询结果",
       regionTH: "泰国", regionID: "印尼", regionMY: "西马", regionMissing: "未选择订舱地区",
-      regionMissingHint: "该账号尚未选择订舱地区。请先在「网上订舱」的「我的 SITC 账号」里选择，再查询航次和读取客户资料。",
+      regionMissingHint: "该账号尚未选择订舱地区，暂时不能查舱和读取客户资料。", chooseRegion: "去选择订舱地区",
       continueReview: "继续核对资料",
       receiptPortRequired: "请填写接货地 POR。",
       copy: "复制查询条件", continue: "查官网舱位", close: "关闭", cancel: "取消", back: "返回",
@@ -85,7 +85,7 @@
       sitcPage: "SITC page", resultsTitle: "Sailing results", resultsCount: count => `Choose a bookable sailing (${count})`,
       backToQuery: "Back to search criteria", backToResults: "Back to sailing results",
       regionTH: "Thailand", regionID: "Indonesia", regionMY: "West Malaysia", regionMissing: "No booking region yet",
-      regionMissingHint: "This account has no booking region yet. Choose one under e-booking → My SITC account before searching sailings or reading customer material.",
+      regionMissingHint: "This account has no booking region yet, so sailings and customer details are not available.", chooseRegion: "Choose booking region",
       continueReview: "Continue review",
       receiptPortRequired: "Enter the place of receipt (POR).",
       copy: "Copy search criteria", continue: "Check SITC space", close: "Close", cancel: "Cancel", back: "Back",
@@ -349,13 +349,24 @@
         label.append(radio, text);
         return label;
       }));
-      // Searching and reading customer material follow the account's region, so a missing one is pointed out here.
-      if (account && !account.region) {
-        const hint = document.createElement("p");
-        hint.className = "official-field-error";
-        hint.textContent = t("regionMissingHint");
-        box.append(hint);
-      }
+    }
+
+    // Searching and customer material follow the account's region. Until one is chosen the service refuses both,
+    // so nothing is requested and one hint leads to the choice.
+    const regionNeeded = () => {
+      const account = globalThis.SitcEbooking?.selectedAccount?.();
+      return assistantEnabled && Boolean(account) && !account.region;
+    };
+
+    function renderRegionNeeded() {
+      const needed = regionNeeded();
+      byId("officialRegionMissing").hidden = !needed;
+      for (const id of ["officialMaterialHint", "officialTaskTools", "officialMaterialImport"]) byId(id).hidden = needed;
+      if (!review.locked) byId("openOfficialPortal").disabled = needed;
+    }
+
+    function loadTasks() {
+      if (assistantEnabled && !regionNeeded()) review.loadTasks();
     }
 
     function clearMaterial() {
@@ -482,6 +493,7 @@
       byId("officialMaterialSection").hidden = !assistantEnabled;
       byId("officialAssistantUpdate").hidden = !assistantEnabled || assistantVersion === "0.8.47";
       renderAccountChoice(account);
+      renderRegionNeeded();
       byId("copyOfficialConditions").hidden = assistantEnabled;
       showReceiptPort();
       showStep(step);
@@ -562,8 +574,9 @@
     // A start date or range changed by hand for this booking is kept.
     function followEtd(etd) {
       const valid = /^\d{4}-\d{2}-\d{2}$/.test(etd || "") && Number.isFinite(Date.parse(`${etd}T00:00:00Z`));
-      const fromEtd = valid && etd >= today();
-      if (!startDateEdited) fields.startDate.value = fromEtd ? etd : today();
+      const today = SitcRates.chinaDay();
+      const fromEtd = valid && etd >= today;
+      if (!startDateEdited) fields.startDate.value = fromEtd ? etd : today;
       if (!rangeEdited) form.elements.rangeWeeks.value = String(fromEtd ? 1 : storedRange());
       return valid;
     }
@@ -592,10 +605,6 @@
         row.textContent = [stamp, text].filter(Boolean).join(" · ");
         return row;
       }));
-    }
-    function today() {
-      const now = new Date();
-      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
     }
 
     function setError(key, issue) {
@@ -893,11 +902,13 @@
       };
       function show() {
         const term = field.value.trim();
-        if (!term) return hide();
-        renderOptions(query.searchPorts(term, locale));
         clearTimeout(lookupTimer);
         lookup?.abort();
-        if (term.length > 40) return;
+        if (!term) return hide();
+        const known = query.searchPorts(term, locale);
+        renderOptions(known);
+        // The list that comes with this page is SITC's own. Only a port it does not have is looked up on SITC.
+        if (known.length || term.length > 40) return;
         lookupTimer = setTimeout(async () => {
           const controller = new AbortController();
           lookup = controller;
@@ -910,7 +921,7 @@
             payload.ports.forEach(port => livePorts.set(port.code, port));
             if (payload.ports.length) renderOptions(payload.ports);
           } catch {
-            // Keep the previously synchronized SITC dictionary available on slow or offline connections.
+            // The port list that comes with this page stays usable on slow or offline connections.
           }
         }, 240);
       }
@@ -986,7 +997,7 @@
     receiptPort.addEventListener("blur", () => receiptPortValid());
     function goBack() {
       if (review.locked) return;
-      if (review.completed) { clearMaterial(); applyMaterial({}, true); review.loadTasks(); }
+      if (review.completed) { clearMaterial(); applyMaterial({}, true); loadTasks(); }
       else if (step === "review") showStep("results", { focus: true });
       else { resetResults(); byId("officialBookingTitle").focus(); }
     }
@@ -1012,7 +1023,7 @@
       if (dialog.open || review.locked) return;
       refresh();
       Object.entries(fields).forEach(([key, field]) => {
-        field.value = key === "startDate" ? today() : "";
+        field.value = key === "startDate" ? SitcRates.chinaDay() : "";
         setError(key);
       });
       form.elements.transport.value = assistantEnabled ? "auto" : "direct";
@@ -1029,7 +1040,7 @@
       result.textContent = "";
       summary.hidden = true;
       dialog.showModal();
-      if (assistantEnabled) review.loadTasks();
+      loadTasks();
       byId("officialBookingTitle").focus();
       showStep("query");
     }
@@ -1040,6 +1051,10 @@
       else goBack();
     });
     byId("officialMaterialClear").addEventListener("click", () => { clearMaterial(); applyMaterial({}, true); });
+    byId("officialChooseRegion").addEventListener("click", async () => {
+      await globalThis.SitcEbooking.chooseRegion();
+      if (dialog.open && !regionNeeded()) byId("officialBookingTitle").focus();
+    });
     dialog.addEventListener("cancel", event => { if (review.locked) event.preventDefault(); });
     dialog.addEventListener("close", () => {
       review.closeSensitive();
@@ -1130,15 +1145,17 @@
       try {
         return await callAssistant("search", input, signal);
       } catch (error) {
-        if (error.code !== "assistant-login-required") throw error;
+        if (!["assistant-login-required", "assistant-verification-required"].includes(error.code)) throw error;
+        if (globalThis.SitcEbooking?.selectedAccount?.()) {
+          status.textContent = t("signinInSite");
+          const signedIn = await globalThis.SitcEbooking.openViewer("signin");
+          signal.throwIfAborted();
+          // Without a sign-in the search would only get the same answer again.
+          if (!signedIn) throw error;
+          return callAssistant("search", input, signal);
+        }
       }
-      if (globalThis.SitcEbooking?.selectedAccount?.()) {
-        status.textContent = t("signinInSite");
-        await globalThis.SitcEbooking.openViewer("signin");
-        signal.throwIfAborted();
-      } else {
-        await callAssistant("connect", {}, signal);
-      }
+      await callAssistant("connect", {}, signal);
       status.textContent = t("waitingSignin");
       const until = Date.now() + 120000;
       while (Date.now() < until) {
@@ -1214,7 +1231,9 @@
         const destination = booking.del || booking.pod || sailing.destination;
         const mode = booking.mode || sailing.mode;
         selectedBooking = { ...sailing, origin, destination, mode, vessel: booking.vessel, firstLegOnly: false,
-          etd: booking.etd, eta: booking.eta, receiptPort: booking.por || sailing.receiptPort };
+          etd: booking.etd, eta: booking.eta, receiptPort: booking.por || sailing.receiptPort,
+          // The form follows the letter, which may change ships at another port than the listed service.
+          ...(booking.legs?.length > 1 ? { viaCodes: booking.legs.slice(0, -1).map(leg => leg.to) } : {}) };
         for (const button of sailings.querySelectorAll("[data-sailing-id]")) {
           button.textContent = t(button.dataset.sailingId === id ? "continueReview" : "assistantChoose");
         }
@@ -1328,19 +1347,22 @@
         byId("officialAutoMode").hidden = false;
         if (dialog.open && step === "query" && !materialId && form.elements.transport.value === "direct") form.elements.transport.value = "auto";
         refresh();
-        if (dialog.open) review.loadTasks();
+        if (dialog.open) loadTasks();
       }).catch(() => {});
-    let activeAccount = "";
+    let activeAccount;
     document.addEventListener("sitc-ebooking-account", event => {
-      const account = event.detail?.account;
-      const key = account ? account.id + "/" + account.region : "";
-      if (key === activeAccount) return;
-      activeAccount = key;
+      const { id, region } = event.detail?.account || {};
+      const previous = activeAccount;
+      if (id === previous?.id && region === previous?.region) return;
+      activeAccount = { id, region };
       review.resetTasks();
-      clearMaterial();
-      if (!review.locked) applyMaterial({}, true);
+      // Choosing the missing region keeps the search already typed: no material was read without one.
+      if (!id || id !== previous?.id || previous.region) {
+        clearMaterial();
+        if (!review.locked) applyMaterial({}, true);
+      }
       refresh();
-      if (dialog.open && assistantEnabled) review.loadTasks();
+      if (dialog.open) loadTasks();
     });
     const instance = {
       refresh,

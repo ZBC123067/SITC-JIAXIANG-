@@ -90,7 +90,7 @@
     list('site.bookingType','订舱类型','基础信息',options(['LCL CARGO','FCL CARGO','EMPTY'])),
     list('fields.transportTerms','运输条款','基础信息',options([
       'CFS-CFS','CFS-CY','CFS-DOOR','CY-CFS','CY-CY','CY-DOOR','CY-FO','CY-TKL',
-      'DOOR-CFS','DOOR-CY','DOOR-DOOR','FI-CY','FI-FO','FI-TKL','TKL-CY','TKL-FO','TKL-TKL'
+      'DOOR-CFS','DOOR-CY','DOOR-DOOR','DOOR-FO','FI-CY','FI-FO','FI-TKL','TKL-CY','TKL-FO','TKL-TKL'
     ])),
     list('fields.payType','付费方式','基础信息',[
       option('PP','预付',['PREPAID','PPD']),option('CC','到付',['COLLECT'])
@@ -142,7 +142,7 @@
       option('EM','Email'),option('FX','Fax'),option('TE','Tel')
     ],{source:conditional}),
     list('cargo.dg.*.packageType','包装类型','危险品资料',options([
-      'BAGS','BALE','B0X','BUKETS','BUNDLE','CASE','CR','CTNS','CY','DRUM','T','JERRICANS','PAILS',
+      'BAGS','BALE','BOX','BUKETS','BUNDLE','CASE','CR','CTNS','CY','DRUM','IT','JERRICANS','PAILS',
       'PALT','PC','PKGS','TANK','UNIT','UP','WA','WDCA','WP'
     ]),{kind:'lookup',source:dgReported,scope:'危险品专用包装代码'}),
     list('cargo.dg.*.packageDesc','包装描述','危险品资料',[],

@@ -30,7 +30,7 @@ const assistantPath = "/api/sitc/assistant";
 const ebookingPath = "/api/ebooking";
 const assistantActions = new Map([
   ["connect", "open"], ["read", "readMaterials"], ["search", "search"], ["prepare", "prepare"],
-  ["tasks", "materialTasks"], ["history", "receiptHistory"], ["draft", "saveDraft"], ["attachment", "attachment"],
+  ["tasks", "materialTasks"], ["history", "receiptHistory"], ["attachment", "attachment"],
   ["import", "importMaterials"], ["edit", "editDocument"], ["review", "review"], ["submit", "submit"], ["receipt", "receipt"],
 ]);
 const loopbackHosts = new Set(["127.0.0.1", "localhost", "::1"]);
@@ -395,7 +395,6 @@ async function runAssistant(request, response, browser, action) {
   const limit = ["importMaterials", "readMaterials", "attachment"].includes(method) ? 36 * 1024 * 1024 : method === "editDocument" ? 1024 * 1024 : method === "search" ? 64 * 1024 : bodyLimit;
   const input = await readJson(request, limit);
   if (method === "submit" && input.confirmed !== true) throw new ApiError(422, "请先核对本票资料并确认提交至 SITC。");
-  if (method === "saveDraft" && input.confirmed !== true) throw new ApiError(422, "请先确认将本票保存至 SITC 官网草稿。");
   try {
     return sendJson(response, 200, await browser[method](input));
   } catch (error) {
@@ -1030,11 +1029,14 @@ async function start() {
     if (assistantBrowser) {
       const { createAssistantBrowser } = await import("./assistant-browser.mjs");
       const { createEbookingSessions } = await import("./ebooking-sessions.mjs");
+      const { createSitcApiSession } = await import("./sitc-api-session.mjs");
       const ebookingStore = createEbookingStore(store.query, { encryptionKey: key });
-      // Each account's SITC page runs without a window; it is shown and operated inside SITC-JIAXIANG.
+      // Each account works over SITC's own endpoints. A browser without a window opens for signing in only, shown inside
+      // SITC-JIAXIANG. With SITC_EBOOKING_API=0 the account's browser stays open instead and does the work on SITC's page.
+      const createSession = process.env.SITC_EBOOKING_API === "0" ? createAssistantBrowser : createSitcApiSession;
       ebookingSessions = createEbookingSessions({
         dataDir: join(previewDir, "ebooking"),
-        createBrowser: ({ dataDir, accountId, ownerId, loginId }) => createAssistantBrowser({
+        createBrowser: ({ dataDir, accountId, ownerId, loginId }) => createSession({
           dataDir, headless: process.env.SITC_EBOOKING_HEADLESS !== "0", expectedLoginId: loginId, taskKey: key, resumeProfile: true,
           aiConfig: { endpoint: process.env.SITC_ASSISTANT_AI_ENDPOINT, model: process.env.SITC_ASSISTANT_AI_MODEL,
             apiKey: process.env.SITC_ASSISTANT_AI_API_KEY },

@@ -32,7 +32,7 @@ const snapshot = { prepared: true, booking: { vessel: sailing.vessel, etd, pol: 
   document: { region: 'TH', fields: { actualShipper: 'TEST', transportTerms: 'CY-CY', payType: 'PREPAID', freeTime: 'FT',
     shipper: 'DEMO TH', consignee: 'DEMO CN', commodity: 'PAPER BOXES', commodityName: 'PAPER', grossWeight: '1800',
     packageType: 'CTN', packageDesc: 'CARTON' }, containers: [{ type: '20GP', quantity: '2', cargoType: 'DRY' }] },
-  pending: [], readyToSubmit: true, canSaveDraft: true, catalog: reviewCatalog };
+  pending: [], readyToSubmit: true, catalog: reviewCatalog };
 snapshot.document.cargo = reviewCargo(runtime.core.parseText('POL: THBKK\nPOD: CNXMN\nContainer Type & Quantity: 2x20GP', { region: 'TH' }));
 const dgSnapshot = structuredClone(snapshot);
 dgSnapshot.document.cargo.groups.dg = { enabled: true, rows: [{ unNo: '0123' }, { unNo: '0124' }] };
@@ -115,7 +115,6 @@ const session = { ...assistant, status: async () => ({ open: true, signedIn: tru
     if (input.refresh) attempt = locked;
     return attempt;
   },
-  saveDraft: async input => { calls.push(['draft', input]); return { status: 'draft', receipt: { draftId: '12345678901234567', status: 'DRAFT' } }; },
 };
 const server = createIlogServer({ preview: true, assistantBrowser: {},
   store: { forAccount(id) { assert.equal(id, account.id); return { listWritebacks: async () => [] }; } }, ebooking: {
@@ -495,9 +494,8 @@ try {
   await msds.getByText(/Upload verified on SITC/).waitFor();
   assert.deepEqual(calls.at(-1)[1], { id: sailing.id, action: 'upload', attachmentId: 'msds', confirmed: true, unNos: ['0123', '0124'] });
   assert.equal(await get('AssistantSubmit').isDisabled(), true);
-  await get('AssistantDraft').click();
-  await get('AssistantReceipt').getByText('12345678901234567').waitFor();
-  assert.deepEqual(calls.at(-1), ['draft', { id: sailing.id, confirmed: true }]);
+  // Submitting is the only way to save a booking.
+  assert.equal(await get('AssistantDraft').count(), 0);
   assert.equal(calls.filter(([name]) => name === 'submit').length, 1);
   await page.locator('#closeOfficialBooking').click();
   await page.locator('#ebookingButton').click();

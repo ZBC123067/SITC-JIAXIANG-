@@ -58,8 +58,10 @@ export function createAssistantSubmissionStore(directory) {
     async duplicate(digest) {
       const matches = (await this.list(saved => {
         const { proof, receipt, status, id } = saved;
-        if (proof?.documentDigest !== digest || status === 'cancelled') return {};
-        const reference = receipt?.carrierBookingNo || receipt?.siteBookingNo || receipt?.applicationNo || receipt?.draftId;
+        // Earlier versions also saved drafts on SITC. A draft is not a booking, so it stands in nobody's way.
+        const draft = status === 'draft' || (proof?.operation === 'draft' && status !== 'submitted');
+        if (proof?.documentDigest !== digest || status === 'cancelled' || draft) return {};
+        const reference = receipt?.carrierBookingNo || receipt?.siteBookingNo || receipt?.applicationNo;
         return { id, attemptedAt: proof.at, reference,
           canRepeat: status === 'submitted' && Boolean(reference) && !proof.imported };
       })).filter(match => match.id);

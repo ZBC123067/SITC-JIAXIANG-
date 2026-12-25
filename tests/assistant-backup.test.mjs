@@ -136,7 +136,7 @@ test('native recovery preserves duplicate protection and incomplete operator inp
   const id = '071bbdf5-d810-4460-9877-bb6352c80013';
   const documentDigest = 'e'.repeat(64);
   await source.ledger.reserve(id, { taskId: 'JX-A', at: new Date().toISOString(), operation: 'submit',
-    route: { vessel: 'DEMO 0101N', etd: '2027-01-01' }, documentDigest });
+    route: { vessel: 'DEMO 0101N', etd: '2027-01-01', finalEta: '2027-01-15' }, documentDigest });
   await source.receipt({ id, manual: { verified: true, applicationNo: 'EGBK7788', vessel: 'DEMO 0101N',
     etd: '2027-01-01', status: 'CONFIRMED', reference: 'demo.pdf' } });
   const { backup } = await source.backup({ region, action: 'export', password });
@@ -152,5 +152,6 @@ test('native recovery preserves duplicate protection and incomplete operator inp
   assert.equal(recovered.paused, true);
   assert.doesNotMatch(JSON.stringify(recovered), /documentDigest/);
   assert.equal((await target.ledger.duplicate(documentDigest)).canRepeat, false);
+  assert.equal((await target.ledger.get(id)).proof.route.finalEta, '2027-01-15');
   assert.deepEqual(await target.lockedQueue(), []);
 });

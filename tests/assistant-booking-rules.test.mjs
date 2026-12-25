@@ -8,7 +8,8 @@ const input = { ...ports, startDate: '2026-12-09' };
 const fujian = { id: 'fujian', vessel: 'SITC FUJIAN', voyage: '2629N', etd: '2026-12-11 12:00:00', bookable: true };
 const shanghai = { id: 'shanghai', vessel: 'SITC SHANGHAI', voyage: '2625N', etd: '2026-12-14', bookable: true };
 
-test('separates requested ETD from search start and plans direct before transfer by default', () => {
+test('separates requested ETD from search start and plans direct before transfer by default', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-24T03:00:00Z') });
   // As in booking assistant 0.8.5: an ETD not yet past is the start of the search.
   const plan = planAssistantQuery({ ...ports, requestedEtd: '2027年1月3日' });
   assert.equal(plan.requestedEtd, '2027-01-03');
@@ -21,14 +22,16 @@ test('separates requested ETD from search start and plans direct before transfer
   assert.equal(planAssistantQuery({ ...input, requestedEtd: '2027-01-03' }).startDate, input.startDate);
 });
 
-test('searches one week from a future ETD and from today once the ETD has passed', () => {
+test('searches one week from a future ETD and from today once the ETD has passed', t => {
+  // Half past midnight on the 25th in China, still the 24th in UTC.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-24T16:30:00Z') });
   const { origin, destination } = ports;
   const fromEtd = planAssistantQuery({ origin, destination, requestedEtd: '2099-01-15' });
   assert.equal(fromEtd.startDate, '2099-01-15');
   assert.equal(fromEtd.rangeWeeks, 1);
   assert.equal(planAssistantQuery({ origin, destination, requestedEtd: '2099-01-15', rangeWeeks: 3 }).rangeWeeks, 3);
-  const past = planAssistantQuery({ origin, destination, requestedEtd: '2020-01-15' });
-  assert.equal(past.startDate, new Date().toISOString().slice(0, 10));
+  const past = planAssistantQuery({ origin, destination, requestedEtd: '2026-12-24' });
+  assert.equal(past.startDate, '2026-12-25');
   assert.equal(past.rangeWeeks, 2);
 });
 
