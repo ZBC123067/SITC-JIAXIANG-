@@ -16,11 +16,13 @@
     return result;
   }
 
-  function validate({ loginId, password, region = "" }) {
+  // A draft holds only the sign-in. The booking region is chosen after registration, so one kept by an older draft is dropped.
+  function validate({ loginId, password }) {
     if (typeof loginId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._@-]{1,63}$/.test(loginId) ||
-        typeof password !== "string" || !password || password.length > 128 || /[\x00-\x1f\x7f]/.test(password) ||
-        !["", "TH", "ID", "MY"].includes(region)) throw new Error("Invalid registration details");
-    return { loginId: loginId.toUpperCase(), password, region };
+        typeof password !== "string" || !password || password.length > 128 || /[\x00-\x1f\x7f]/.test(password)) {
+      throw new Error("Invalid registration details");
+    }
+    return { loginId: loginId.toUpperCase(), password };
   }
 
   // Both records change atomically. The AES key is a structured-cloned, non-exportable CryptoKey.

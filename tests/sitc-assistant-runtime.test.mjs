@@ -44,6 +44,22 @@ test('only the filling mode can reach the DOM, without accepting a save, submit,
   }
 });
 
+test('only zero net cargo weight can be read back as a blank SITC value', async () => {
+  const { ShipmentCore: core, SitcPortal: portal } = await loadRuntime();
+  const doc = core.parseText('POL: CNSHA\nPOD: IDJKT\nGross Weight: 500', { region: 'SH' });
+  for (const value of ['', '0', '0.000', 0, '123.45', '-1', '0 LBS', '0x0', '1.2.3']) {
+    doc.fields.netWeight = value;
+    const broken = core.validate(doc).some(issue => issue.path === 'fields.netWeight');
+    assert.equal(broken, ['-1', '0 LBS', '0x0', '1.2.3'].includes(value), String(value));
+  }
+  const check = (key, expected, value) => portal.verifyFieldWrites([{ key, expected, input: { value }, label: key }]);
+  assert.ok(check('netWeight', '0.000', ''));
+  assert.ok(check('netWeight', '0', '0.00'));
+  for (const args of [['netWeight', '5.50', ''], ['netWeight', '0', '5.50'], ['grossWeight', '0', '']]) {
+    assert.throws(() => check(...args), /回读不一致/);
+  }
+});
+
 async function loadScheduleRuntime(hasPermission = () => true) {
   return loadRuntime({
     location: new URL(schedulePage),
@@ -79,6 +95,51 @@ test('requires both a known positive carrier status and the current account port
   const blocked = await runtime.SitcPortal.search(document, criteria);
   assert.equal(blocked.ok, true, blocked.error);
   assert.equal(blocked.candidates.some(candidate => candidate.bookable), false);
+});
+
+// SITC answers an expired sign-in with HTTP 200 and this body, not with HTTP 401.
+const expiredReply = { ok: true, status: 200,
+  json: async () => ({ errorMessages: ['获取Token失败.'], errorCode: 10000, success: false }) };
+
+test('a sign-in rejected by SITC asks for a new sign-in instead of reading the visible page', async () => {
+  for (const rejection of [expiredReply, { ok: false, status: 401 }]) {
+    const runtime = await loadRuntime({
+      location: new URL(schedulePage),
+      document: { cookie: 'Booking-Token=expired', querySelectorAll() { return []; } },
+      async fetch(request) {
+        const url = new URL(request);
+        if (!url.pathname.endsWith('/queryListPort')) return rejection;
+        const portCode = url.searchParams.get('portCode').replaceAll('%', '');
+        return { ok: true, json: async () => ({ success: true, data: { totalRecord: 1, records: [{ portCode, portName: portCode }] } }) };
+      },
+    });
+    const result = await runtime.SitcPortal.search({ fields: { pol: 'THLCH', pod: 'CNSHA' } }, { startDate: '2026-12-30', mode: 'DIRECT' });
+    assert.equal(result.ok, false);
+    assert.equal(result.context.kind, 'LOGIN_REQUIRED');
+    assert.match(result.error, /登录已失效/);
+    assert.equal(result.candidates.length, 0);
+  }
+});
+
+test('the account check treats only an explicit SITC rejection as signed out', async () => {
+  let reply;
+  const runtime = await loadRuntime({ location: new URL(schedulePage), fetch: async () => reply,
+    document: { cookie: 'Booking-Token=fixture', querySelectorAll() { return []; } } });
+  const invoke = vm.runInContext(`(${browserOperation.toString()})`, runtime);
+  const check = async value => { reply = value; return structuredClone(await invoke('identity')); };
+  const json = (body, status = 200) => ({ ok: status === 200, status, json: async () => body });
+  const page = status => ({ ok: false, status, json: async () => { throw new SyntaxError('This is a page.'); } });
+  for (const rejection of [expiredReply, page(401), json({ success: false, code: '401' }),
+    json({ success: true, sessionAttrs: { loginUser: null } })]) {
+    assert.deepEqual(await check(rejection), { ids: [], signedOut: true });
+  }
+  // Other failures say nothing about the sign-in, so the person is not sent to sign in again.
+  for (const failure of [page(502), json({ success: true, sessionAttrs: { loginUser: { userCode: 'own01' } } }, 500), json({ success: false, errorCode: 500 }),
+    json({ success: false, errorCode: 429 })]) {
+    assert.deepEqual(await check(failure), { ids: [] });
+  }
+  for (const status of [200, 500]) assert.match((await check(json({ code: 429 }, status))).message, /完成滑块验证后重试/);
+  assert.deepEqual(await check(json({ success: true, sessionAttrs: { loginUser: { userCode: 'own01' } } })), { ids: ['OWN01'] });
 });
 
 test('the browser applies the exact SITC search even when the letter would change vessel, range or POT defaults', async () => {
@@ -136,7 +197,7 @@ test('the SITC adapter checks the final page for other bookable rows even withou
   assert.equal(result.candidates.filter(row => row.bookable).length, 2);
 });
 
-async function preparedBooking({ missingWeight = false, unknownAfterClick = false, draft = false, msds = false } = {}) {
+async function preparedBooking({ missingWeight = false, unknownAfterClick = false, msds = false } = {}) {
   const origin = new URL(schedulePage).origin;
   const location = { origin, href: schedulePage };
   Object.defineProperty(location, 'hash', {
@@ -152,7 +213,7 @@ async function preparedBooking({ missingWeight = false, unknownAfterClick = fals
   const weight = editable(missingWeight ? '' : '900');
   const fields = Object.entries({ VVL: 'SITC SHUNDE 2701N', POL: 'THLCH', POD: 'CNSHA',
     DEL: 'CNSHA', 'POL ETD': '2027-01-01', 'Gross Weight(KG)': weight,
-    Remark: draft || msds ? 'ASSISTANT TASK: JX-42' : '',
+    Remark: msds ? 'ASSISTANT TASK: JX-42' : '',
   }).map(([name, value]) => {
     const label = node({}, { textContent: name });
     const input = typeof value === 'string' ? editable(value) : value;
@@ -187,12 +248,7 @@ async function preparedBooking({ missingWeight = false, unknownAfterClick = fals
   });
   const dialogs = [dialog('EGBKOTHER')], errors = [];
   let clicks = 0;
-  let drafts = 0;
-  const controls = [node({}, { textContent: '保存草稿', click() {
-    if (!draft) assert.fail('Unexpected draft click');
-    drafts++;
-    location.hash = '#/bookingSpace/bookingSpaceDetail?id=12345678901234567';
-  } }),
+  const controls = [node({}, { textContent: '保存草稿', click: () => assert.fail('Unexpected draft click') }),
     node({}, { textContent: '保存并提交', click() {
       clicks++;
       if (unknownAfterClick) errors.push(node({}, { textContent: '操作结果等待核实' }));
@@ -204,7 +260,6 @@ async function preparedBooking({ missingWeight = false, unknownAfterClick = fals
   const page = { cookie: 'Booking-Token=fixture', querySelectorAll(selector) {
     if (!location.hash.startsWith('#/bookingSpace/bookingSpaceDetail')) return selector === 'form' ? [queryForm] : [];
     return ({ form: [form], 'button,a[role="button"]': controls, '.el-message-box': dialogs, '.el-dialog,[role="dialog"]': uploadDialogs,
-      '.status-container.main-status .status-text': drafts ? [node({}, { textContent: 'DRAFT' })] : [],
       '.el-message--error,.el-form-item__error': errors })[selector] || [];
   } };
   const runtime = await loadRuntime({ location, document: page, setTimeout,
@@ -238,7 +293,7 @@ async function preparedBooking({ missingWeight = false, unknownAfterClick = fals
   const selected = await portal.selectSchedule(request.route, request.taskId);
   assert.equal(selected.ok, true, selected.error);
   if (msds) Object.assign(document.cargo, { type: 'DG', dg: [{ unNo: '0123', imoClass: '9' }] });
-  return { portal, request, controls, weight, clicks: () => clicks, drafts: () => drafts, un, time, changes: () => changes };
+  return { portal, request, controls, weight, clicks: () => clicks, un, time, changes: () => changes };
 }
 
 test('corrections update only values previously written and verified on the same form, not manual changes', async () => {
@@ -290,20 +345,6 @@ test('an explicitly reviewed original is uploaded once to its exact form and its
     assert.equal(clicks(), changed ? 0 : 1);
     assert.equal(changes(), 1);
   }
-});
-
-test('draft requires its own task marker, matches the new draft id and excludes subsequent formal submission', async () => {
-  const unmarked = await preparedBooking();
-  assert.equal((await unmarked.portal.saveDraftPrepared(unmarked.request)).beforeSave, true);
-  const { portal, request, drafts, clicks } = await preparedBooking({ missingWeight: true, draft: true });
-  assert.equal(portal.reviewPrepared(request).canSaveDraft, true);
-  const result = await portal.saveDraftPrepared(request);
-  assert.equal(result.draftConfirmed, true, result.error);
-  assert.equal(result.record.draftId, '12345678901234567');
-  assert.equal((await portal.submitPrepared(request)).ok, false);
-  assert.equal((await portal.saveDraftPrepared(request)).ok, false);
-  assert.equal(drafts(), 1);
-  assert.equal(clicks(), 0);
 });
 
 test('reviews live required fields and clicks only the bound native submit button once', async () => {

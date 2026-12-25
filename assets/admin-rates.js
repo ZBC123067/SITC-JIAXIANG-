@@ -6,14 +6,13 @@
   const statuses = { fixed: "按价", on_request: "单票确认", refused: "停收" };
   const matchKeys = ["destination", "service", "via", "delivery", "commodity", "valid_from"];
   const clean = s => String(s || "").trim().toUpperCase();
-  const today = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
   const money = value => value == null || value === "" ? "—" : Number(value).toLocaleString("en-US", { maximumFractionDigits: 2 });
   const pair = prices => sizeKeys.map(key => money(prices?.[key])).join(" / ");
   const fixedPrices = rate => rate.of || { "20GP": rate.rate20, "40GP": rate.rate40, "40HC": rate.rate40 };
   const $ = id => document.getElementById(id);
 
   // Every edit is staged in a dialog. Only a validated submission changes the draft.
-  function mount({ getDraft, esc, toast, saveDraft, publish, testMode }) {
+  function mount({ getDraft, esc, toast, saveDraft, publish, onChange }) {
     const engine = window.SitcRates;
     const form = $("ratesForm");
     const dialog = $("ratesEditor");
@@ -23,9 +22,6 @@
     const status = (message, error = false) => {
       $("ratesStatus").textContent = message;
       $("ratesStatus").classList.toggle("r-error", error);
-    };
-    const changed = () => {
-      status("当前修改尚未保存。保存草稿后可继续编辑，发布后前台生效。");
     };
     let section = "general";
     let ports = [], rows = [], current;
@@ -102,6 +98,9 @@
         const relative = r.quote_mode === "relative";
         const details = [relative && `基港加价 · ${name(r.base_ref?.destination || r.base_ref)}`, special && r.weight_tier && `重量第${r.weight_tier}档`,
           r.includes, r.ft && `FT ${r.ft}`, r.remark].filter(Boolean).join(" · ");
+        const box = fixedPrices(r);
+        const doubtful = !special && !relative && box["20GP"] != null &&
+          ["40GP", "40HC"].some(k => box[k] != null && Number(box[k]) < Number(box["20GP"]));
         const cell = (value, title) => `<td class="r-value" data-caption="${title}">${esc(value)}</td>`;
         const amounts = special ? bandKeys.map(k => {
           const state = r.band_status?.[k];
@@ -115,7 +114,8 @@
         return `<tr data-row="${i}">
           <td><strong>${esc(name(destination))}</strong><small>${esc(region)} · ${esc(code(destination))}</small></td>
           ${!rate ? `<td class="r-missing" colspan="${columns.length + 2}">未设置</td>` :
-            `<td>${esc(shipping || "不限航线")}<small>${esc(period)}</small>${details ? `<small class="r-terms" title="${esc(details)}">${esc(details)}</small>` : ""}</td>
+            `<td>${esc(shipping || "不限航线")}<small>${esc(period)}</small>${details ? `<small class="r-terms" title="${esc(details)}">${esc(details)}</small>` : ""}
+              ${doubtful ? '<small class="r-warning">40 尺价低于 20GP，请核对</small>' : ""}</td>
              ${mode ? `<td class="r-warning" colspan="${columns.length}">${mode}</td>` : amounts.join("")}${cell(lss, "LSS")}`}
           <td><div class="r-ops">
             <button class="r-text" data-edit aria-label="${rate ? "编辑" : "设置"}${esc(name(destination))}运价">${rate ? "编辑" : "设置"}</button>
@@ -311,7 +311,7 @@
         const rate = record.rate || {};
         title = copy ? "新增价格期" : (record.rate ? "编辑" : "新增") + (special ? "特种箱价" : "普箱运价");
         title += " · " + engine.originPorts[origin].zh + "起运";
-        content = priceForm(copy ? { ...rate, valid_from: today(), valid_to: null, source: "" } : rate);
+        content = priceForm(copy ? { ...rate, valid_from: engine.chinaDay(), valid_to: null, source: "" } : rate);
       }
       form.innerHTML = `<div class="r-top"><div><h2 id="ratesEditorTitle">${esc(title)}</h2>
         ${record.type || record.tier ? "" : '<small>金额单位 USD/箱，日期留空表示不限。</small>'}</div>
@@ -539,7 +539,7 @@
 
     function complete() {
       dialog.close();
-      changed();
+      onChange();
       render();
       toast("运价草稿已更新，请保存或发布。");
     }
@@ -578,7 +578,7 @@
 
     function preview(row) {
       const r = row?.rate || {};
-      const date = today();
+      const date = engine.chinaDay();
       window.SitcRateQuote.open({
         dataset: getDraft(), allowRouteEdit:true, preview:true,
         type:section === "general" ? "20GP" : r.applies_to?.length === 1 && r.applies_to[0] === "OT" ? "20OT" : "20FR",
@@ -613,11 +613,8 @@
     $("ratesNew").onclick = () => edit({ destination:findPort(search.value) });
     $("ratesPreview").onclick = () => preview(rows.find(row => row.rate) || rows[0]);
     $("ratesSave").onclick = saveDraft;
-    $("ratesPublish").onclick = () => {
-      const scope = testMode ? "本机测试前台" : "客户前台";
-      if (confirm(`将当前运价及船期草稿一并发布到${scope}？`)) publish();
-    };
-    return { refresh, changed, status };
+    $("ratesPublish").onclick = publish;
+    return { refresh, status };
   }
 
   window.SitcAdminRates = { mount };

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="sitc-build" content="V18.1.0">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="sitc-build" content="V18.2.0">
 <title>SITC JIAXIANG 订舱管理后台</title>
 <meta name="theme-color" content="#f4f7fb">
 <style>
@@ -28,23 +28,23 @@
 </script>
 <link rel="icon" type="image/png" sizes="192x192" href="./assets/icons/icon-192.png">
 <link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="./assets/vendor/supabase-2.120.1/supabase.js"></script>
 <script src="./assets/config.js"></script>
 <link rel="stylesheet" href="./assets/typography.css?v=1">
 <link rel="stylesheet" href="./assets/brand.css?v=1">
-<link rel="stylesheet" href="./assets/admin.css?v=31">
+<link rel="stylesheet" href="./assets/admin.css?v=32">
 <link rel="stylesheet" href="./assets/admin-price-periods.css?v=20">
 <link rel="stylesheet" href="./assets/admin-ilog.css?v=24">
 <link rel="stylesheet" href="./assets/admin-rates.css?v=2">
 <link rel="stylesheet" href="./assets/rate-quote.css?v=1">
-<link rel="stylesheet" href="./assets/rate-import.css?v=3">
+<link rel="stylesheet" href="./assets/rate-import.css?v=4">
 </head>
 <body class="admin-console">
 <div class="setup-banner hidden" id="setupBanner">Supabase 尚未配置。请先按 README 完成云端初始化并填写 assets/config.js。</div>
 <section class="login-shell hidden" id="loginView">
   <div class="login-card">
     <div class="sitc-brand"><span class="sitc-brand-mark" aria-hidden="true"></span><strong>SITC JIAXIANG</strong></div>
-    <h1>订舱管理后台</h1><p>客户前台免登录；此页面仅供管理员维护订舱、船期与基础数据。</p>
+    <h1>订舱管理后台</h1><p>客户前台免登录；此页面仅供管理员维护船期、运价与 iLog 连接。</p>
     <form id="loginForm"><label>管理员邮箱<input id="loginEmail" type="email" required placeholder="admin@example.com"></label><label>密码<input id="loginPassword" type="password" required placeholder="••••••••"></label><button type="submit">登录后台</button></form>
     <div class="message" id="loginMessage"></div><a href="./index.html">← 返回 SITC JIAXIANG 订舱前台</a>
   </div>
@@ -66,7 +66,6 @@
   <button id="nav-rates" data-tab="rates" role="tab" aria-controls="tab-rates" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v16h18M6 14l5-5 4 3 6-7m-5 0h5v5"/></svg>市场价</button>
   <button id="nav-agreements" data-tab="agreements" role="tab" aria-controls="tab-agreements" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H5v20h14V7zm0 0v5h5M9 11h6m-6 4h4m-4 4h3"/></svg>客户协议</button>
   <button id="nav-schedules" data-tab="schedules" role="tab" aria-controls="tab-schedules" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v16H3zM7 7V2m10 5V2M3 10h18M7 14h2m4 0h4M7 18h2"/></svg>船期</button>
-  <button id="nav-bookings" data-tab="bookings" role="tab" aria-controls="tab-bookings" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H4v16h16V5h-4M8 3h8v4H8zm0 10 3 3 5-5"/></svg>订舱申请</button>
   <button id="nav-settings" data-tab="settings" role="tab" aria-controls="tab-settings" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h8m4 0h4M4 12h3m4 0h9M4 18h9m4 0h3M16 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM11 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM17 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"/></svg>系统设置</button>
   <button id="nav-history" data-tab="history" role="tab" aria-controls="tab-history" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v5h5M3 9a9 9 0 1 1 .5 7M12 7v5l3 2"/></svg>修改记录</button>
 </nav>
@@ -125,8 +124,22 @@
   <button type="button" class="secondary small" id="importAgreement" aria-haspopup="dialog">导入协议表</button>
   <button class="primary small" id="addAgreementButton">新增客户协议</button>
 </div></div><div id="agreementList"></div></div></section>
-<section class="tab" inert id="tab-schedules" role="tabpanel" aria-labelledby="nav-schedules"><div class="panel wide"><div class="panel-head"><div><h2>船期维护</h2><p>按目的港编辑航程方案和船段，在「概览」中保存或发布。</p></div><button class="primary small" id="addScheduleButton">新增船期</button></div><div id="scheduleEditor"></div></div></section>
-<section class="tab" inert id="tab-bookings" role="tabpanel" aria-labelledby="nav-bookings"><div class="panel wide"><div class="panel-head"><div><h2>订舱申请</h2><p>查看客户资料、邮件状态和处理进度。</p></div><div class="inline-actions"><select id="bookingStatusFilter" aria-label="筛选处理状态"><option value="all">全部状态</option><option value="new">新申请</option><option value="confirmed">已确认</option><option value="rejected">已拒绝</option><option value="completed">已完成</option></select><button class="secondary small" id="refreshBookingsButton">刷新</button><button class="primary small" id="exportBookingsButton">导出 CSV</button></div></div><div class="booking-admin-layout"><div class="table-scroll"><table><thead><tr><th>临时 B/L</th><th>申请号</th><th>提交时间</th><th>航线</th><th>客户 / 协议</th><th>箱量</th><th>发货人</th><th>联系人</th><th>邮件</th><th>状态</th><th>操作</th></tr></thead><tbody id="bookingsBody"></tbody></table><p class="table-empty" id="bookingsEmpty" hidden>暂无符合条件的订舱申请</p></div><aside class="booking-detail" id="bookingDetail" aria-label="订舱申请详情" hidden></aside></div></div></section>
+<section class="tab" inert id="tab-schedules" role="tabpanel" aria-labelledby="nav-schedules">
+  <div class="panel wide">
+    <div class="rates-heading">
+      <div>
+        <h2>船期维护</h2>
+        <p id="schedulesStatus" role="status">按目的港编辑航程方案和船段。发布前会核对日期、港口和船名航次。</p>
+      </div>
+      <div class="actions">
+        <button class="secondary" id="addScheduleButton">新增船期</button>
+        <button class="secondary" id="schedulesSave">保存草稿</button>
+        <button class="primary" id="schedulesPublish">发布到前台</button>
+      </div>
+    </div>
+    <div id="scheduleEditor"></div>
+  </div>
+</section>
 <section class="tab" inert id="tab-settings" role="tabpanel" aria-labelledby="nav-settings">
   <div id="ilog-settings" class="panel">
     <div class="panel-head">
@@ -152,6 +165,10 @@
           <label class="ilog-region">
             <input type="radio" name="region" value="HK" disabled>
             <span><strong>嘉祥香港</strong><small id="region-status-HK"></small></span>
+          </label>
+          <label class="ilog-region" id="ilog-shanghai" hidden>
+            <input type="radio" name="region" value="SH" disabled>
+            <span><strong>嘉祥上海</strong><small id="region-status-SH"></small></span>
           </label>
         </fieldset>
         <span class="ilog-visually-hidden" id="ilog-status" role="status">加载中</span>
@@ -262,10 +279,12 @@
 </main>
 <div class="toast" id="toast"></div>
 </div>
-  <script src="./assets/rate-engine.js?v=2"></script>
+  <script src="./assets/rate-engine.js?v=3"></script>
   <script src="./assets/rate-quote.js?v=2"></script>
-  <script src="./assets/admin-rates.js?v=3"></script>
-  <script src="./assets/rate-import.js?v=2"></script>
-  <script src="./assets/admin-agreement-import.js?v=1"></script>
-  <script src="./assets/admin.js?v=30"></script>
+  <script src="./assets/admin-rates.js?v=4"></script>
+  <script src="./assets/rate-import.js?v=3"></script>
+  <script src="./assets/admin-agreement-import.js?v=3"></script>
+  <script src="./assets/local-test-data.js?v=1"></script>
+  <script src="./assets/admin-schedules.js?v=1"></script>
+  <script src="./assets/admin.js?v=33"></script>
 </body></html>

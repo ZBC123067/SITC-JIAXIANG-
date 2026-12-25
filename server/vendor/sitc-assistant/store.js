@@ -1,6 +1,6 @@
 (function (root) {
   'use strict';
-  const VERSION = '0.8.20', SUPPORTED_V2_VERSIONS = new Set(['0.2.0', '0.2.1', '0.2.2', '0.2.3', '0.2.4', '0.2.5', '0.2.6', '0.2.7', '0.2.8', '0.2.9', '0.3.0', '0.3.1', '0.3.2', '0.3.3', '0.3.4', '0.3.5', '0.3.6', '0.3.7', '0.3.8', '0.3.9', '0.3.10', '0.3.11', '0.3.12', '0.3.13', '0.3.14', '0.3.15', '0.4.0', '0.4.1', '0.5.0', '0.5.1', '0.5.2', '0.6.0', '0.6.1', '0.6.2', '0.6.3', '0.6.4', '0.6.5', '0.6.6', '0.6.7', '0.6.8', '0.6.9', '0.6.10', '0.6.11', '0.6.12', '0.6.13', '0.6.14', '0.6.15', '0.6.16', '0.6.17', '0.6.18', '0.6.19', '0.6.20', '0.6.21', '0.6.22', '0.6.23', '0.6.24', '0.6.25', '0.6.26', '0.6.27', '0.6.28', '0.6.29', '0.6.30', '0.6.31', '0.6.32', '0.6.33', '0.6.34', '0.6.35', '0.6.36', '0.6.37', '0.6.38', '0.6.39', '0.6.40', '0.6.41', '0.6.42', '0.6.43', '0.6.44', '0.6.45', '0.6.46', '0.6.47', '0.6.48', '0.6.49', '0.6.50', '0.6.51', '0.6.52', '0.6.53', '0.6.54', '0.6.55', '0.6.56', '0.6.57', '0.6.58', '0.6.59', '0.6.60', '0.6.61', '0.6.62', '0.6.63', '0.6.64', '0.6.65', '0.6.66', '0.6.67', '0.6.68', '0.6.69', '0.6.70', '0.6.71', '0.6.72', '0.6.73', '0.6.74', '0.6.70', '0.6.75', '0.6.76', '0.6.77', '0.6.78', '0.6.79', '0.6.80', '0.6.81', '0.6.82', '0.6.83', '0.6.84', '0.6.85', '0.6.86', '0.6.87', '0.6.88', '0.6.89', '0.6.90', '0.6.91', '0.6.92', '0.6.93', '0.6.94', '0.6.95', '0.6.96', '0.6.97', '0.6.98', '0.6.99', '0.6.100', '0.6.101', '0.6.102', '0.6.103', '0.6.104', '0.6.105', '0.6.106', '0.7.0', '0.7.1', '0.7.2', '0.7.3', '0.7.4', '0.7.5', '0.7.6', '0.7.7', '0.7.8', '0.7.9', '0.7.10', '0.7.11', '0.7.12', '0.7.13', '0.7.14', '0.7.15', '0.7.16', '0.7.17', '0.7.18', '0.7.19', '0.7.20', '0.7.21', '0.7.22', '0.7.23', '0.7.24', '0.7.25', '0.7.26', '0.7.27', '0.7.28', '0.7.29', '0.7.30', '0.7.31', '0.7.32', '0.7.33', '0.7.34', '0.7.35', '0.7.36', '0.7.37', '0.7.38', '0.7.39', '0.7.40', '0.7.41', '0.7.42', '0.7.43', '0.7.44', '0.8.0', '0.8.1', '0.8.2', '0.8.3', '0.8.4', '0.8.5', '0.8.6', '0.8.7', '0.8.8', '0.8.9', '0.8.10', '0.8.11', '0.8.12', '0.8.13', '0.8.14', '0.8.15', '0.8.16', '0.8.17', '0.8.18', '0.8.19', VERSION]);
+  const VERSION = '0.8.47', SUPPORTED_V2_VERSIONS = new Set(['0.2.0', '0.2.1', '0.2.2', '0.2.3', '0.2.4', '0.2.5', '0.2.6', '0.2.7', '0.2.8', '0.2.9', '0.3.0', '0.3.1', '0.3.2', '0.3.3', '0.3.4', '0.3.5', '0.3.6', '0.3.7', '0.3.8', '0.3.9', '0.3.10', '0.3.11', '0.3.12', '0.3.13', '0.3.14', '0.3.15', '0.4.0', '0.4.1', '0.5.0', '0.5.1', '0.5.2', '0.6.0', '0.6.1', '0.6.2', '0.6.3', '0.6.4', '0.6.5', '0.6.6', '0.6.7', '0.6.8', '0.6.9', '0.6.10', '0.6.11', '0.6.12', '0.6.13', '0.6.14', '0.6.15', '0.6.16', '0.6.17', '0.6.18', '0.6.19', '0.6.20', '0.6.21', '0.6.22', '0.6.23', '0.6.24', '0.6.25', '0.6.26', '0.6.27', '0.6.28', '0.6.29', '0.6.30', '0.6.31', '0.6.32', '0.6.33', '0.6.34', '0.6.35', '0.6.36', '0.6.37', '0.6.38', '0.6.39', '0.6.40', '0.6.41', '0.6.42', '0.6.43', '0.6.44', '0.6.45', '0.6.46', '0.6.47', '0.6.48', '0.6.49', '0.6.50', '0.6.51', '0.6.52', '0.6.53', '0.6.54', '0.6.55', '0.6.56', '0.6.57', '0.6.58', '0.6.59', '0.6.60', '0.6.61', '0.6.62', '0.6.63', '0.6.64', '0.6.65', '0.6.66', '0.6.67', '0.6.68', '0.6.69', '0.6.70', '0.6.71', '0.6.72', '0.6.73', '0.6.74', '0.6.70', '0.6.75', '0.6.76', '0.6.77', '0.6.78', '0.6.79', '0.6.80', '0.6.81', '0.6.82', '0.6.83', '0.6.84', '0.6.85', '0.6.86', '0.6.87', '0.6.88', '0.6.89', '0.6.90', '0.6.91', '0.6.92', '0.6.93', '0.6.94', '0.6.95', '0.6.96', '0.6.97', '0.6.98', '0.6.99', '0.6.100', '0.6.101', '0.6.102', '0.6.103', '0.6.104', '0.6.105', '0.6.106', '0.7.0', '0.7.1', '0.7.2', '0.7.3', '0.7.4', '0.7.5', '0.7.6', '0.7.7', '0.7.8', '0.7.9', '0.7.10', '0.7.11', '0.7.12', '0.7.13', '0.7.14', '0.7.15', '0.7.16', '0.7.17', '0.7.18', '0.7.19', '0.7.20', '0.7.21', '0.7.22', '0.7.23', '0.7.24', '0.7.25', '0.7.26', '0.7.27', '0.7.28', '0.7.29', '0.7.30', '0.7.31', '0.7.32', '0.7.33', '0.7.34', '0.7.35', '0.7.36', '0.7.37', '0.7.38', '0.7.39', '0.7.40', '0.7.41', '0.7.42', '0.7.43', '0.7.44', '0.8.0', '0.8.1', '0.8.2', '0.8.3', '0.8.4', '0.8.5', '0.8.6', '0.8.7', '0.8.8', '0.8.9', '0.8.10', '0.8.11', '0.8.12', '0.8.13', '0.8.14', '0.8.15', '0.8.16', '0.8.17', '0.8.18', '0.8.19', '0.8.20', '0.8.21', '0.8.22', '0.8.23', '0.8.24', '0.8.25', '0.8.26', '0.8.27', '0.8.28', '0.8.29', '0.8.30', '0.8.31', '0.8.32', '0.8.33', '0.8.34', '0.8.35', '0.8.36', '0.8.37', '0.8.38', '0.8.39', '0.8.40', '0.8.41', '0.8.42', '0.8.43', '0.8.44', '0.8.45', '0.8.46', VERSION]);
   const KEY = 'sitc-booking-workspace-v2', LEGACY_KEY = 'sitc-booking-workspace-v1';
   const MAX_ATTACHMENT = 25 * 1024 * 1024, MAX_BACKUP_BYTES = 64 * 1024 * 1024;
   const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -20,7 +20,7 @@
   }
 
   function emptyState() {
-    return {schemaVersion: 2, version: VERSION, tasks: [], settings: {lastRegion: 'TH', dateOrders: {TH: 'AUTO', ID: 'AUTO', MY_WEST: 'AUTO'}, watchEnabled: false, pollMinutes: 2, scheduleRangeWeeks:core().DEFAULT_WORKBENCH_RANGE_WEEKS}};
+    return {schemaVersion: 2, version: VERSION, tasks: [], settings: {lastRegion: 'TH', dateOrders: {TH: 'AUTO', ID: 'AUTO', MY_WEST: 'AUTO', SH: 'AUTO'}, watchEnabled: false, pollMinutes: 2, scheduleRangeWeeks:core().DEFAULT_WORKBENCH_RANGE_WEEKS}};
   }
 
   function addMissingDocumentFields(document,editable=true) {
@@ -84,6 +84,40 @@
     if((restoreField||restoreOriginal)&&!entries.length&&evidence.length)document.evidence[path]=evidence;
   }
 
+  // v0.8.36 left iLog EDI codes in the editable booking rows. Keep the original
+  // response, operator selections, execution mode and any submitted records intact.
+  function recoverIlogCargo(task) {
+    const { grade, declarations } = typeof module === 'object' && module.exports
+      ? require('./ilog-cargo-types.js') : root.ShipmentIlogCargoTypes;
+    const doc = task.document;
+    const untouched = path => {
+      const entries = doc.evidence[path];
+      return !entries?.length || (Array.isArray(entries) && entries.at(-1)?.source === 'iLog API');
+    };
+    const convert = (row, index) => {
+      if (/^\d{4}$/.test(row?.cargoType) && untouched('containers.' + index + '.cargoType')) {
+        row.cargoType = grade(row.cargoType);
+      }
+    };
+    doc.containers.forEach(convert);
+    // Resolving an existing quantity conflict should not put the old code back.
+    for (const conflict of doc.conflicts) {
+      if (conflict?.path !== 'containers' || conflict.source !== 'iLog 箱量汇总') continue;
+      for (const side of ['previous', 'next']) {
+        let rows;
+        try { rows = JSON.parse(conflict[side]); } catch { continue; }
+        if (!Array.isArray(rows)) continue;
+        rows.forEach(convert);
+        conflict[side] = JSON.stringify(rows);
+      }
+    }
+    const { special } = declarations(task.ilogSource);
+    if (/^\d{4}$/.test(special) && !doc.cargo.subtype && untouched('cargo.subtype') && untouched('cargo.type')) {
+      doc.cargo.subtype = grade(special);
+      doc.evidence['cargo.subtype'] = [{ source: 'iLog API', locator: task.ilogSource.bkNo + ' · cargoType', raw: special }];
+    }
+  }
+
   function normalizeState(state,{recoverVessel=false}={}) {
     const snapshot = clean(clone(state)); snapshot.version = VERSION;
     const {settings}=snapshot;
@@ -96,8 +130,10 @@
       else settings.scheduleRangeWeeks=DEFAULT_WORKBENCH_RANGE_WEEKS;
     }
     settings.scheduleRangeWeeks??=DEFAULT_WORKBENCH_RANGE_WEEKS;
+    settings.dateOrders.SH??='AUTO';
     for (const task of snapshot.tasks) {
       const editable=!task.record&&!['attempting','unknown','saved','submitted','cancelled'].includes(task.execution?.state);
+      if (editable && state.version === '0.8.36' && task.sourceKind === 'ilog' && task.ilogSource) recoverIlogCargo(task);
       addMissingDocumentFields(task.document,editable);
       if(editable&&recoverVessel)recoverExcelVessel(task);
       const {fields,evidence}=task.document;
@@ -137,7 +173,7 @@
   }
 
   function validDocument(document) {
-    return object(document) && document.schemaVersion === 2 && ['TH', 'ID', 'MY_WEST'].includes(document.region)
+    return object(document) && document.schemaVersion === 2 && ['TH', 'ID', 'MY_WEST', 'SH'].includes(document.region)
       && object(document.fields) && Object.values(document.fields).every(value => typeof value === 'string')
       && object(document.cargo) && ['', 'DRY', 'REEFER', 'DG','SPECIAL'].includes(document.cargo.type)
       && (!Object.hasOwn(document.cargo,'reeferMode')||['NOR','OPERATING'].includes(document.cargo.reeferMode))
@@ -158,6 +194,21 @@
       && typeof item.kind === 'string' && /^[a-f\d]{64}$/i.test(item.sha256) && typeof item.reviewed === 'boolean';
   }
 
+  function validIlogSource(source) {
+    const fields = value => object(value) && Object.values(value).every(item => typeof item === 'string');
+    // 0.8.39: a booking read by its iLog 业务编号 may have no master B/L yet. 上海 iLog is target 'sh'.
+    if (!object(source) || !['hk', 'th', 'id', 'my', 'sh'].includes(source.target) ||
+        !['jobOrderId', 'bkNo', 'readAt'].every(key => typeof source[key] === 'string' && source[key].trim()) ||
+        (Object.hasOwn(source, 'source') && (source.source !== 'page' || source.target === 'th')) ||
+        !(typeof source.officeId === 'string' && (source.officeId.trim() || source.source === 'page')) ||
+        (Object.hasOwn(source, 'lookupBy') && !['bkNo', 'mblNo'].includes(source.lookupBy)) ||
+        (source.lookupBy !== 'bkNo' && !(typeof source.mblNo === 'string' && source.mblNo.trim()))) return false;
+    const { customer, shipper, consignee, notifier, cargo, bookingRoute, qtContainers, containers, ...main } = source;
+    return [main, customer, shipper, consignee, notifier, cargo].every(fields) &&
+      (bookingRoute === undefined || fields(bookingRoute)) &&
+      [qtContainers, containers].every(rows => Array.isArray(rows) && rows.every(fields));
+  }
+
   function validScheduleQuery(query) {
     const keys=['startDate','mode','por','vessel'];
     return object(query)&&keys.every(key=>typeof query[key]==='string')
@@ -176,6 +227,7 @@
       for (const task of state.tasks) {
         if (!object(task) || typeof task.id !== 'string' || !task.id.trim() || ids.has(task.id) || !validDocument(task.document)
           || typeof task.sourceName !== 'string' || typeof task.createdAt !== 'string' || typeof task.updatedAt !== 'string'
+          || ((task.sourceKind === 'ilog' || Object.hasOwn(task,'ilogSource')) && !validIlogSource(task.ilogSource))
           || (Object.hasOwn(task,'customName') && typeof task.customName !== 'string')
           || (task.partyName !== undefined && (!object(task.partyName) || typeof task.partyName.party !== 'string' ||
             !task.partyName.party.trim() || !Number.isSafeInteger(task.partyName.number) || task.partyName.number < 1))
@@ -189,9 +241,11 @@
         Object.entries(settings.partyCounters).every(([key,n])=>key.startsWith('party:') && Number.isSafeInteger(n) && n >= 0))) &&
         (!Object.hasOwn(settings,'scheduleRangeWeeks') || core().SCHEDULE_RANGE_WEEKS.includes(settings.scheduleRangeWeeks)) &&
         (!Object.hasOwn(settings,'scheduleRangeWeeksCustomized') || typeof settings.scheduleRangeWeeksCustomized === 'boolean') &&
-        ['TH', 'ID', 'MY_WEST'].includes(settings.lastRegion) && typeof settings.watchEnabled === 'boolean'
+        ['TH', 'ID', 'MY_WEST', 'SH'].includes(settings.lastRegion) && typeof settings.watchEnabled === 'boolean'
         && Number.isFinite(settings.pollMinutes) && settings.pollMinutes > 0 && object(settings.dateOrders)
-        && ['TH', 'ID', 'MY_WEST'].every(region => ['AUTO', 'DMY', 'MDY', 'YMD'].includes(settings.dateOrders[region]));
+        && ['TH', 'ID', 'MY_WEST'].every(region => ['AUTO', 'DMY', 'MDY', 'YMD'].includes(settings.dateOrders[region]))
+        // 上海 (0.8.39) is optional: data saved by earlier versions has no date order for it yet.
+        && (settings.dateOrders.SH === undefined || ['AUTO', 'DMY', 'MDY', 'YMD'].includes(settings.dateOrders.SH));
     } catch (_) { return false; }
   }
 

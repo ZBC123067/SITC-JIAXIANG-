@@ -1,5 +1,5 @@
 import { $, t, escape } from "./live-controls.js";
-import { buildVoyageTrack, currentWallClockAsCalendarMs, positionAt } from "./voyage-position.js";
+import { alignSeaPath, buildVoyageTrack, currentWallClockAsCalendarMs, portLongitude, positionAt } from "./voyage-position.js?v=2";
 import { mountSchedules } from "./live-schedules.js";
 import { mountVessels } from "./live-vessels.js";
 import { mountTracking } from "./live-tracking.js";
@@ -16,15 +16,29 @@ export function auditedPath(row) {
   if (!row.legs) return row.sea_points?.length > 1 && row.sea_points.every(pointOK) ? row.sea_points : [];
   const points = [];
   for (const leg of row.legs) {
-    const next = leg.sea_points;
+    const raw = leg.sea_points;
     if (leg.sea_path_status !== "ok" || leg.map_full_route_allowed === false || leg.full_rotation_verified === false ||
         !reviewed(leg.sea_land_audit) ||
-        !Array.isArray(next) || next.length < 2 || !next.every(pointOK)) return [];
+        !Array.isArray(raw) || raw.length < 2 || !raw.every(pointOK)) return [];
+    const next = alignSeaPath(raw, points.at(-1)?.[1]);
+    if (next !== raw && !next.every(pointOK)) return [];
     if (points.length && (Math.abs(points.at(-1)[0] - next[0][0]) > 1e-6 ||
         Math.abs(points.at(-1)[1] - next[0][1]) > 1e-6)) return [];
     for (const point of next) points.push(point);
   }
   return points;
+}
+
+// Align in call order before sorting active labels or deduplicating transfers.
+// With no audited line, keep adjacent port markers near each other for fitBounds.
+export function routeMarkers(ports, points) {
+  let reference = points[0]?.[1];
+  return ports.map(port => {
+    if (!pointOK([port.lat, port.lng])) return port;
+    const lng = portLongitude(port.lat, port.lng, points, reference);
+    reference = lng;
+    return { ...port, lng };
+  });
 }
 
 export function mount(ctx) {
@@ -84,7 +98,8 @@ export function mount(ctx) {
     if (overview) mapNode.classList.add("live-network");
     if (points.length) updateRoutePath(points);
     const seen = new Set();
-    for (const item of ports.sort((a, b) => Number(!!b.active) - Number(!!a.active))) {
+    const markers = overview ? ports : routeMarkers(ports, points);
+    for (const item of markers.sort((a, b) => Number(!!b.active) - Number(!!a.active))) {
       const point = [item.lat, item.lng];
       if (!pointOK(point) || (!overview && seen.has(point.join()))) continue;
       seen.add(point.join());
@@ -200,7 +215,7 @@ export function mount(ctx) {
   }
   translate();
   return {
-    openVessel, translate, redraw, selectPort: views.live.selectPort,
+    openVessel, translate, redraw, selectPort: views.live.selectPort, search: views.live.open,
     activate(view) {
       if (view === "live") views.live.start();
       redraw();

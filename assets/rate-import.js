@@ -53,7 +53,7 @@
             <label><input type="radio" name="ri-format" value="east">东马三港</label>
           </fieldset>
           <div class="ri-source" hidden>
-            <button class="secondary" type="button" id="ri-reference">预览随附东马表</button>
+            <button class="secondary" type="button" id="ri-reference">预览东马原表</button>
             <button class="secondary" type="button" id="ri-template">下载模板</button>
             <button class="secondary" type="button" id="ri-original">下载原表</button>
             <small>按 20GP / 40 尺读取，40GP 与 40HC 共用第二段。异常行需逐条核对，批量选择会跳过。</small>
@@ -64,6 +64,7 @@
           <div class="ri-upload" hidden><span></span><progress max="100" value="0"></progress>
             <button type="button" class="secondary" data-remove>删除</button></div>
           <p role="status" class="ri-status"></p>
+          <p role="alert" class="agreement-validation" id="ri-unread" hidden></p>
           <div class="ri-tools" hidden>
             <label>查找<input type="search" placeholder="港口、航线、来源" id="ri-search"></label>
             <label>生效日期<select id="ri-dates"></select></label>
@@ -100,7 +101,7 @@
         input.accept = east() ? ".xlsx,.csv" : ".xls,.xlsx";
         apply.disabled = true;
         drop.hidden = false;
-        upload.hidden = find(".ri-tools").hidden = find(".ri-table").hidden = true;
+        upload.hidden = find(".ri-tools").hidden = find(".ri-table").hidden = find("#ri-unread").hidden = true;
         status.textContent = find(".ri-foot span").textContent = "";
         body.replaceChildren();
       }
@@ -226,7 +227,7 @@
         const current = () => request === controller && !controller.signal.aborted;
         upload.hidden = false;
         drop.hidden = true;
-        const filename = reference ? "随附东马市场价格表" : file.name;
+        const filename = reference ? "东马市场价格原表" : file.name;
         find(".ri-upload span").textContent = filename;
         const progress = find("progress");
         progress.value = 0;
@@ -256,6 +257,8 @@
           kind = data.kind;
           rows = data.rows;
           importedPorts = data.ports || {};
+          find("#ri-unread").textContent = data.unread || "";
+          find("#ri-unread").hidden = !data.unread;
           for (const item of rows) {
             item.rate.source_file = filename;
             const alias = draft.rate_port_aliases?.[kind + "/" + item.label];
@@ -281,6 +284,10 @@
           const response = await fetch("./api/rates/east-my/template-xlsx?mode=" + mode, {
             headers: token ? { Authorization:"Bearer " + token } : {}
           });
+          if (response.status === 503) {
+            status.textContent = (await response.json()).message;
+            return;
+          }
           if (!response.ok || !response.headers.get("content-type")?.includes("spreadsheetml")) throw new Error();
           const link = document.createElement("a");
           link.href = URL.createObjectURL(await response.blob());

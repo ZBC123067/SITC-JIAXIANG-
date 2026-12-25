@@ -15,7 +15,7 @@
   const BOOKING_ERROR_CODES = new Set([...ACCESS_DENIED_CODES, 'ILG_400', 'ILG_404', 'ILG_500', 'ILG_BKG_001', 'ILG_SI_003']);
   const BUSINESS_TYPES = new Set(['OFC', 'OZB', 'IFC', 'OLC', 'ILC', 'SOC', 'COC']);
   // 嘉祥香港, 嘉祥泰国, and 印尼 / 西马's own iLog (0.7.17); each has its own API client.
-  const TARGETS = Object.freeze(['hk', 'th', 'id', 'my']);
+  const TARGETS = Object.freeze(['hk', 'th', 'id', 'my', 'sh']);
   const RATE_LIMIT_DELAYS = [2000, 5000, 10000];
   const CARGO_FIELDS = 'cargoDescription cargoMarksNumber noOfPackages packageType packageTypeDesc cargoGrossWeight cargoGrossCube cargoNetWeight hsCode commodityName'.split(' ');
   const PARTNER_FIELDS = 'partnerName partnerCode partnerAddress partnerTel partnerFax partnerEmail partnerCountry partnerContact partnerCity partnerProvince partnerPostcode partnerAeo'.split(' ');
@@ -693,7 +693,7 @@
       if (requireWrite === true && result.canWrite === false) throw new RequestError('此 iLog API 账号没有 booking:write 建单权限。请检查组织权限。');
       if (requireWrite === 'freight' && result.canWriteFees === false) throw new RequestError('香港 iLog 账号没有 freight:write 费用录入权限。');
       if (scope.revoked || version !== loginVersion(scope, target)) throw new RequestError(loginChanged);
-      sessions.set(result.token, { token: result.token, target, version, configuring, requireWrite,
+      sessions.set(result.token, { token: result.token, target, version, configuring, requireWrite, multi: result.officeIds.length > 1,
         generation: result.generation, expiresAt: result.expiresAt, credentials: { ...credentials, officeId: result.officeId } });
       return result;
     }
@@ -709,7 +709,7 @@
       const code = text(value, 'code', 64);
       if (resource === '/bookings' && reference != null && (reply.status === 400 || reply.status === 404) && code === 'ILG_BKG_001') {
         if (page !== 1) throw incomplete();
-        return { items: [], hasMore: false, totalCount: 0 };
+        return { items: [], hasMore: false, totalCount: 0, missingCode: code };
       }
       if (reply.status !== 200 || code !== '0') {
         if (resource === CUSTOMERS_PATH) {
@@ -724,7 +724,7 @@
       return { items, hasMore, totalCount: count };
     }
 
-    async function findMatches(token, reference, forFees = false) {
+    async function findMatches(token, reference, { forFees = false, sourceLookup = false } = {}) {
       const matches = [];
       const seen = new Set();
       let totalCount = -1;
@@ -734,12 +734,21 @@
         totalCount = page.totalCount;
         for (const value of page.items) {
           const row = object(value);
-          if (!has(row, 'bkNo') || !has(row, 'mblNo') || (!forFees && !has(row, 'mblBkNo'))) throw incomplete();
+          // Source imports may verify a single incomplete B/L in both detail
+          // endpoints. Write and fee duplicate checks retain their stricter rules.
+          const numbered = sourceLookup && has(row, 'bkNo') && same(reference, text(row, 'bkNo', 128));
+          const verifyBillInDetail = sourceLookup && totalCount === 1 && !text(row, 'mblNo', 128);
+          if (!has(row, 'bkNo') || (!has(row, 'mblNo') && !numbered && !verifyBillInDetail) ||
+              (!sourceLookup && !forFees && !has(row, 'mblBkNo'))) throw incomplete();
           const bkNo = text(row, 'bkNo', 128), mblNo = text(row, 'mblNo', 128), mblBkNo = text(row, 'mblBkNo', 128);
           const jobOrderId = text(row, 'jobOrderId', 128);
           const key = jobOrderId.toLowerCase();
           if (!jobOrderId || seen.has(key) || (!bkNo && !mblNo && !mblBkNo)) throw incomplete();
           seen.add(key);
+          if (sourceLookup) {
+            if (numbered || verifyBillInDetail || same(reference, mblNo)) matches.push({ ...row, bkNo, mblNo, mblBkNo, jobOrderId });
+            continue;
+          }
           if ([bkNo, mblNo, mblBkNo, forFees && safeText(row, 'hblNo')].some(candidate => candidate && same(reference, candidate))) {
             const status = text(row, 'statusname', 128);
             const houseBill = typeof row.hblNo === 'string' ? row.hblNo.trim() : '';
@@ -757,7 +766,7 @@
           }
         }
         if (seen.size > totalCount || page.hasMore !== (seen.size < totalCount)) throw incomplete();
-        if (!page.hasMore) return matches;
+        if (!page.hasMore) return sourceLookup ? { matches, totalCount, missingCode: page.missingCode } : matches;
       }
       throw incomplete();
     }
@@ -907,7 +916,7 @@
 
       async feeBookings(reference) {
         if (!validReference(reference)) throw new RequestError('请输入完整的 iLog 业务编号或提单号。');
-        return findMatches(await login('hk', await readCredentials('hk')), reference, true);
+        return findMatches(await login('hk', await readCredentials('hk')), reference, { forFees: true });
       },
 
       async execute(target, reference) {
@@ -920,6 +929,69 @@
           return { ok: true, target, officeId: credentials.officeId };
         }
         return { ok: true, target, matches: (await findMatches(token, reference)).map(publicMatch) };
+      },
+
+      // Read only. Neither fuzzy search hits nor a carrier booking number can identify the source.
+      async readBookingSource(target, reference) {
+        requireTarget(target);
+        if (!validReference(reference)) throw new RequestError('请输入一个完整的 iLog 业务编号或船东提单号。');
+        const credentials = await readCredentials(target);
+        const token = await login(target, credentials);
+        const { matches, totalCount, missingCode } = await findMatches(token, reference, { sourceLookup: true });
+        // An empty keyword index may still have an exact bkNo detail. Never treat a
+        // fuzzy candidate or a carrier reference as evidence of an iLog booking.
+        let direct;
+        if (!totalCount) {
+          direct = await readInfo(token, reference, false, { allowMissing: true });
+          if (direct && sameField(direct, 'bkNo', reference)) matches.push({
+            bkNo: text(direct, 'bkNo', 128), jobOrderId: text(direct, 'jobOrderId', 128),
+            mblNo: text(direct, 'mblNo', 128), mblBkNo: text(direct, 'mblBkNo', 128)
+          });
+        }
+        if (!matches.length) {
+          const message = missingCode === 'ILG_BKG_001' ?
+            'iLog API 未找到此单（ILG_BKG_001）。请核对号码。若网页可见，请确认 API 已获原单所属组织授权。' :
+            '所选公司未找到该业务编号或船东提单号，请核对号码、公司和读取权限。';
+          throw Object.assign(new RequestError(message), { code: 'ILOG_BOOKING_NOT_FOUND' });
+        }
+        const numbered = matches.filter(match => same(match.bkNo, reference)).length;
+        if (matches.length !== 1) {
+          throw new RequestError(numbered === matches.length ? '同一业务编号对应多票 iLog 业务，请先核对原单。' :
+            numbered ? '该号码既是一票 iLog 业务的业务编号，又是另一票的船东提单号，请先核对原单。' : '同一船东提单号对应多票 iLog 业务，请先核对原单。');
+        }
+        const [match] = matches;
+        const lookupBy = numbered ? 'bkNo' : 'mblNo';
+        if (!validReference(match.bkNo) || !validUserCode(match.jobOrderId)) throw incomplete();
+        // bkNo may be duplicated in iLog. Verify each reply before reading or merging more data.
+        let siteNo = '', bill = lookupBy === 'mblNo' ? reference : match.mblNo, verifiedOffice = false;
+        const check = async data => {
+          if (!await stillSignedIn(sessions.get(token))) throw new RequestError(loginChanged);
+          if (['cpStatus', 'statusname', 'status'].some(key =>
+            /^(?:已?(?:取消|作废|撤销|删除)(?:订舱)?|(?:BOOKING[ _-]+)?(?:CANCEL(?:LED|ED)?|VOID(?:ED)?|DELETED))$/i.test(safeText(data, key)))) {
+            throw new RequestError('iLog 原单已取消或作废，不能用于订舱。');
+          }
+          const office = text(data, 'officeId', 128), number = text(data, 'mblBkNo', 128), billNo = text(data, 'mblNo', 128);
+          // Found by master B/L: every detail repeats it. Found by 业务编号: a master B/L may still be missing.
+          const billDiffers = lookupBy === 'mblNo' ? (data !== match || match.mblNo) && !same(billNo, reference)
+            : !!billNo && !!bill && !same(billNo, bill);
+          if (!sameField(data, 'jobOrderId', match.jobOrderId) || !sameField(data, 'bkNo', match.bkNo) || billDiffers ||
+              (siteNo && number && !same(number, siteNo)) || (office && !same(office, credentials.officeId))) {
+            throw new RequestError('iLog 列表、订舱和补料的编号或组织不一致，请核对原单。');
+          }
+          if (office) verifiedOffice = true;
+          if (number) siteNo = number;
+          if (billNo && !bill) bill = billNo;
+          return data;
+        };
+        await check(match);
+        const booking = await check(direct || await readInfo(token, match.bkNo, false));
+        const instructions = await check(await readInfo(token, match.bkNo, true));
+        if (sessions.get(token).multi && !verifiedOffice) {
+          throw Object.assign(new RequestError('此 API 已获多个组织授权，但原单未返回组织 ID，无法确认归属。请使用对应组织的专用 API。'),
+            { code: 'ILOG_BOOKING_OFFICE_UNKNOWN' });
+        }
+        if (!match.mblNo && bill) match.mblNo = bill;
+        return { ok: true, target, officeId: credentials.officeId, lookupBy, match, booking, instructions };
       },
 
       async lookupReceipt(target, officeId, bookingNo, billNo, receipt = {}) {

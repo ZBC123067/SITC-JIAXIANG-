@@ -1,10 +1,14 @@
-/* SITC_MOBILE_BUILD_V18.1.0 */
+/* SITC_MOBILE_BUILD_V18.2.0 */
 
 :root{
   --v2-tabbar-height:0px;
   --v2-mobile-header-height:116px;
   --v2-map-peek-height:246px;
   --v2-ease:cubic-bezier(.22,.78,.28,1);
+}
+/* Without a Node service the header has no second row (data-needs="service"). */
+:root[data-service="none"]{
+  --v2-mobile-header-height:58px;
 }
 
 html{
@@ -620,12 +624,6 @@ textarea{
     grid-template-columns:1fr!important;
   }
 
-  .table-wrap{
-    overflow:auto!important;
-    border-radius:15px;
-    -webkit-overflow-scrolling:touch;
-  }
-
   .sailing-table,
   .container-table{
     min-width:760px;
@@ -936,10 +934,6 @@ textarea{
     max-height:92vh!important;
     border-radius:27px 27px 0 0!important;
     padding-bottom:env(safe-area-inset-bottom);
-  }
-
-  .modal{
-    z-index:3600!important;
   }
 }
 

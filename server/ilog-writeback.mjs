@@ -1,5 +1,7 @@
 import IlogApi from './vendor/ilog-api-client.cjs';
 import IlogPayload from './vendor/ilog-api-write.cjs';
+import IlogBooking from './vendor/ilog-booking.cjs';
+import { sealIlogTask } from './assistant-backup.mjs';
 import { bookingFingerprint, requireOrdinaryCargo, same } from './ilog-review.mjs';
 import { manageInstructions } from './ilog-instructions.mjs';
 import { IlogWritebackError, mapProviderError, makeIlogClient, loadConnection } from './ilog-api.mjs';
@@ -47,6 +49,34 @@ export function createIlogWriteback({ store, requestProvider = fetch, preview = 
   return {
     list() { return store.listWritebacks(); },
     receiptsFor(numbers) { return store.receiptsFor?.(numbers) ?? []; },
+
+    async bookingSource({ region, reference, password, account }) {
+      if (preview || !account?.sitcLoginId || !['ID', 'MY', 'TH'].includes(account.region))
+        throw new IlogWritebackError(409, '请在部署环境绑定 e-booking 账号后读取原单。');
+      if (typeof password !== 'string' || password.trim().length < 10 || password.length > 256)
+        throw new IlogWritebackError(422, '请为任务设置 10 至 256 位的独立口令。');
+      const credentials = await connection(region);
+      let result;
+      try {
+        result = await client(credentials).readBookingSource(region.toLowerCase(), reference);
+      } catch (error) { throw mapProviderError(error); }
+      const current = await connection(region);
+      if (current.revision !== credentials.revision || current.officeId !== credentials.officeId)
+        throw new IlogWritebackError(409, '连接已变更，请重新查询原单。', 'CONNECTION_CHANGED');
+      let task;
+      try {
+        task = IlogBooking.createTask(result, account.region === 'MY' ? 'MY_WEST' : account.region);
+      } catch {
+        throw new IlogWritebackError(422, 'iLog 补料格式异常，请核对原单。');
+      }
+      // Pricing notes belong to the original order only. Never prefill them on a new carrier form.
+      task.document.fields.priceRemark = '';
+      delete task.document.evidence['fields.priceRemark'];
+      const warnings = IlogBooking.reviewNotes(task.ilogSource);
+      const loginId = account.sitcLoginId.trim().toUpperCase();
+      const backup = await sealIlogTask({ loginId, region: account.region, password, task, warnings });
+      return { backup, warnings, count: 1, region: account.region };
+    },
 
     async lookup({ region, reference }) {
       if (preview) throw new IlogWritebackError(409, '请在部署环境查询 iLog 原单。');

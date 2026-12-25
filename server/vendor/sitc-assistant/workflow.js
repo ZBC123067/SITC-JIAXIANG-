@@ -110,7 +110,10 @@
     if(!C.validDate(query.startDate))add('query-date','scheduleQuery.startDate',query.startDate?'查询起始时间不是有效日期。':'查询起始时间未提供。');
     if(!['DIRECT','TRANSFER'].includes(query.mode))add('query-mode','scheduleQuery.mode','运输路径需选择直达或中转。');
     if(query.mode==='TRANSFER'&&!query.por)add('query-por','scheduleQuery.por','中转查询必须先填写接货地 POR。');
-    if(query.pot&&query.mode!=='TRANSFER')add('service-conflict','scheduleQuery.mode','已提供中转港 POT，请选择中转。');
+    if(query.mode!=='TRANSFER'&&(query.pot||C.transferPortNames(task.document.routing?.providedPOT).length>1))
+      add('service-conflict','scheduleQuery.mode','已提供中转港 POT，请选择中转。');
+    if(query.pot&&C.transferPortNames(query.pot).length>1)
+      add('query-pot','scheduleQuery.pot','船期筛选只能选一个中转港。多个中转港请按顺序填入托书中转港。');
     if(feederPOR[branch]){
       if(query.mode!=='TRANSFER')add('service-conflict','scheduleQuery.mode',branch+' 驳船服务必须选择中转。');
       const porCode=Ports.resolve(query.por).port?.code||query.por;
@@ -123,19 +126,18 @@
     document.evidence ||= {};(document.evidence[path]||=[]).push({raw,source,locator});
   }
   function syncRequestedPot(task,query,pot){
-    if(pot){
-      query.pot=pot;
+    // Only a manually selected single port belongs in the schedule search.
+    if(pot)query.pot=pot;
+    else delete query.pot;
+    if(pot||text(task.document.routing?.providedPOT)){
       if(query.mode!=='TRANSFER'||query.autoMode){
         query.mode='TRANSFER';query.modeFromPot=true;delete query.autoMode;
         Object.assign(query,defaultTransferReceipt(task));
       }
-    }else{
-      delete query.pot;
-      if(query.modeFromPot){
-        delete query.modeFromPot;
-        Object.assign(query,initialMode(task));
-        if(query.mode!=='TRANSFER'){query.por='';delete query.porFollowsPol;}
-      }
+    }else if(query.modeFromPot){
+      delete query.modeFromPot;
+      Object.assign(query,initialMode(task));
+      if(query.mode!=='TRANSFER'){query.por='';delete query.porFollowsPol;}
     }
   }
   function editQuery(task,key,value,{today=new Date()}={}){
@@ -178,6 +180,114 @@
     if(same(requested,code))return true;
     return !!dictionary&&same(dictionary.code,code)&&
       [dictionary.name,dictionary.localName].some(name=>same(name,requested));
+  }
+  // Resolve the complete request before isolating the POL → first POT lookup.
+  function firstLegPlan(task,options){
+    const doc=task?.document;
+    if(doc?.region!=='ID'||!doc.fields||!doc.routing?.providedPOT||task.record||
+       lockedStates.has(task.execution?.state)||task.execution?.state==='cancelled')return null;
+    const q=normalizeQuery(task,options),target=requestedSailing(task);
+    const vessel=C.completeVesselVoyage(target.vessel);
+    if(q.mode!=='TRANSFER'||!C.validDate(q.startDate)||!C.isTransferSailing(vessel)||!same(q.vessel,vessel)||
+       (target.etd?!C.validDate(target.etd):!!text(doc.fields.etdRaw))||
+       doc.conflicts?.some(item=>['fields.etd','fields.etdRaw','fields.vessel','fields.pol','fields.pod',
+         'routing.providedPOT','routing.providedPOR'].includes(item.path)))return null;
+    const resolve=value=>Ports.resolve(value).port;
+    const pol=resolve(doc.fields.pol),del=resolve(doc.fields.pod),por=resolve(q.por);
+    const via=C.transferPortNames(doc.routing.providedPOT).map(resolve),filter=q.pot&&resolve(q.pot);
+    if(!pol||!del||!por||!via.length||via.some(port=>!port)||
+       (doc.routing.providedPOR&&resolve(doc.routing.providedPOR)?.code!==por.code)||
+       (q.pot&&!via.some(port=>port.code===filter?.code)))return null;
+    const path=[pol,...via,del].map(port=>port.code);
+    if(new Set(path).size!==path.length)return null;
+    const scheduleQuery={mode:'DIRECT',por:'',vessel:q.vessel,startDate:q.startDate,rangeWeeks:q.rangeWeeks,
+      manualStart:true,rangeManual:true};
+    return {pol,del,por,path,scheduleQuery,target};
+  }
+  function firstLegSearch(task,options={}){
+    const plan=firstLegPlan(task,options);
+    if(!plan)return null;
+    const {por,del,path,scheduleQuery}=plan,document=clone(task.document);
+    document.fields.pod=path[1];
+    Object.assign(document.routing,{providedPOT:'',providedPOR:'',hint:'DIRECT',service:''});
+    return {document,scheduleQuery,porCode:por.code,delCode:del.code,firstCode:path[1]};
+  }
+  function matchesFirstLeg(plan,route){
+    const source=route?.evidence,captured=source?.scheduleQuery;
+    if(!plan||route?.mode!=='DIRECT'||route.bookable!==true||route.transferRequired||source?.source!=='sitc-visible'||
+       !source.url||!source.observedAt||!source.rowSignature||!captured||!C.validDate(route.etd))return false;
+    const {pol,path,scheduleQuery:q,target}=plan;
+    return queryKeys.every(key=>text(captured[key])===text(q[key]))&&captured.rangeWeeks===q.rangeWeeks&&
+      source.query?.pol?.code===pol.code&&source.query?.pod?.code===path[1]&&
+      route.polCode===pol.code&&route.podCode===path[1]&&route.delCode===path[1]&&
+      C.isTransferSailing(route.vessel)&&same(route.vessel,target.vessel)&&(!target.etd||target.etd===route.etd)&&
+      route.etd>=q.startDate&&Date.parse(route.etd)-Date.parse(q.startDate)<=q.rangeWeeks*7*86400000;
+  }
+  function isFirstLegCandidate(task,route,options={}){
+    return matchesFirstLeg(firstLegPlan(task,options),route);
+  }
+  function checkedLegs(legs,path){
+    return Array.isArray(legs)&&legs.length===path.length-1&&legs.every((leg,i)=>{
+      const previous=legs[i-1];
+      if(!leg||leg.from!==path[i]||leg.to!==path[i+1])return false;
+      if(leg.feeder)return C.isDomesticFeeder(legs,i);
+      return C.isTransferSailing(leg.vessel)&&C.validDate(leg.etd)&&C.validDate(leg.eta)&&leg.etd<=leg.eta&&
+        [leg.etdTime,leg.etaTime].every(t=>!t||/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(t))&&
+        (leg.etd!==leg.eta||!leg.etdTime||!leg.etaTime||leg.etdTime<leg.etaTime)&&
+        (!previous||previous.eta<leg.etd||previous.eta===leg.etd&&previous.etaTime&&leg.etdTime&&previous.etaTime<leg.etdTime);
+    });
+  }
+  function firstArrivalMatches(stamp,leg){
+    if(!stamp)return true;
+    const match=/^(\d{4}-\d{2}-\d{2})(?:[ T]([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?)?$/.exec(text(stamp));
+    return !!match&&match[1]===leg.eta&&(!match[2]||!leg.etaTime||leg.etaTime===match[2]+':'+match[3]+':'+(match[4]||'00'));
+  }
+  // A direct result alone never authorizes a booking to a different port.
+  // Only adopt the full route after reading every leg back from this task's form.
+  function applyFirstLegSchedule(task,route,context,siteTabId,options={}){
+    assertEditable(task);
+    const plan=firstLegPlan(task,options);
+    if(!matchesFirstLeg(plan,route))throw Error('首程候选与托书或本次查询不一致，请重新查船期。');
+    const {pol,por,del,path}=plan,legs=context?.transferLegs;
+    const discharge=Array.isArray(legs)&&legs.find(leg=>leg?.to===context.pod);
+    const matchesDate=(stamp,date)=>!stamp||text(stamp).slice(0,10)===date;
+    const podDateMatches=context?.podEtaFromFirstLeg===true?
+      C.matchesFirstLegPodEta(route,context)&&firstArrivalMatches(context.podEta,legs[0]):
+      matchesDate(context?.podEta,discharge?.eta);
+    if(!task.id||context?.kind!=='NEW_BOOKING'||context.newBooking!==true||context.transfer!==true||
+       context.openedTaskId!==task.id||context.taskMarkers?.some(id=>id!==task.id)||
+       Object.values(context.identifiers||{}).some(Boolean)||context.transferDateWarnings?.length||
+       context.pol!==pol.code||context.por!==por.code||context.del!==del.code||!discharge||
+       !same(context.vessel,route.vessel)||text(context.etd).slice(0,10)!==route.etd||
+       !checkedLegs(legs,path)||!same(legs[0].vessel,route.vessel)||legs[0].etd!==route.etd||
+       !firstArrivalMatches(route.podEta,legs[0])||!firstArrivalMatches(route.eta,legs[0])||
+       !podDateMatches||!matchesDate(context.eta,legs.at(-1).eta))
+      throw Error('首程表单与本票不一致，请核对船名航次、开航日和最终交货地。');
+    const transfer={...route,mode:'TRANSFER',transferRequired:true,porRequired:true,requireExactLetterVessel:true,
+      porCode:por.code,podCode:discharge.to,delCode:del.code,podEta:discharge.eta,eta:legs.at(-1).eta,legs,
+      destinationName:Ports.resolve(discharge.to).port?.name||discharge.to,finalDestination:del.name||del.code,
+      evidence:{...route.evidence,firstLeg:route,query:{pol,por,pod:del}}};
+    return attachSchedule(task,transfer,context,siteTabId,options);
+  }
+  // The new form can start with a different default itinerary. Compare it for display
+  // and after filling, without preventing the portal from replacing those rows.
+  function transferMismatch(task,legs=task.context?.transferLegs??task.route?.legs){
+    const route=task.route;
+    if(route?.mode!=='TRANSFER'||!Array.isArray(legs))return null;
+    const names=C.transferPortNames(task.document.routing?.providedPOT);
+    if(!names.length)return null;
+    // Names missing from the local dictionary are resolved against SITC by the portal.
+    const codes=names.map(name=>Ports.resolve(name).port?.code);
+    const path=[route.polCode,...codes,route.delCode||route.podCode];
+    const actual=[];
+    for(const [index,leg] of legs.entries()){
+      const from=text(leg?.from).toUpperCase()||'?';
+      if(!index||actual.at(-1)!==from)actual.push(from);
+      actual.push(text(leg?.to).toUpperCase()||'?');
+    }
+    if(legs.length===path.length-1&&actual.length===path.length&&!actual.includes('?')&&
+       path.every((code,i)=>!code||code===actual[i]))return null;
+    return {expected:path.map((code,i)=>code||names[i-1]),actual};
   }
   function applySchedule(task,route,context,siteTabId,{today=new Date(),rangeWeeks,unfilteredVessel=false}={}){
     const options={today,rangeWeeks};
@@ -223,6 +333,9 @@
     if(text(context.etd).slice(0,10)!==route.etd)throw Error('新建表单日期与所选船期不一致。');
     if(q.mode==='TRANSFER'&&context.por&&!same(context.por,route.porCode))throw Error('新建表单接货地与所选船期不一致。');
     if(typeof context.transfer==='boolean'&&context.transfer!==(q.mode==='TRANSFER'))throw Error('新建表单运输模式与所选船期不一致。');
+    return attachSchedule(task,route,context,siteTabId,options);
+  }
+  function attachSchedule(task,route,context,siteTabId,options){
     if(!Number.isSafeInteger(siteTabId)||siteTabId<0)throw Error('缺少本票对应的 SITC 标签页。');
     const next=clone(task),at=now();next.scheduleQuery=queryState(task,options);
     next.customerSchedule=requestedSailing(task);
@@ -231,7 +344,7 @@
       next.document.fields[key]=value;evidence(next.document,'fields.'+key,value,'operator-selected-schedule',route.id+' | '+route.evidence.url+' | '+at);
       if(before&&!same(before,value))(next.logs||=[]).push({at,stage:'采用实际船期',message:(key==='etd'?'ETD':'船名航次')+'：原资料 '+before+' → 已选船期 '+value+'；客户原文保留。'});
     }
-    if(q.mode==='TRANSFER'&&!next.scheduleQuery.porFollowsPol){
+    if(route.mode==='TRANSFER'&&!next.scheduleQuery.porFollowsPol){
       next.document.routing.providedPOR=route.porCode;
       evidence(next.document,'routing.providedPOR',route.porCode,'operator-selected-schedule',route.id+' | '+at);
     }
@@ -240,6 +353,7 @@
     (next.logs||=[]).push({at,stage:'进入订舱表单',message:'已按查询条件选择 '+route.vessel+' / '+route.etd+'，网站已打开新建订舱表单；继续补全必要资料。'});
     return next;
   }
-  const api={SCHEDULE_RANGE_WEEKS,DEFAULT_RANGE_WEEKS,requestedSailing,defaultTransferReceipt,syncRequestedPot,normalizeQuery,queryState,queryIssues,editQuery,applySchedule};
+  const api={SCHEDULE_RANGE_WEEKS,DEFAULT_RANGE_WEEKS,requestedSailing,defaultTransferReceipt,syncRequestedPot,normalizeQuery,queryState,queryIssues,editQuery,transferMismatch,applySchedule,
+    firstLegSearch,isFirstLegCandidate,applyFirstLegSchedule};
   root.ShipmentWorkflow=api;if(typeof module==='object'&&module.exports)module.exports=api;
 })(globalThis);

@@ -23,14 +23,14 @@
           const title = esc(lane.originCode + " → " + lane.podCode);
           return `<tr data-lane="${i}"><th scope="row">${title}<small>${esc(lane.podNameCn || lane.podNameEn)}</small></th>
             ${[20, 40].map(size => `<td><input type="number" data-sale="rate${size}" min="0" step="0.01"
-              aria-label="${title} ${size === 20 ? "20GP" : "40HC"}" value="${esc(lane["rate" + size])}"></td>`).join("")}
+              aria-label="${title} ${size === 20 ? "20GP" : "40HC"}" value="${esc(lane["rate" + size])}">
+              <small role="alert" class="agreement-validation" hidden></small></td>`).join("")}
             <td><details><summary>${esc(termFields.map(([key]) => lane[key]).filter(Boolean).join(" · ") || "编辑条款")}</summary>
               ${termFields.map(([key, label]) => `<label>${label}<input data-sale="${key}" maxlength="240" value="${esc(lane[key])}"></label>`).join("")}
             </details></td>
             <td><input type="checkbox" data-remove-lane aria-label="移除 ${title}"></td></tr>`;
         }).join("")}</tbody>
       </table></div>
-      <p class="agreement-validation" role="alert" hidden></p>
     </details>`;
   }
 
@@ -46,29 +46,47 @@
     });
   }
 
-  function validate(card) {
-    for (const row of card.querySelectorAll("tr[data-lane]")) {
-      if (row.querySelector("[data-remove-lane]").checked) continue;
-      const prices = [...row.querySelectorAll('input[type="number"]')];
-      const invalid = prices.find(input => !input.validity.valid);
-      if (invalid || prices.every(input => !input.value)) {
-        const error = card.querySelector(".agreement-validation");
-        error.id = "laneError" + card.dataset.index;
-        error.textContent = invalid ? "卖价必须为非负数字，最多两位小数。" : "请至少填写一个箱型的卖价，或勾选移除该航线。";
-        error.hidden = false;
-        card.querySelector(".agreement-lanes").open = true;
-        const target = invalid || prices[0];
-        target.setAttribute("aria-invalid", "true");
-        target.setAttribute("aria-describedby", error.id);
-        target.focus();
-        target.oninput = () => { target.removeAttribute("aria-invalid"); error.hidden = true; };
-        return false;
+  function validateLane(row, field) {
+    const prices = [...row.querySelectorAll('input[type="number"]')];
+    const removed = row.querySelector("[data-remove-lane]").checked;
+    const empty = prices.every(input => !input.value && input.validity.valid);
+    for (const input of prices) {
+      const error = input.nextElementSibling;
+      const message = removed ? "" : !input.validity.valid ? "卖价须为非负数，最多两位小数。" :
+        empty && input === (field || prices[0]) ? "请至少填写一个箱型的卖价，或勾选移除该航线。" : "";
+      error.hidden = !message;
+      error.textContent = message;
+      if (message) {
+        error.id = ["laneError", row.closest(".agreement-card").dataset.index, row.dataset.lane, input.dataset.sale].join("-");
+        input.setAttribute("aria-invalid", "true");
+        input.setAttribute("aria-describedby", error.id);
+      } else {
+        input.removeAttribute("aria-invalid");
+        input.removeAttribute("aria-describedby");
       }
     }
-    return true;
+  }
+
+  function validate(card) {
+    for (const row of card.querySelectorAll("tr[data-lane]")) validateLane(row);
+    const invalid = card.querySelector('tr[data-lane] [aria-invalid="true"]');
+    if (!invalid) return true;
+    card.querySelector(".agreement-lanes").open = true;
+    invalid.focus();
+    return false;
   }
 
   function mount({ esc, getAccessToken, onApply }) {
+    const list = document.getElementById("agreementList");
+    list.addEventListener("focusout", ({ target }) => {
+      if (target.matches('input[type="number"][data-sale]')) validateLane(target.closest("tr"), target);
+    });
+    list.addEventListener("input", ({ target }) => {
+      const row = target.closest("tr[data-lane]");
+      if (row && (target.matches("[data-remove-lane]") || row.querySelector('[aria-invalid="true"]'))) {
+        validateLane(row, target.matches("[data-sale][type=number]") ? target : null);
+      }
+    });
     document.getElementById("importAgreement").onclick = async () => {
       const { request, bindUpload, uploadMarkup } = await import("./live-controls.js");
       const dialog = document.createElement("dialog");
@@ -86,8 +104,9 @@
           </div>
           ${uploadMarkup("agFile", "XLSX · CSV · 单个文件不超过 2 MB", ".xlsx,.csv", { admin: true })}
           <p role="status" class="ri-status"></p>
+          <p role="alert" class="agreement-validation" id="agUnread" hidden></p>
           <div id="agGroup" class="ri-tools"></div>
-          <p role="alert" class="agreement-validation" hidden></p>
+          <p role="alert" class="agreement-validation" id="agWarning" hidden></p>
           <div class="ri-table" hidden><table><thead><tr><th>起运港 → 目的港</th>
             <th>20GP / 40HC（USD）</th><th>经转及附加费</th><th>起运港 / 目的港 D&D</th></tr></thead>
             <tbody></tbody></table></div>
@@ -104,17 +123,19 @@
         status.textContent = "";
         picker.replaceChildren();
         find(".ri-foot span").textContent = "";
-        find(".agreement-validation").hidden = find(".ri-table").hidden = apply.disabled = true;
+        find("#agUnread").hidden = find("#agWarning").hidden = find(".ri-table").hidden = apply.disabled = true;
       }
       function options(data) {
         const groups = data.groups;
         const count = groups.reduce((n, group) => n + group.lanes.length, 0);
         status.textContent = `共 ${groups.length} 组协议，${count} 条航线。每次选择一组。`;
+        find("#agUnread").textContent = data.unread;
+        find("#agUnread").hidden = !data.unread;
         function choose(i) {
           chosen = groups[i];
           const warning = data.warnings.filter(text => text.includes(chosen.code));
-          find(".agreement-validation").textContent = warning.join(" · ");
-          find(".agreement-validation").hidden = !warning.length;
+          find("#agWarning").textContent = warning.join(" · ");
+          find("#agWarning").hidden = !warning.length;
           find(".ri-foot span").textContent = chosen.code + " · " + chosen.lanes.length + " 条";
           find("tbody").innerHTML = chosen.lanes.map(lane => `<tr>
             <td>${esc(lane.originCode)} → ${esc(lane.podCode)}<small>${esc(lane.podNameCn || lane.podNameEn)}</small></td>

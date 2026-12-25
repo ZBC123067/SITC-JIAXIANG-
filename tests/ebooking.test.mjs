@@ -48,6 +48,40 @@ test('binds, edits and deletes e-booking accounts without storing a password', a
   await assert.rejects(store.remove(owner, account.id), { status: 404 });
 });
 
+test('a new account may wait for its booking region, which is then chosen as an edit', async t => {
+  const store = await memoryStore(t);
+  const account = await store.create(owner, { sitcLoginId: 'NOREGION01' });
+  assert.equal(account.region, null);
+  assert.equal((await store.claim('second-owner', 'NOREGION02')).region, null, 'Signing in binds the account without a region.');
+  for (const region of ['', null, 'CN']) {
+    await assert.rejects(store.update(owner, account.id, { region, revision: account.revision }),
+      { status: 422, errors: { region: '请选择订舱地区。' } });
+  }
+  const chosen = await store.update(owner, account.id, { region: 'ID', revision: account.revision });
+  assert.equal(chosen.region, 'ID');
+  assert.equal((await store.update(owner, account.id, { displayName: 'Jakarta', revision: chosen.revision })).region, 'ID',
+    'Renaming keeps the chosen region.');
+});
+
+test('an existing database lets accounts wait for their booking region', async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'ebooking-region-'));
+  const encryptionKey = randomBytes(32);
+  let db;
+  t.after(async () => {
+    await db?.close();
+    await rm(dataDir, { recursive: true, force: true });
+  });
+  db = await openIlogStore({ dataDir, encryptionKey });
+  // Databases created while registration asked for a region hold the column as NOT NULL.
+  await db.query('ALTER TABLE sitc_private.ebooking_accounts ALTER COLUMN region SET NOT NULL');
+  await db.close();
+  db = await openIlogStore({ dataDir, encryptionKey });
+  const { rows } = await db.query(`SELECT attnotnull FROM pg_attribute
+    WHERE attrelid = 'sitc_private.ebooking_accounts'::regclass AND attname = 'region'`);
+  assert.equal(rows[0].attnotnull, false);
+  assert.equal((await createEbookingStore(db.query).create(owner, { sitcLoginId: 'NOREGION01' })).region, null);
+});
+
 test('binds only the SITC login ID given at registration, once per user', async t => {
   const store = await memoryStore(t);
   await assert.rejects(store.create('user-a', { sitcLoginId: 'OTHER01', region: 'TH' }, { sitcLoginId: 'own01' }),
@@ -196,24 +230,58 @@ test('a verified remembered site session survives a server and database restart'
   }
 });
 
-test('first use waits for region confirmation and a verified SITC login before registering', async t => {
+test('first use registers after a verified SITC login, without asking for a booking region', async t => {
   const send = await routes(t, () => ({}));
   const login = { loginId: 'test-new', password: 'right', remember: true, intent: 'login' };
   const post = body => send('/session', { method: 'POST', body });
   assert.deepEqual(await (await post(login)).json(), { registrationRequired: true, loginId: 'TEST-NEW' });
+  // A region sent by an older page must still be one of the booking regions.
   assert.equal((await post({ ...login, intent: 'register', region: 'invalid' })).status, 422);
   assert.equal(send.signIns.length, 0);
   assert.equal(send.jar.size, 0);
-  assert.equal((await post({ ...login, intent: 'register', region: 'ID', password: 'slider' })).status, 200);
+  assert.equal((await post({ ...login, intent: 'register', password: 'slider' })).status, 200);
   assert.equal(await send.store.hasLogin('TEST-NEW'), false);
   send.signIns.browsers.at(-1).signedIn = true;
   const verified = await (await send('/session/status')).json();
-  assert.equal(verified.account.region, 'ID');
+  assert.equal(verified.account.region, null, 'The region is chosen after registration.');
+  const chosen = await (await send(`/accounts/${verified.account.id}`, {
+    method: 'PATCH', body: { region: 'ID', revision: verified.account.revision },
+  })).json();
+  assert.equal(chosen.account.region, 'ID');
   await send('/session', { method: 'DELETE' });
   const existing = await (await post(login)).json();
   assert.equal(existing.signedIn, true);
   assert.equal(existing.account.id, verified.account.id);
+  assert.equal(existing.account.region, 'ID');
   assert.equal((await (await post({ ...login, intent: 'register', region: 'TH' })).json()).account.region, 'ID');
+});
+
+test('an account chooses its booking region before searching sailings or reading customer material', async t => {
+  const calls = [];
+  const send = await routes(t, () => ({
+    async status() { return { open: true, signedIn: true }; },
+    async bookings() { calls.push('bookings'); return { page: 1, pageSize: 20, total: 0, bookings: [] }; },
+    async search(input) { calls.push(['search', input.region]); return { sailings: [] }; },
+    async readMaterials(input) { calls.push(['read', input.region]); return { document: {} }; },
+  }));
+  const { account } = await (await send('/session', {
+    method: 'POST', body: { loginId: 'TEST01', password: 'right', intent: 'register' },
+  })).json();
+  assert.equal(account.region, null);
+  assert.equal((await send(`/accounts/${account.id}/bookings`, { method: 'POST', body: { page: 1 } })).status, 200,
+    'Bookings do not depend on the region.');
+  for (const step of ['search', 'read']) {
+    const blocked = await send(`/accounts/${account.id}/assistant/${step}`, { method: 'POST', body: { origin: 'IDJKT', destination: 'CNSHA' } });
+    assert.equal(blocked.status, 409);
+    assert.equal((await blocked.json()).code, 'region-required');
+  }
+  const { account: named } = await (await send(`/accounts/${account.id}`, {
+    method: 'PATCH', body: { displayName: 'Alias', revision: account.revision },
+  })).json();
+  assert.deepEqual([named.displayName, named.region], ['Alias', null], 'An alias can be saved without a region.');
+  await send(`/accounts/${account.id}`, { method: 'PATCH', body: { region: 'ID', revision: named.revision } });
+  await send(`/accounts/${account.id}/assistant/search`, { method: 'POST', body: { origin: 'IDJKT', destination: 'CNSHA' } });
+  assert.deepEqual(calls, ['bookings', ['search', 'ID']]);
 });
 
 test('customers sign in with the SITC account and password, which binds that account', async t => {
@@ -379,7 +447,7 @@ test('reads the SITC booking list and booking detail through read-only requests'
     }
     return { ok: false };
   });
-  const list = await reader.listBookings({ page: 2, pageSize: 20, bookingNo: 'bksit', etdFrom: '2027-01-01', etdTo: 'bad' });
+  const list = await reader.listBookings({ page: 2, pageSize: 20, bookingNo: 'bksit', etdFrom: '', etdTo: 'bad' });
   assert.equal(list.ok, true, list.error);
   assert.equal(list.total, 21);
   assert.deepEqual({ ...list.bookings[0] }, {
@@ -403,6 +471,51 @@ test('reads the SITC booking list and booking detail through read-only requests'
   assert.equal((await reader.readBookingDetail({ id: '../1' })).ok, false);
   const signedOut = await (await carrierPage(async () => ({ ok: false }))).listBookings({});
   assert.equal(signedOut.code, 'SITC_READ_FAILED');
+});
+
+test('filters bookings by the ETD the list shows, on every SITC page', async () => {
+  // SITC's own date filter leaves out bookings whose latest ETD is inside the range, so it is never asked to filter.
+  const booking = (id, etdLatest, planned = '2026-11-30 08:48:00.0') => ({ bookingHeadWebComId: id, bkNo: 'BKSIT' + id, status: '4',
+    etdLatest, latestEtdPol: planned });
+  const records = Array.from({ length: 130 }, (_, index) => booking(index + 1, index % 10 ? '2026-10-05' : '2026-12-08'));
+  records[1] = booking(2, '2026-12-01');
+  records[2] = booking(3, '2026-12-15');
+  records[3] = booking(4, '2026-12-16');
+  records[4] = booking(5, '', '2026-12-10 07:00:00.0');
+  records[5] = booking(6, '', '');
+  records[128] = booking(129, '2026/12/02');
+  let requests = [], reply = body => ({ totalRecord: records.length, records: records.slice((body.currentPage - 1) * body.pageSize, body.currentPage * body.pageSize) });
+  const reader = await carrierPage(async (path, init) => {
+    const body = JSON.parse(init.body);
+    requests.push(body);
+    const data = reply(body);
+    return { ok: Boolean(data), json: async () => ({ success: true, data }) };
+  });
+  const read = async input => { requests = []; return reader.listBookings({ pageSize: 10, ...input }); };
+  const ids = list => Array.from(list.bookings, item => Number(item.id));
+
+  const first = await read({ etdFrom: '2026-12-01', etdTo: '2026-12-15', bookingNo: 'bksit' });
+  assert.equal(first.ok, true, first.error);
+  assert.equal(first.total, 17);
+  assert.deepEqual(ids(first), [1, 2, 3, 5, 11, 21, 31, 41, 51, 61]);
+  assert.equal(first.bookings[3].etd, '2026-12-10 07:00:00.0');
+  assert.deepEqual(requests.map(body => [body.currentPage, body.pageSize, body.etd, body.etdTo, body.bkNo]),
+    [[1, 100, '', '', 'BKSIT'], [2, 100, '', '', 'BKSIT']]);
+  const second = await read({ etdFrom: '2026-12-01', etdTo: '2026-12-15', page: 2 });
+  assert.deepEqual([second.page, second.total, ids(second)], [2, 17, [71, 81, 91, 101, 111, 121, 129]]);
+  assert.deepEqual(ids(await read({ etdFrom: '2026-12-15' })), [3, 4]);
+  assert.equal((await read({ etdTo: '2026-10-05' })).total, 111);
+  assert.equal((await read({ etdFrom: '2027-01-01' })).total, 0);
+
+  // A list that could not be read completely is reported, never shown as the whole result.
+  const all = reply;
+  reply = body => body.currentPage === 1 ? all(body) : null;
+  assert.equal((await read({ etdFrom: '2026-12-01' })).code, 'SITC_READ_FAILED');
+  reply = body => ({ totalRecord: 130, records: body.currentPage === 1 ? records.slice(0, 100) : [] });
+  assert.match((await read({ etdFrom: '2026-12-01' })).error, /分页数据不完整/);
+  reply = () => ({ totalRecord: 6001, records: records.slice(0, 100) });
+  assert.match((await read({ etdFrom: '2026-12-01' })).error, /最多读取 6000 票/);
+  assert.equal(requests.length, 1);
 });
 
 test('keeps an account sign-in encrypted and only for its own account', async t => {

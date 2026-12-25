@@ -79,6 +79,48 @@ test("P10-R3.1 Work Package H: Loose B/L validation (8-30 alphanumeric), dedupli
   assert.ok(t3.unknownStatuses.some((u) => u.includes("海关查验暂扣")));
 });
 
+test("Tracking keeps loading and arrival visible without assuming departure or berthing", () => {
+  const load = { movementCode: "VL", movementName: "重箱装船", portName: "Origin", eventDate: "2026-12-11 09:00" };
+  const ata = "2026-12-15 06:00";
+  const sailing = [{ podName: "Destination", ata }];
+  const timeline = buildOfficialTrackingTimeline({ sailing, events: [load] });
+  assert.equal(timeline.completedCount, 0);
+  assert.equal(timeline.currentStepKey, null);
+  assert.ok(timeline.extraStatuses.some(entry => entry.code === "VL" && entry.raw === load && entry.text.includes(load.eventDate)));
+  assert.ok(timeline.extraStatuses.some(entry => entry.code === "ATA" && entry.text.includes(ata)));
+  for (const box of [{ status: "重箱装船" }, { status: "-", statusEn: "Loaded Onto Vessel" }]) {
+    const summary = buildOfficialTrackingTimeline({ containers: [{ ...box, currentPort: "Origin" }] });
+    assert.equal(summary.completedCount, 0);
+    assert.ok(summary.extraStatuses.some(entry => entry.text.includes(box.statusEn || box.status)));
+  }
+  const atd = "2026-12-11 12:00", atb = "2026-12-15 08:00";
+  const confirmed = buildOfficialTrackingTimeline({ sailing: [{ ...sailing[0], atd, atb }], events: [load] });
+  assert.equal(confirmed.steps.find(step => step.key === "departed").time, atd);
+  assert.equal(confirmed.steps.find(step => step.key === "berthed").time, atb);
+  assert.equal(confirmed.currentStepKey, "berthed");
+});
+
+test("Tracking waits for final-port evidence even when a hub discharge is the latest event", () => {
+  const sailing = [{ pod: "CNNSA", podName: "Nansha" }, { pod: "CNSHA", podName: "上海", podNameEn: "Shanghai" }];
+  const unloading = { movementCode: "IC", movementName: "重箱卸船", eventDate: "2026-12-10 05:00" };
+  for (const portName of ["Nansha", "South Shanghai", ""]) {
+    const event = { ...unloading, portName };
+    const timeline = buildOfficialTrackingTimeline({
+      sailing, events: [event], containers: [{ status: "重箱卸船", currentPort: portName }]
+    });
+    assert.equal(timeline.steps.find(step => step.key === "discharged").completed, false);
+    assert.ok(timeline.extraStatuses.some(entry => entry.raw === event && entry.text.includes(event.eventDate)));
+  }
+  for (const location of [{ portCode: "CNSHA" }, { portNameCn: "上海" }, { portName: "Shanghai, China" }]) {
+    const final = { ...unloading, ...location, eventDate: "2026-12-15 09:00" };
+    const timeline = buildOfficialTrackingTimeline({ sailing, events: [{ ...unloading, portCode: "CNNSA" }, final] });
+    assert.equal(timeline.currentStepKey, "discharged");
+    assert.equal(timeline.steps.find(step => step.key === "discharged").time, final.eventDate);
+  }
+  const summary = buildOfficialTrackingTimeline({ sailing, containers: [{ statusEn: "Discharged From Vessel", currentPort: "CNSHA" }] });
+  assert.equal(summary.currentStepKey, "discharged");
+});
+
 test("P10-R3.1 Work Package H: Batch queue isolates found/not_found/error, retries once on error, caches 5min, and caps at 100", async () => {
   const callCounts = new Map();
   let flakyFirst = true;

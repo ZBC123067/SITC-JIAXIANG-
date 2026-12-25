@@ -13,25 +13,26 @@
       loginId: "SITC 登录 ID", loginIdHelp: "只能绑定你自己的 ebusiness.sitcline.com 登录 ID（注册时填写的账号）。每个用户只能绑定一个，绑定后不能修改。本站不保存 SITC 密码。",
       verified: "已通过官网登录验证", unverified: "未通过官网登录验证",
       displayName: "别名", optional: "选填", displayNameHelp: "便于区分账号，最多 40 个字符。",
-      region: "订舱地区", regionTH: "泰国", regionID: "印尼", regionMY: "马来西亚",
-      regionHelp: "按所选地区的格式导入客户资料。iLog 仅显示该地区和嘉祥香港的连接。",
+      region: "订舱地区", regionTH: "泰国", regionID: "印尼", regionMY: "马来西亚", regionMissing: "未选择订舱地区",
+      regionHelp: "没有对应地区可先不选。查舱、导入客户资料和使用 iLog 前须选好，资料按该地区的格式导入，iLog 显示本地区、嘉祥香港及账号另获授权的连接。",
       cancel: "取消", save: "保存", saving: "正在保存…", saved: "账号已保存。",
       edit: "修改", remove: "删除", confirmRemove: "确认删除", keep: "保留",
       removePrompt: "删除后将解除绑定并清除该账号在本机的 SITC 登录会话。之后只能重新绑定注册时填写的 SITC 账号。官网上的订舱不受影响。",
       removed: "账号已删除。",
       loginIdRequired: "请填写 SITC 登录 ID。", loginIdInvalid: "SITC 登录 ID 为 2–64 位字母、数字或 . _ @ -。",
-      displayNameInvalid: "别名不超过 40 个字符。", regionRequired: "请选择订舱地区。",
+      displayNameInvalid: "别名不超过 40 个字符。",
       lastSignedIn: "最近登录", neverSignedIn: "尚未登录",
       myBookings: "我的订舱", newBooking: "新建订舱", connect: "登录 SITC", reconnect: "重新登录 SITC",
       checking: "正在检查 SITC 登录状态…",
       recheck: "重新检查登录状态", verify: "继续验证", verification: "请继续完成 SITC 官网验证，无需重新输入密码。",
+      sliderWanted: "SITC 要求人工验证，暂时不能查询和订舱。请选择「继续验证」，在 SITC 登录窗口登录并拖动滑块。",
       signedOut: "该账号尚未登录 SITC。点「登录 SITC」，在打开的登录窗口用该账号完成登录和验证，完成后本页自动刷新。",
       waiting: "请在打开的 SITC 登录窗口完成登录和验证…", waitExpired: "等待登录超时。完成登录后再点「查询」。",
       signedIn: "已通过 SITC 官网登录验证，以下只显示该账号的订舱。",
       bookingNo: "订舱号", billNo: "提单号", etdRange: "开航日期", etdFrom: "开航日期起", etdTo: "开航日期止",
-      etdHelp: "可只填一端；不填则查全部。", rangeInvalid: "结束日期须等于或晚于起始日期。",
+      etdHelp: "按列表中的 ETD 筛选。可只填一端；不填则查全部。", rangeInvalid: "结束日期须等于或晚于起始日期。",
       search: "查询", reset: "清空", loading: "正在读取 SITC 订舱…", empty: "没有符合条件的订舱。",
-      status: "状态", vesselVoyage: "船名航次", route: "航线", etd: "ETD", containers: "箱型箱量", createdAt: "创建时间",
+      status: "状态", vesselVoyage: "船名航次", route: "航线", etd: "ETD", etdChanged: (latest, planned) => `${latest}（原 ${planned}）`, containers: "箱型箱量", createdAt: "创建时间",
       actions: "操作", view: "查看详情", prev: "上一页", next: "下一页", pager: "分页",
       pageInfo: (page, pages, total) => `第 ${page}${pages ? ` / ${pages}` : ""} 页${total != null ? ` · 共 ${total} 票` : ""}`,
       backToList: "返回列表", detailLoading: "正在读取订舱详情…", detailTitle: no => `订舱详情 ${no}`,
@@ -71,25 +72,26 @@
       loginId: "SITC login ID", loginIdHelp: "Only your own ebusiness.sitcline.com login ID (the one you registered with). One account per user; it cannot be changed after binding. SITC passwords are never stored here.",
       verified: "Verified on the SITC site", unverified: "Not yet verified on the SITC site",
       displayName: "Alias", optional: "Optional", displayNameHelp: "Helps tell accounts apart. Up to 40 characters.",
-      region: "Booking region", regionTH: "Thailand", regionID: "Indonesia", regionMY: "Malaysia",
-      regionHelp: "Customer imports use this region’s format. iLog shows connections for this region and Jiaxiang Hong Kong.",
+      region: "Booking region", regionTH: "Thailand", regionID: "Indonesia", regionMY: "Malaysia", regionMissing: "No booking region yet",
+      regionHelp: "Leave empty if your region is not listed. Searching sailings, importing customer details and iLog need it. Imports use this region’s format, and iLog shows this region, Jiaxiang Hong Kong and any additional offices authorized for your account.",
       cancel: "Cancel", save: "Save", saving: "Saving…", saved: "Account saved.",
       edit: "Edit", remove: "Delete", confirmRemove: "Confirm delete", keep: "Keep",
       removePrompt: "Deleting unbinds the account and clears its SITC sign-in on this computer. You can then bind only your registered SITC account again. Bookings on SITC are not affected.",
       removed: "Account deleted.",
       loginIdRequired: "Enter the SITC login ID.", loginIdInvalid: "Use 2–64 letters, digits or . _ @ -.",
-      displayNameInvalid: "Use up to 40 characters.", regionRequired: "Choose a booking region.",
+      displayNameInvalid: "Use up to 40 characters.",
       lastSignedIn: "Last sign-in", neverSignedIn: "Not signed in yet",
       myBookings: "My bookings", newBooking: "New booking", connect: "Sign in to SITC", reconnect: "Sign in again",
       checking: "Checking the SITC sign-in…",
       recheck: "Check sign-in again", verify: "Continue verification", verification: "Complete verification on SITC without re-entering your password.",
+      sliderWanted: "SITC asks for a manual check, so searches and bookings are paused. Select Continue verification, then sign in and drag the slider in the SITC window.",
       signedOut: "This account is not signed in to SITC. Select Sign in to SITC and complete sign-in and verification in the window that opens. This page refreshes afterwards.",
       waiting: "Complete sign-in and verification in the SITC window…", waitExpired: "Sign-in timed out. Select Search after signing in.",
       signedIn: "Verified on the SITC official site. Only this account's bookings are shown.",
       bookingNo: "Booking No.", billNo: "B/L No.", etdRange: "Departure date", etdFrom: "Departure from", etdTo: "Departure to",
-      etdHelp: "Fill either end, or leave both empty for all.", rangeInvalid: "The end date must be on or after the start date.",
+      etdHelp: "Matches the ETD in the list. Fill either end, or leave both empty for all.", rangeInvalid: "The end date must be on or after the start date.",
       search: "Search", reset: "Clear", loading: "Reading SITC bookings…", empty: "No bookings match.",
-      status: "Status", vesselVoyage: "Vessel / voyage", route: "Route", etd: "ETD", containers: "Containers", createdAt: "Created",
+      status: "Status", vesselVoyage: "Vessel / voyage", route: "Route", etd: "ETD", etdChanged: (latest, planned) => `${latest} (originally ${planned})`, containers: "Containers", createdAt: "Created",
       actions: "Actions", view: "View details", prev: "Previous", next: "Next", pager: "Pagination",
       pageInfo: (page, pages, total) => `Page ${page}${pages ? ` of ${pages}` : ""}${total != null ? ` · ${total} bookings` : ""}`,
       backToList: "Back to list", detailLoading: "Reading booking details…", detailTitle: no => `Booking ${no}`,
@@ -544,7 +546,7 @@
         const choice = element("div", "ebooking-account-choice");
         const text = element("span", "ebooking-account-text");
         text.append(element("strong", "", account.sitcLoginId));
-        const meta = [account.displayName, t(`region${account.region}`), t(account.verified ? "verified" : "unverified"),
+        const meta = [account.displayName, account.region ? t(`region${account.region}`) : t("regionMissing"), t(account.verified ? "verified" : "unverified"),
           account.lastSignedInAt ? `${t("lastSignedIn")} ${new Date(account.lastSignedInAt).toLocaleString(locale() === "en" ? "en" : "zh-CN")}` : t("neverSignedIn")]
           .filter(Boolean).join(" · ");
         text.append(element("small", "", meta));
@@ -599,7 +601,6 @@
         else if (!/^[A-Za-z0-9][A-Za-z0-9._@-]{1,63}$/.test(login)) issues.sitcLoginId = t("loginIdInvalid");
       }
       if (accountFields.displayName.value.trim().length > 40) issues.displayName = t("displayNameInvalid");
-      if (!accountForm.elements.region.value) issues.region = t("regionRequired");
       return issues;
     }
 
@@ -640,28 +641,30 @@
       });
     }
     accountForm.addEventListener("change", event => {
-      if (event.target.name === "region") showAccountError("region", accountIssues().region);
+      if (event.target.name === "region") showAccountError("region");
     });
 
     accountForm.addEventListener("submit", async event => {
       event.preventDefault();
       const issues = accountIssues();
       for (const key of ["sitcLoginId", "displayName", "region"]) showAccountError(key, issues[key]);
-      const invalid = ["sitcLoginId", "displayName", "region"].find(key => issues[key]);
+      const invalid = Object.keys(issues)[0];
       if (invalid) {
-        (invalid === "region" ? accountForm.elements.region[0] : accountFields[invalid]).focus();
+        accountFields[invalid].focus();
         return;
       }
       const save = byId("ebookingSaveAccount");
       save.disabled = true;
       accountFeedback.textContent = t("saving");
-      const body = { displayName: accountFields.displayName.value.trim(), region: accountForm.elements.region.value };
+      // The region is optional: left out of the request, the account keeps the one it has or stays without.
+      const body = { displayName: accountFields.displayName.value.trim(), region: accountForm.elements.region.value || undefined };
       const editing = state.editing;
       try {
         if (!editing) return;
         const { account } = await api(`/accounts/${editing.id}`, { method: "PATCH", body: { ...body, revision: editing.revision } });
         closeAccountForm();
         await loadAccounts();
+        if (choosingRegion) return dialog.close();
         showBookings();
         listStatus.textContent = t("saved");
       } catch (error) {
@@ -672,7 +675,11 @@
       }
     });
 
-    byId("ebookingCancelAccount").addEventListener("click", () => { closeAccountForm(); renderAccounts(); });
+    byId("ebookingCancelAccount").addEventListener("click", () => {
+      closeAccountForm();
+      if (choosingRegion) dialog.close();
+      else renderAccounts();
+    });
 
     // ----- sign-in -----
     function setSignin(signedIn, message, action) {
@@ -698,7 +705,7 @@
             throw new Error(t("requestFailed"));
           }
           if (status.account) Object.assign(selected(), status.account);
-          if (!status.signedIn && status.verification) setSignin(false, t("verification"), "verify");
+          if (!status.signedIn && status.verification) setSignin(false, t(status.signInNeeded ? "sliderWanted" : "verification"), "verify");
           else setSignin(status.signedIn, t(status.signedIn ? "signedIn" : "signedOut"));
           return status.signedIn;
         })
@@ -795,6 +802,7 @@
       } catch (error) {
         if (error.name === "AbortError" || listRequest !== controller) return;
         if (error.code === "assistant-login-required") setSignin(false, t("signedOut"));
+        if (error.code === "assistant-verification-required") setSignin(false, t("sliderWanted"), "verify");
         listStatus.textContent = error.message;
       } finally {
         if (listRequest === controller) {
@@ -853,14 +861,17 @@
       return "is-pending";
     }
 
-    byId("ebookingPrev").addEventListener("click", () => {
-      state.query = { ...state.query, page: Math.max(1, (state.query.page || 1) - 1) };
-      loadBookings();
-    });
-    byId("ebookingNext").addEventListener("click", () => {
-      state.query = { ...state.query, page: (state.query.page || 1) + 1 };
-      loadBookings();
-    });
+    // Counts from the page on screen, so a repeated click or a failed read never skips one. The list moves to its top
+    // only after the read: moving at once would put another booking's button under a double click.
+    async function turnPage(step) {
+      const query = state.query = { ...state.query, page: (state.list?.page || 1) + step };
+      await loadBookings();
+      if (state.query !== query) return;
+      if (!filters.contains(document.activeElement)) tableWrap.focus({ preventScroll: true });
+      (listStatus.textContent ? listStatus : tableWrap).scrollIntoView({ block: "start" });
+    }
+    byId("ebookingPrev").addEventListener("click", () => turnPage(-1));
+    byId("ebookingNext").addEventListener("click", () => turnPage(1));
 
     // ----- booking detail -----
     function definitionList(entries) {
@@ -914,7 +925,14 @@
       return [code, name && name !== code ? name : ""].filter(Boolean).join(" · ");
     }
 
-    function renderDetail(detail) {
+    // SITC keeps the ETD planned at booking on the booking itself. The list has the latest one, so a changed day shows both.
+    function detailEtd(planned = "", latest = "") {
+      if (!planned || !latest || planned.slice(0, 10) === latest.slice(0, 10)) return planned || latest;
+      const sameYear = planned.slice(0, 4) === latest.slice(0, 4);
+      return t("etdChanged", latest.slice(0, 16), planned.slice(sameYear ? 5 : 0, 16));
+    }
+
+    function renderDetail(detail, booking) {
       const s = detail.shipment || {};
       const c = detail.cargo || {};
       const parties = detail.parties || {};
@@ -930,7 +948,7 @@
           [t("vesselVoyage"), [s.vessel, s.voyage].filter(Boolean).join(" ")],
           [t("por"), portLabel(s.por, s.porName)], [t("pol"), portLabel(s.pol, s.polName)],
           [t("pod"), portLabel(s.pod, s.podName)], [t("del"), portLabel(s.del, s.delName)],
-          [t("etd"), s.etd], [t("eta"), s.eta], [t("transportTerms"), s.transportTerms],
+          [t("etd"), detailEtd(s.etd, booking.etd)], [t("eta"), s.eta], [t("transportTerms"), s.transportTerms],
           [t("paymentTerm"), s.paymentTerm], [t("paymentPlace"), s.paymentPlace], [t("documentType"), s.documentType],
           [t("bookingContact"), s.bookingContact], [t("bookingPhone"), s.bookingPhone], [t("actualShipper"), s.actualShipper],
         ])),
@@ -977,7 +995,7 @@
         const { detail } = await api(`/accounts/${account.id}/bookings/${encodeURIComponent(booking.id)}`, { signal: controller.signal });
         if (detailRequest !== controller) return;
         status.textContent = "";
-        renderDetail(detail || {});
+        renderDetail(detail || {}, booking);
       } catch (error) {
         if (error.name !== "AbortError" && detailRequest === controller) status.textContent = error.message;
       } finally {
@@ -1015,6 +1033,18 @@
       }
       if (dialog.open && customerAuth()?.signedIn()) showBookings();
     }
+    // Opens the account form on top of the dialog that needs the region, and closes again once it is saved or cancelled.
+    let choosingRegion = false;
+    chooseRegion = async () => {
+      const closed = new Promise(resolve => dialog.addEventListener("close", resolve, { once: true }));
+      await openBookingDialog();
+      if (dialog.open && selected()) {
+        choosingRegion = true;
+        openAccountForm(selected());
+        accountForm.elements.region[0].focus();
+      }
+      return closed;
+    };
     launcher.addEventListener("click", () => {
       customerAuth()?.requireSignIn(openBookingDialog);
     });
@@ -1038,6 +1068,7 @@
     dialog.addEventListener("close", () => {
       listRequest?.abort();
       detailRequest?.abort();
+      choosingRegion = false;
       launcher.focus();
     });
     applyCopy(document);
@@ -1048,12 +1079,15 @@
   }
 
   let reload = () => Promise.resolve();
+  let chooseRegion = () => Promise.resolve();
   globalThis.SitcEbooking = {
     // Loads the signed-in customer's SITC account again, e.g. right after signing in.
     reload: () => reload(),
     selectedAccount: selected,
     accounts: () => [...state.accounts],
     selectAccount: id => select(id),
+    // Resolves once the customer is back in the dialog that asked for the region.
+    chooseRegion: () => chooseRegion(),
     accountName,
     openViewer: (mode = "page") => viewer?.open(selected(), mode) ?? Promise.resolve(false),
     openSignInViewer: (loginId, options) => viewer?.openSignIn(loginId, options) ?? Promise.resolve(false),

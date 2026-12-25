@@ -25,12 +25,6 @@
   gap: 10px;
 }
 
-#floatingCard.show .official-booking-action {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-}
-
 .official-booking-route {
   margin: 0;
   color: var(--muted);
@@ -93,20 +87,6 @@
   background: color-mix(in srgb, var(--muted) 9%, var(--surface));
   color: var(--muted);
   border-color: var(--line);
-}
-
-#officialBookingAction:not([hidden]) + #bookingButton {
-  margin-top: 8px;
-  min-height: 42px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  color: var(--text);
-  background: var(--glass-strong);
-  box-shadow: none;
-}
-
-#officialBookingAction:not([hidden]) + #bookingButton:hover:not(:disabled) {
-  box-shadow: none;
 }
 
 #mobileOfficialBookingAction {
@@ -191,7 +171,8 @@
   font-weight: var(--weight-medium);
 }
 
-.official-field label small {
+.official-field label small,
+.official-field legend small {
   color: var(--muted);
   font-size: var(--text-note);
   font-weight: var(--weight-regular);
@@ -1063,7 +1044,8 @@
   line-height: var(--leading-body);
 }
 
-.official-task-tools, #officialMaterialImport { display: grid; gap: 10px; min-width: 0; }
+#officialRegionMissing .booking-secondary { margin-top: 8px; }
+.official-task-tools, #officialMaterialImport:not([hidden]) { display: grid; gap: 10px; min-width: 0; }
 .official-task-tools { margin-block: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .official-task-tools .official-field-help, .official-task-queue .official-field-help { margin: 0; }
 .official-task-queue { margin-block: 12px; padding: 0 12px; border: 1px solid var(--line); border-radius: 14px; }
@@ -1159,6 +1141,24 @@
   padding: 16px;
   border-top: 1px solid color-mix(in srgb, var(--blue) 16%, var(--line));
 }
+
+.official-transfer-legs:not([hidden]) {
+  margin: 0 0 12px;
+  padding: 4px 14px 4px 36px;
+  border: 1px solid color-mix(in srgb, var(--blue) 24%, var(--line));
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--blue) 6%, var(--card, transparent));
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.official-transfer-legs li { padding: 9px 0; }
+.official-transfer-legs li + li { border-top: 1px solid var(--line); }
+.official-transfer-legs li::marker { color: var(--blue); font-weight: var(--weight-semibold); }
+.official-transfer-legs strong { color: var(--text); font-weight: var(--weight-semibold); }
+.official-transfer-legs :is(span, em) { display: block; font-size: var(--text-note); color: var(--muted); }
+.official-transfer-legs em { color: var(--text); font-weight: var(--weight-medium); font-style: normal; }
 
 /* Customer-details step: each group is a card. */
 .official-drawer .official-review-banner {

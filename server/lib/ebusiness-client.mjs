@@ -268,16 +268,17 @@ export function createEbusinessClient({
   baseUrl = DEFAULT_EBUS_BASE_URL,
   fetchImpl = globalThis.fetch,
   timeoutMs = 15_000,
-  cacheTtlMs = 3 * 60 * 1000,
+  cacheTtlMs = 10 * 60 * 1000,
+  vesselListTtlMs = 12 * 3600 * 1000,
   batchConcurrency = 3
 } = {}) {
   const cleanBase = baseUrl.replace(/\/+$/, "");
   const cache = new Map();
 
-  function getCached(key, allowStale = false) {
+  function getCached(key, allowStale = false, ttlMs = cacheTtlMs) {
     const entry = cache.get(key);
     if (!entry) return null;
-    if (allowStale || (Date.now() - entry.at) < cacheTtlMs) {
+    if (allowStale || (Date.now() - entry.at) < ttlMs) {
       return entry;
     }
     return null;
@@ -350,7 +351,7 @@ export function createEbusinessClient({
   async function searchVessels(keyword = "") {
     const q = String(keyword || "").trim();
     const cacheKey = `vessels:${q.toUpperCase()}`;
-    const hit = getCached(cacheKey);
+    const hit = getCached(cacheKey, false, vesselListTtlMs);
     if (hit) return hit.data;
 
     try {
@@ -577,8 +578,12 @@ export function createEbusinessClient({
         params: { blNo: key }
       });
 
-      const list1 = Array.isArray(res?.data?.list1) ? res.data.list1 : [];
-      const list2 = Array.isArray(res?.data?.list2) ? res.data.list2 : [];
+      // A 200 transport status can still carry an API error or a partial payload.
+      const { list1, list2 } = res?.data || {};
+      if ([res?.code, res?.errorCode].some(code => Number(code) >= 400 && Number(code) <= 599) ||
+          !Array.isArray(list1) || !Array.isArray(list2)) {
+        throw new Error("Invalid SITC cargo tracking response");
+      }
       const list3 = Array.isArray(res?.data?.list3) ? res.data.list3 : [];
       const movArr = Array.isArray(res?.data?.movementcode) ? res.data.movementcode : [];
 

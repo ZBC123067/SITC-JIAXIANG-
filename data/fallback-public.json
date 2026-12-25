@@ -111,7 +111,7 @@
     "Sendai": {
       "zh": "仙台",
       "en": "Sendai",
-      "code": "JPSEN",
+      "code": "JPSDJ",
       "terminal": "",
       "lat": 38.31667,
       "lng": 141.03333,
@@ -219,7 +219,7 @@
     "Sihanoukville": {
       "zh": "西哈努克",
       "en": "Sihanoukville",
-      "code": "KHSIH",
+      "code": "KHSHV",
       "terminal": "",
       "lat": 10.63333,
       "lng": 103.5,
@@ -309,7 +309,7 @@
     "CagayanDeOro": {
       "zh": "卡加延德奥罗",
       "en": "Cagayan de Oro",
-      "code": "PHCGY",
+      "code": "PHCDO",
       "terminal": "",
       "lat": 8.5,
       "lng": 124.66667,
@@ -345,7 +345,7 @@
     "PortKlangWest": {
       "zh": "巴生西港",
       "en": "Port Klang West",
-      "code": "MYPKW",
+      "code": "MYWSP",
       "terminal": "",
       "lat": 2.95,
       "lng": 101.30833,
@@ -354,7 +354,7 @@
     "Batam": {
       "zh": "巴淡",
       "en": "Batam",
-      "code": "IDBTM",
+      "code": "IDBAT",
       "terminal": "",
       "lat": 1.0828276,
       "lng": 104.0304535,
@@ -408,7 +408,7 @@
     "Semarang": {
       "zh": "三宝垄",
       "en": "Semarang",
-      "code": "IDSEM",
+      "code": "IDSRG",
       "terminal": "",
       "lat": -6.95,
       "lng": 110.41667,

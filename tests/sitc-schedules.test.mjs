@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { searchSitcSchedules } from '../server/sitc-schedules.mjs';
+import { createSitcScheduleService, searchSitcSchedules } from '../server/sitc-schedules.mjs';
+import { searchSitcPorts } from '../server/sitc-ports.mjs';
 
 const directQuery = {
   origin: 'THLCH', destination: 'CNSHA', startDate: '2026-12-09', mode: 'direct',
@@ -100,4 +101,92 @@ test('rejects invalid calendar dates and distinguishes an unavailable service fr
   }), error => error.status === 502);
   const empty = await searchSitcSchedules(directQuery, { requestProvider: async () => responseWith([]) });
   assert.deepEqual(empty.sailings, []);
+});
+
+// SITC's side for the shared search: one direct sailing a week, counted by the dates it was asked for.
+function carrier({ now = 0 } = {}) {
+  const site = { now, asked: [], reply: undefined };
+  site.service = createSitcScheduleService({ now: () => site.now, requestProvider: async url => {
+    const [from, to] = ['datefrom', 'dateto'].map(name => url.searchParams.get(name));
+    site.asked.push([url.pathname.split('/').at(-1), from, to].join(' '));
+    if (site.reply) return site.reply();
+    const list = [];
+    for (let day = Date.parse('2026-12-03'); day <= Date.parse(to); day += 7 * 86400000) {
+      const etd = new Date(day).toISOString().slice(0, 10);
+      if (etd >= from) list.push({ ...directRow, voyagePlanId: etd, weekEtd: etd });
+    }
+    return responseWith(list);
+  } });
+  site.search = (from, to, more) => site.service.search({ origin: 'THLCH', destination: 'CNSHA', mode: 'direct', from, to, ...more });
+  site.days = async (...period) => (await site.search(...period)).sailings.map(sailing => sailing.etd);
+  return site;
+}
+
+test('answers up to four weeks with one request and reuses it for ten minutes', async () => {
+  const site = carrier();
+  const all = ['2026-12-03', '2026-12-10', '2026-12-17', '2026-12-24'];
+  // Two visitors with the same search at the same moment share one request.
+  assert.deepEqual(await Promise.all([site.days('2026-12-01', '2026-12-28'), site.days('2026-12-01', '2026-12-28')]), [all, all]);
+  assert.deepEqual(site.asked, ['searchPlan 2026-12-01 2026-12-29']);
+  site.now = 9 * 60000;
+  assert.deepEqual(await site.days('2026-12-08', '2026-12-21'), ['2026-12-10', '2026-12-17']);
+  assert.equal(site.asked.length, 1);
+  assert.equal((await site.search('2026-12-08', '2026-12-21')).queriedAt, 0);
+  site.now = 10 * 60000;
+  await site.search('2026-12-08', '2026-12-21');
+  assert.deepEqual(site.asked.slice(1), ['searchPlan 2026-12-08 2026-12-22']);
+});
+
+test('asks for the missing days only, and then for enough to look around', async () => {
+  const site = carrier();
+  assert.deepEqual(await site.days('2026-12-01', '2026-12-14'), ['2026-12-03', '2026-12-10']);
+  assert.deepEqual(await site.days('2026-12-08', '2026-12-21'), ['2026-12-10', '2026-12-17']);
+  assert.deepEqual(await site.days('2026-12-15', '2027-01-11'), ['2026-12-17', '2026-12-24', '2026-12-31', '2027-01-07']);
+  assert.deepEqual(site.asked, ['searchPlan 2026-12-01 2026-12-15', 'searchPlan 2026-12-15 2027-01-12']);
+  // Five weeks at once take the two requests they need.
+  const other = carrier();
+  assert.equal((await other.days('2026-12-01', '2027-01-04')).length, 5);
+  assert.deepEqual(other.asked, ['searchPlan 2026-12-01 2026-12-29', 'searchPlan 2026-12-29 2027-01-05']);
+});
+
+test('sends nothing more while SITC wants a person, and still shows what it knows', async () => {
+  const site = carrier();
+  await site.search('2026-12-01', '2026-12-14');
+  site.reply = () => Response.json({ code: 429, message: '需要验证', verify_token: '' });
+  const partial = await site.search('2026-12-01', '2026-12-28');
+  assert.deepEqual([partial.sailings.length, partial.problem.code, partial.problem.retryAfterMs], [2, 'verification-required', 600000]);
+  assert.equal(site.asked.length, 2);
+  site.reply = undefined;
+  site.now = 4 * 60000;
+  const waiting = await site.search('2026-12-01', '2026-12-14', { mode: 'transfer' });
+  assert.deepEqual([waiting.problem.status, waiting.problem.code, waiting.problem.retryAfterMs], [429, 'verification-required', 360000]);
+  assert.equal((await site.search('2026-12-01', '2026-12-14')).problem, undefined);
+  assert.equal(site.asked.length, 2);
+  site.now = 11 * 60000;
+  assert.equal((await site.search('2026-12-01', '2026-12-28')).sailings.length, 4);
+});
+
+test('does not keep a failed answer or a refused search', async () => {
+  const site = carrier();
+  site.reply = () => Response.json({ success: false }, { status: 500 });
+  assert.equal((await site.search('2026-12-01', '2026-12-14')).problem.status, 502);
+  site.reply = undefined;
+  assert.equal((await site.days('2026-12-01', '2026-12-14')).length, 2);
+  assert.equal((await site.search('2026-12-01', '2026-12-14', { origin: 'CNSHA' })).problem.status, 400);
+  await assert.rejects(site.service.lookup({ origin: 'THLCH', destination: 'CNSHA', startDate: null, mode: 'direct' }), { status: 400 });
+  assert.equal((await site.service.lookup({ origin: 'THLCH', destination: 'CNSHA', startDate: '2026-12-01', mode: 'direct' })).endDate, '2026-12-15');
+  assert.equal(site.asked.length, 2);
+});
+
+test('asks for the same port once', async () => {
+  let calls = 0, broken = true;
+  const requestProvider = async () => {
+    calls++;
+    if (broken) return Response.json({}, { status: 500 });
+    return Response.json({ success: true, data: { totalRecord: 1, records: [{ countryCode: 'AA', portCode: 'AAQ99', portName: 'EXAMPLE PORT' }] } });
+  };
+  await assert.rejects(searchSitcPorts('example', { requestProvider }), { status: 502 });
+  broken = false;
+  const [one, two] = await Promise.all([searchSitcPorts('example', { requestProvider }), searchSitcPorts(' EXAMPLE ', { requestProvider })]);
+  assert.deepEqual([one.ports[0].code, two.ports[0].code, calls], ['AAQ99', 'AAQ99', 2]);
 });

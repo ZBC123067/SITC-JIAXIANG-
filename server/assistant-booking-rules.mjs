@@ -1,3 +1,4 @@
+import { chinaDay } from './lib/china-day.mjs';
 import runtime from './vendor/sitc-materials/runtime.cjs';
 
 const portCode = /^[A-Z]{2}[A-Z0-9]{3}$/;
@@ -61,7 +62,7 @@ export function planAssistantQuery(input = {}) {
   const requestedEtd = readDate(input.requestedEtd, '客户要求开航日');
   let startDate = readDate(input.startDate, '查询起始日');
   // As in booking assistant 0.8.5: without a start date, a customer ETD not yet past is the start, searched for one week.
-  const today = new Date().toISOString().slice(0, 10);
+  const today = chinaDay();
   const fromEtd = !startDate && requestedEtd && requestedEtd >= today;
   if (!startDate && requestedEtd) startDate = fromEtd ? requestedEtd : today;
   if (!startDate) throw new AssistantQueryError('invalid-date', '请填写查询起始日或客户要求开航日。');

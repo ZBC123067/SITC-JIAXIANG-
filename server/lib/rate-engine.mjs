@@ -4,7 +4,7 @@
  *   - Owner's exact Excel / CSV rate format ("启运港 | 目的港/POD | AREA | 运价/表价 | 备注/INCL")
  *   - Multi-port splitting ("SHANGHAI/NINGBO", "OSAKA & TOKYO", "TAIWAN(KEELUNG/KAOHSIUNG/TAICHUNG)")
  *   - Dynamic formula add-on rates ("QINGDAO+USD10/20", "DALIAN+USD30/40", "XIAMEN+USD50/60")
- *   - Single-port CRUD persistence to server/data/rates-table.json
+ *   - Private source file (SITC_EAST_MY_RATES_FILE, or server/data/rates-table.json, which Git ignores)
  *   - Editable .xlsx template & current-table export (zero-CVE fflate)
  * Zero fabricated rates: unmaintained POL->POD routes always return { hasRate: false }.
  */
@@ -15,10 +15,12 @@ import { fileURLToPath } from "node:url";
 import { zipSync } from "fflate";
 import { parseCsvText, parseXlsxBuffer } from "./intake/xlsx-safe-reader.mjs";
 import { sanitizeSpreadsheetText } from "./tracking/xlsx-tracking-export.mjs";
+import { findPort, originInTitle, portCode, samePort } from "./port-names.mjs";
+import { laneProblem, rowProblem } from "./sheet-problems.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_RATES_FILE = path.resolve(__dirname, "../data/rates-table.json");
-const PORT_COORDS_FILE = path.resolve(__dirname, "../data/port-coordinates.json");
+const ratesFile = () => process.env.SITC_EAST_MY_RATES_FILE || DEFAULT_RATES_FILE;
 
 const ORIGIN_META = {
   MYBKI: { code: "MYBKI", label: "亚庇 (KK)", nameEn: "KOTA KINABALU", sheetName: "KK" },
@@ -30,272 +32,18 @@ const ORIGIN_META = {
   MYSBW: { code: "MYSBW", label: "诗巫 (SIBU)", nameEn: "SIBU", sheetName: "SIBU" }
 };
 
-const ORIGIN_ALIASES = {
-  KK: "MYBKI",
-  BKI: "MYBKI",
-  MYBKI: "MYBKI",
-  "KOTA KINABALU": "MYBKI",
-  "KOTAKINABALU": "MYBKI",
-  "亚庇": "MYBKI",
-  "哥打基纳巴卢": "MYBKI",
-  BINTULU: "MYBTU",
-  BTU: "MYBTU",
-  MYBTU: "MYBTU",
-  "民都鲁": "MYBTU",
-  KUCHING: "MYKCH",
-  KCH: "MYKCH",
-  MYKCH: "MYKCH",
-  "古晋": "MYKCH",
-  SHANGHAI: "CNSHA",
-  SHA: "CNSHA",
-  CNSHA: "CNSHA",
-  "上海": "CNSHA",
-  "PORT KLANG": "MYPKG",
-  MYPKG: "MYPKG",
-  "巴生港": "MYPKG",
-  SIBU: "MYSBW",
-  MYSBW: "MYSBW",
-  "诗巫": "MYSBW",
-  MIRI: "MYMYY",
-  MYMYY: "MYMYY",
-  "美里": "MYMYY"
-};
-
-// Exact UN/LOCODE & Chinese/English catalog for all ports in East Malaysia tariff sheets
-const PORT_NAME_CATALOG = {
-  // China
-  QINZHOU: { code: "CNQZH", nameEn: "QINZHOU", nameCn: "钦州" },
-  TIANJIN: { code: "CNTXG", nameEn: "TIANJIN (XINGANG)", nameCn: "天津新港" },
-  XINGANG: { code: "CNTXG", nameEn: "TIANJIN (XINGANG)", nameCn: "天津新港" },
-  "TIANJIN(XINGANG)": { code: "CNTXG", nameEn: "TIANJIN (XINGANG)", nameCn: "天津新港" },
-  DALIAN: { code: "CNDLC", nameEn: "DALIAN", nameCn: "大连" },
-  LIANYUNGANG: { code: "CNLYG", nameEn: "LIANYUNGANG", nameCn: "连云港" },
-  SHANGHAI: { code: "CNSHA", nameEn: "SHANGHAI", nameCn: "上海" },
-  NINGBO: { code: "CNNGB", nameEn: "NINGBO", nameCn: "宁波" },
-  SHEKOU: { code: "CNSHK", nameEn: "SHEKOU", nameCn: "蛇口" },
-  NANSHA: { code: "CNNSA", nameEn: "NANSHA", nameCn: "南沙" },
-  QINGDAO: { code: "CNTAO", nameEn: "QINGDAO", nameCn: "青岛" },
-  YANTAI: { code: "CNYNT", nameEn: "YANTAI", nameCn: "烟台" },
-  QINHUANGDAO: { code: "CNSHP", nameEn: "QINHUANGDAO", nameCn: "秦皇岛" },
-  RIZHAO: { code: "CNRZH", nameEn: "RIZHAO", nameCn: "日照" },
-  YANGPU: { code: "CNYPG", nameEn: "YANGPU", nameCn: "洋浦" },
-  XIAMEN: { code: "CNXMN", nameEn: "XIAMEN", nameCn: "厦门" },
-  FUZHOU: { code: "CNFOC", nameEn: "FUZHOU (MAWEI)", nameCn: "福州" },
-  "FUZHOU(MAWEI)": { code: "CNFOC", nameEn: "FUZHOU (MAWEI)", nameCn: "福州" },
-  "HONG KONG": { code: "HKHKG", nameEn: "HONG KONG", nameCn: "香港" },
-  HONGKONG: { code: "HKHKG", nameEn: "HONG KONG", nameCn: "香港" },
-  KEELUNG: { code: "TWKEL", nameEn: "KEELUNG", nameCn: "基隆" },
-  KAOHSIUNG: { code: "TWKHH", nameEn: "KAOHSIUNG", nameCn: "高雄" },
-  TAICHUNG: { code: "TWTXG", nameEn: "TAICHUNG", nameCn: "台中" },
-
-  // Japan
-  TOKYO: { code: "JPTYO", nameEn: "TOKYO", nameCn: "东京" },
-  YOKOHAMA: { code: "JPYOK", nameEn: "YOKOHAMA", nameCn: "横滨" },
-  NAGOYA: { code: "JPNGO", nameEn: "NAGOYA", nameCn: "名古屋" },
-  OSAKA: { code: "JPOSA", nameEn: "OSAKA", nameCn: "大阪" },
-  KOBE: { code: "JPUKB", nameEn: "KOBE", nameCn: "神户" },
-  HAKATA: { code: "JPHKT", nameEn: "HAKATA", nameCn: "博多" },
-  KAWASAKI: { code: "JPKWS", nameEn: "KAWASAKI", nameCn: "川崎" },
-  SHIMIZU: { code: "JPSMZ", nameEn: "SHIMIZU", nameCn: "清水" },
-  YOKKAICHI: { code: "JPYKK", nameEn: "YOKKAICHI", nameCn: "四日市" },
-  MOJI: { code: "JPMOJ", nameEn: "MOJI", nameCn: "门司" },
-  SENDAI: { code: "JPSDJ", nameEn: "SENDAI", nameCn: "仙台" },
-  TOKUYAMA: { code: "JPTKY", nameEn: "TOKUYAMA", nameCn: "德山" },
-  SAKAISENBOKU: { code: "JPSBK", nameEn: "SAKAISENBOKU", nameCn: "堺泉北" },
-  HITACHINAKA: { code: "JPHIC", nameEn: "HITACHINAKA", nameCn: "日立那珂" },
-  MIZUSHIMA: { code: "JPMIZ", nameEn: "MIZUSHIMA", nameCn: "水岛" },
-  FUKUYAMA: { code: "JPFKY", nameEn: "FUKUYAMA", nameCn: "福山" },
-  HIROSHIMA: { code: "JPHIJ", nameEn: "HIROSHIMA", nameCn: "广岛" },
-  TOMAKOMAI: { code: "JPTMK", nameEn: "TOMAKOMAI", nameCn: "苫小牧" },
-  TAKAMATSU: { code: "JPTAK", nameEn: "TAKAMATSU", nameCn: "高松" },
-  HACHINOHE: { code: "JPHHE", nameEn: "HACHINOHE", nameCn: "八户" },
-
-  // Korea
-  INCHEON: { code: "KRINC", nameEn: "INCHEON", nameCn: "仁川" },
-  BUSAN: { code: "KRPUS", nameEn: "BUSAN", nameCn: "釜山" },
-  GWANGYANG: { code: "KRKAN", nameEn: "GWANGYANG", nameCn: "光阳" },
-  KWANGYANG: { code: "KRKAN", nameEn: "GWANGYANG", nameCn: "光阳" },
-  PYEONGTAEK: { code: "KRPTK", nameEn: "PYEONGTAEK", nameCn: "平泽" },
-
-  // Vietnam
-  HAIPHONG: { code: "VNHPH", nameEn: "HAIPHONG", nameCn: "海防" },
-  HOCHIMINH: { code: "VNSGN", nameEn: "HO CHI MINH", nameCn: "胡志明市" },
-  "HO CHI MINH": { code: "VNSGN", nameEn: "HO CHI MINH", nameCn: "胡志明市" },
-  DANANG: { code: "VNDAD", nameEn: "DA NANG", nameCn: "岘港" },
-  "DA NANG": { code: "VNDAD", nameEn: "DA NANG", nameCn: "岘港" },
-  QUYNHON: { code: "VNUIH", nameEn: "QUI NHON", nameCn: "归仁" },
-  "QUI NHON": { code: "VNUIH", nameEn: "QUI NHON", nameCn: "归仁" },
-
-  // Thailand
-  BANGKOK: { code: "THBKK", nameEn: "BANGKOK", nameCn: "曼谷" },
-  "LAEM CHABANG": { code: "THLCH", nameEn: "LAEM CHABANG", nameCn: "林查班" },
-  LAEMCHABANG: { code: "THLCH", nameEn: "LAEM CHABANG", nameCn: "林查班" },
-  "LAT KRABANG": { code: "THLKR", nameEn: "LAT KRABANG", nameCn: "莱卡邦" },
-
-  // Philippines
-  ILOILO: { code: "PHILO", nameEn: "ILOILO", nameCn: "伊洛伊洛" },
-  "MANILA NORTH": { code: "PHMNN", nameEn: "MANILA NORTH", nameCn: "马尼拉北港" },
-  "MANILA SOUTH": { code: "PHMNS", nameEn: "MANILA SOUTH", nameCn: "马尼拉南港" },
-  CEBU: { code: "PHCEB", nameEn: "CEBU", nameCn: "宿务" },
-  DAVAO: { code: "PHDVO", nameEn: "DAVAO", nameCn: "达沃" },
-  CAGAYAN: { code: "PHCDO", nameEn: "CAGAYAN DE ORO", nameCn: "卡加延德奥罗" },
-  "CAGAYAN DE ORO": { code: "PHCDO", nameEn: "CAGAYAN DE ORO", nameCn: "卡加延德奥罗" },
-  BATANGAS: { code: "PHBTG", nameEn: "BATANGAS", nameCn: "八打雁" },
-
-  // Indonesia
-  JAKARTA: { code: "IDJKT", nameEn: "JAKARTA", nameCn: "雅加达" },
-  SEMARANG: { code: "IDSRG", nameEn: "SEMARANG", nameCn: "三宝垄" },
-  SURABAYA: { code: "IDSUB", nameEn: "SURABAYA", nameCn: "泗水" },
-  BATAM: { code: "IDBAT", nameEn: "BATAM", nameCn: "巴淡" },
-
-  // Malaysia & Singapore
-  KUCHING: { code: "MYKCH", nameEn: "KUCHING", nameCn: "古晋" },
-  BINTULU: { code: "MYBTU", nameEn: "BINTULU", nameCn: "民都鲁" },
-  KK: { code: "MYBKI", nameEn: "KOTA KINABALU", nameCn: "亚庇" },
-  "KOTA KINABALU": { code: "MYBKI", nameEn: "KOTA KINABALU", nameCn: "亚庇" },
-  "PORT KLANG": { code: "MYPKG", nameEn: "PORT KLANG", nameCn: "巴生港" },
-  "PORT KLANG WEST": { code: "MYWSP", nameEn: "PORT KLANG WEST", nameCn: "巴生西港" },
-  PENANG: { code: "MYPEN", nameEn: "PENANG", nameCn: "槟城" },
-  "PASIR GUDANG": { code: "MYPGU", nameEn: "PASIR GUDANG", nameCn: "巴西古当" },
-  SIBU: { code: "MYSBW", nameEn: "SIBU", nameCn: "诗巫" },
-  MIRI: { code: "MYMYY", nameEn: "MIRI", nameCn: "美里" },
-  TAWAU: { code: "MYTWU", nameEn: "TAWAU", nameCn: "斗湖" },
-  SANDAKAN: { code: "MYSDK", nameEn: "SANDAKAN", nameCn: "山打根" },
-  LABUAN: { code: "MYLAB", nameEn: "LABUAN", nameCn: "纳闽" },
-  SINGAPORE: { code: "SGSIN", nameEn: "SINGAPORE", nameCn: "新加坡" },
-
-  // Cambodia, Bangladesh, Myanmar, India
-  SIHANOUKVILLE: { code: "KHSHV", nameEn: "SIHANOUKVILLE", nameCn: "西哈努克港" },
-  "PHNOM PENH": { code: "KHPPH", nameEn: "PHNOM PENH", nameCn: "金边" },
-  CHATTOGRAM: { code: "BDCGP", nameEn: "CHATTOGRAM", nameCn: "吉大港" },
-  YANGON: { code: "MMRGN", nameEn: "YANGON", nameCn: "仰光" },
-  CHENNAI: { code: "INMAA", nameEn: "CHENNAI", nameCn: "钦奈" },
-  VIZAG: { code: "INVTZ", nameEn: "VIZAG", nameCn: "维萨卡帕特南" },
-  KOLKATA: { code: "INCCU", nameEn: "KOLKATA", nameCn: "加尔各答" },
-  HALDIA: { code: "INHLD", nameEn: "HALDIA", nameCn: "哈尔迪亚" },
-  BIRGUNJI: { code: "NPBRG", nameEn: "BIRGUNJI", nameCn: "比尔甘杰" },
-  DURGAPUR: { code: "INDGP", nameEn: "DURGAPUR", nameCn: "杜尔加布尔" },
-  SILIGURI: { code: "INSLG", nameEn: "SILIGURI", nameCn: "西里古里" },
-  BANGALORE: { code: "INBLR", nameEn: "BANGALORE", nameCn: "班加罗尔" }
-};
-
-// Destination UN/LOCODE equivalence aliases for schedule lookup
-const POD_CODE_ALIASES = {
-  CNTSN: "CNTXG",
-  CNSHG: "CNSHA",
-  IDBTH: "IDBAT",
-  THBMT: "THBKK",
-  KHSIH: "KHSHV",
-  KHPNH: "KHPPH",
-  PHCGY: "PHCDO",
-  PHMNL: "PHMNS"
-};
-
-let cachedRegistryByCode = null;
-let cachedRegistryByName = null;
-
-export function tariffPorts() {
-  return Object.values(PORT_NAME_CATALOG);
-}
-
-function loadPortRegistryLookup() {
-  if (cachedRegistryByCode && cachedRegistryByName) {
-    return { byCode: cachedRegistryByCode, byName: cachedRegistryByName };
-  }
-  const byCode = new Map();
-  const byName = new Map();
-  try {
-    const raw = JSON.parse(fs.readFileSync(PORT_COORDS_FILE, "utf8"));
-    const list = Array.isArray(raw) ? raw : Object.values(raw.ports || raw);
-    for (const p of list) {
-      const code = String(p.port_code || p.code || "").trim().toUpperCase();
-      if (!code) continue;
-      byCode.set(code, p);
-      if (p.port_name) byName.set(String(p.port_name).trim().toUpperCase(), code);
-      if (p.port_name_cn) byName.set(String(p.port_name_cn).trim().toUpperCase(), code);
-    }
-  } catch {
-    // Fallback to static catalog
-  }
-  cachedRegistryByCode = byCode;
-  cachedRegistryByName = byName;
-  return { byCode, byName };
-}
-
-export function normalizeOriginCode(raw) {
-  const clean = String(raw || "").trim().toUpperCase().replace(/\s+/g, " ");
-  if (!clean) return "";
-  if (ORIGIN_ALIASES[clean]) return ORIGIN_ALIASES[clean];
-  if (/^[A-Z]{5}$/.test(clean)) return clean;
-  const { byCode, byName } = loadPortRegistryLookup();
-  if (byCode.has(clean)) return clean;
-  if (byName.has(clean)) return byName.get(clean);
-  for (const [alias, code] of Object.entries(ORIGIN_ALIASES)) {
-    if (clean.includes(alias)) return code;
-  }
-  return clean.replace(/[^A-Z0-9]/g, "").slice(0, 8);
-}
-
 export function originLabelForCode(code) {
   const upper = String(code || "").trim().toUpperCase();
   if (ORIGIN_META[upper]) return ORIGIN_META[upper].label;
-  const { byCode } = loadPortRegistryLookup();
-  const rec = byCode.get(upper);
-  if (rec) return `${rec.port_name_cn || rec.port_name || upper} (${upper})`;
-  return upper;
-}
-
-function resolveSinglePodToken(rawToken) {
-  const token = String(rawToken || "").trim().toUpperCase().replace(/\s+/g, " ");
-  if (!token) return null;
-
-  // Direct catalog match
-  if (PORT_NAME_CATALOG[token]) {
-    return { ...PORT_NAME_CATALOG[token] };
-  }
-
-  // Strip parenthetical alias like "TIANJIN(XINGANG)" or "GWANGYANG(KWANGYANG)" or "CAGAYAN(CAGAYAN DE ORO)"
-  const stripped = token.replace(/\s*\([^)]*\)\s*/g, " ").replace(/\s+/g, " ").trim();
-  if (PORT_NAME_CATALOG[stripped]) {
-    return { ...PORT_NAME_CATALOG[stripped] };
-  }
-
-  // Check if token is already a 5-letter UN/LOCODE
-  if (/^[A-Z]{5}$/.test(token)) {
-    const { byCode } = loadPortRegistryLookup();
-    const rec = byCode.get(token);
-    return {
-      code: token,
-      nameEn: rec?.port_name || token,
-      nameCn: rec?.port_name_cn || token
-    };
-  }
-
-  // Check registry by name
-  const { byCode, byName } = loadPortRegistryLookup();
-  if (byName.has(token) || byName.has(stripped)) {
-    const code = byName.get(token) || byName.get(stripped);
-    const rec = byCode.get(code);
-    return {
-      code,
-      nameEn: rec?.port_name || stripped || token,
-      nameCn: rec?.port_name_cn || stripped || token
-    };
-  }
-
-  // Fallback synthetic key so unknown/inland destinations are never silently dropped
-  const safeCode = stripped.replace(/[^A-Z0-9]/g, "").slice(0, 12) || token.replace(/[^A-Z0-9]/g, "").slice(0, 12);
-  return {
-    code: safeCode,
-    nameEn: stripped || token,
-    nameCn: stripped || token
-  };
+  const port = findPort(upper);
+  return port ? `${port.nameCn} (${upper})` : upper;
 }
 
 /**
  * Splits a multi-port POD cell from Owner's rate sheet into individual resolved ports + optional T/S note.
+ * Names that no port list has come back in `unknown`, so that the administrator can correct the cell.
  * Handles:
- *   - "SHANGHAI/NINGBO"
+ *   - "SHANGHAI/NINGBO", "上海、宁波"
  *   - "OSAKA & TOKYO"
  *   - "YOKOHAMA/NAGOYA//KOBE/HAKATA"
  *   - "TAIWAN(KEELUNG/KAOHSIUNG/TAICHUNG)"
@@ -305,9 +53,9 @@ function resolveSinglePodToken(rawToken) {
  */
 export function expandPodCell(rawPod) {
   const original = String(rawPod || "").trim();
-  if (!original) return { ports: [], tsNote: "", rawGroup: "" };
+  if (!original) return { ports: [], unknown: [], tsNote: "", rawGroup: "" };
 
-  let working = original.replace(/\s+/g, " ").trim();
+  let working = original.normalize("NFKC").replace(/\s+/g, " ").trim();
   let tsNote = "";
 
   // Extract transshipment annotation: -(T/S XIAMEN) or (T/S QINGDAO) or (T/S AT DALIAN) or (T/S SHEKOU/NANSHA)
@@ -318,12 +66,12 @@ export function expandPodCell(rawPod) {
   }
 
   // Handle region wrapper like "TAIWAN(KEELUNG/KAOHSIUNG/TAICHUNG)"
-  const regionGroupMatch = working.match(/^TAIWAN\s*\(([^)]+)\)$/i);
+  const regionGroupMatch = working.match(/^(?:TAIWAN|台湾)\s*\(([^)]+)\)$/i);
   if (regionGroupMatch) {
     working = regionGroupMatch[1].trim();
   }
 
-  // Split by "/" or "&" outside parentheses
+  // Split by "/", "&" or "、" outside parentheses
   const parts = [];
   let buf = "";
   let depth = 0;
@@ -331,7 +79,7 @@ export function expandPodCell(rawPod) {
     const ch = working[i];
     if (ch === "(") depth++;
     else if (ch === ")" && depth > 0) depth--;
-    if (depth === 0 && (ch === "/" || ch === "&")) {
+    if (depth === 0 && "/&、".includes(ch)) {
       if (buf.trim()) parts.push(buf.trim());
       buf = "";
     } else {
@@ -342,15 +90,18 @@ export function expandPodCell(rawPod) {
 
   const seen = new Set();
   const ports = [];
+  const unknown = [];
   for (const part of parts) {
-    const resolved = resolveSinglePodToken(part);
-    if (!resolved || !resolved.code || seen.has(resolved.code)) continue;
+    const resolved = findPort(part);
+    if (!resolved) unknown.push(part);
+    if (!resolved || seen.has(resolved.code)) continue;
     seen.add(resolved.code);
     ports.push(resolved);
   }
 
   return {
     ports,
+    unknown,
     tsNote,
     rawGroup: original
   };
@@ -359,17 +110,17 @@ export function expandPodCell(rawPod) {
 /**
  * Parses a rate expression cell:
  *   - Numeric pair: "500/650", "USD 500/650"
- *   - Formula add-on: "QINGDAO+USD10/20", "DALIAN+USD30/40", "XIAMEN+USD50/60"
+ *   - Formula add-on: "QINGDAO+USD10/20", "DALIAN+USD30/40", "青岛+USD10/20"
  */
 export function parseRateExpression(rawExpr) {
-  const clean = String(rawExpr || "").trim().replace(/\s+/g, " ");
+  const clean = String(rawExpr || "").normalize("NFKC").trim().replace(/\s+/g, " ");
   if (!clean) return { kind: "empty", rateExpr: "" };
 
   // Formula add-on: BASE + USD add20/add40
-  const formulaMatch = clean.match(/^([A-Za-z][A-Za-z\s]{1,30}?)\s*\+\s*(?:USD)?\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/i);
+  const formulaMatch = clean.match(/^(\p{L}[\p{L}\s]{1,30}?)\s*\+\s*(?:USD)?\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/iu);
   if (formulaMatch) {
     const baseName = formulaMatch[1].trim().toUpperCase();
-    const baseResolved = resolveSinglePodToken(baseName);
+    const baseResolved = findPort(baseName);
     return {
       kind: "formula",
       rateExpr: clean.toUpperCase().replace(/\s+/g, ""),
@@ -406,10 +157,13 @@ export function parseRateExpression(rawExpr) {
  * Resolves all formula-based rate items against their same-origin base port
  * and computes non-destructive data quality warnings.
  */
-export function resolveAndAuditRates(items = []) {
+export function resolveAndAuditRates(source = []) {
+  // Tables saved by an earlier version can hold another code for the same port.
+  const items = source.map((item) => ({ ...item, originCode: samePort(item?.originCode), podCode: samePort(item?.podCode),
+    formulaBaseCode: samePort(item?.formulaBaseCode) || null }));
   const byKey = new Map();
   for (const item of items) {
-    if (!item?.originCode || !item?.podCode) continue;
+    if (!item.originCode || !item.podCode) continue;
     byKey.set(`${item.originCode}|${item.podCode}`, item);
   }
 
@@ -492,8 +246,10 @@ function detectColumnIndices(headerRow = []) {
 
 /**
  * Parses rows from one worksheet/table into normalized rate items.
+ * Destinations that no port list has are added to `skipped` with the position of their cell.
  */
-export function parseRateSheetRows(rows = [], { defaultOrigin = "", nowIso = new Date().toISOString() } = {}) {
+export function parseRateSheetRows(rows = [], { defaultOrigin = "", nowIso = new Date().toISOString(),
+  rowNumbers = [], sheet = "", skipped = [] } = {}) {
   if (!Array.isArray(rows) || !rows.length) return [];
 
   // Find header row within first 5 rows
@@ -512,19 +268,20 @@ export function parseRateSheetRows(rows = [], { defaultOrigin = "", nowIso = new
     }
   }
 
-  let currentOrigin = normalizeOriginCode(defaultOrigin);
+  let currentOrigin = portCode(defaultOrigin);
   let currentArea = "";
   const items = [];
 
   for (let i = startRow; i < rows.length; i++) {
     const row = Array.isArray(rows[i]) ? rows[i] : [];
+    const at = { sheet, row: rowNumbers[i] ?? i + 1 };
     const rawOrigin = String(row[cols.originIdx] ?? "").trim();
     const rawPod = String(row[cols.podIdx] ?? "").trim();
     const rawArea = cols.areaIdx >= 0 ? String(row[cols.areaIdx] ?? "").trim() : "";
 
     if (rawOrigin) {
-      const parsedOrigin = normalizeOriginCode(rawOrigin);
-      currentOrigin = parsedOrigin;
+      currentOrigin = findPort(rawOrigin)?.code;
+      if (!currentOrigin) throw rowProblem(at, "起运港未识别，请核对。");
     }
     if (rawArea) {
       currentArea = rawArea.toUpperCase();
@@ -546,10 +303,11 @@ export function parseRateSheetRows(rows = [], { defaultOrigin = "", nowIso = new
     const rawRemark = cols.remarkIdx >= 0 ? String(row[cols.remarkIdx] ?? "").trim() : "";
     const parsedRate = parseRateExpression(rawRateStr);
     if (parsedRate.kind === "empty") continue;
-    if (!currentOrigin || parsedRate.kind === "unknown") throw new Error("请核对起运港及运价格式。");
+    if (!currentOrigin) throw rowProblem(at, "缺少起运港。");
+    if (parsedRate.kind === "unknown") throw rowProblem(at, "运价格式无法识别，请写成 500/650 或 QINGDAO+USD10/20。");
 
-    const { ports, tsNote, rawGroup } = expandPodCell(rawPod);
-    if (!ports.length) continue;
+    const { ports, unknown, tsNote, rawGroup } = expandPodCell(rawPod);
+    for (const name of unknown) skipped.push({ ...at, name });
 
     for (const pod of ports) {
       items.push({
@@ -578,21 +336,20 @@ export function parseRateSheetRows(rows = [], { defaultOrigin = "", nowIso = new
 }
 
 export function parseRatesFromXlsxBuffer(buffer, { nowIso = new Date().toISOString() } = {}) {
-  const parsed = parseXlsxBuffer(buffer);
-  const allItems = [];
-  for (const tbl of parsed.tables || []) {
-    const sheetOrigin = normalizeOriginCode(tbl.name || tbl.sheetName || "");
-    const sheetItems = parseRateSheetRows(tbl.rows || [], { defaultOrigin: sheetOrigin, nowIso });
-    allItems.push(...sheetItems);
+  const { tables } = parseXlsxBuffer(buffer);
+  const allItems = [], skipped = [];
+  for (const { sheetName, rows, rowNumbers } of tables) {
+    allItems.push(...parseRateSheetRows(rows, { defaultOrigin: originInTitle(sheetName), nowIso, rowNumbers,
+      sheet: tables.length > 1 ? sheetName : "", skipped }));
   }
-  return resolveAndAuditRates(dedupeRateItems(allItems));
+  return { ...resolveAndAuditRates(dedupeRateItems(allItems)), skipped };
 }
 
 export function parseRatesFromCsvText(csvText, { defaultOrigin = "", nowIso = new Date().toISOString() } = {}) {
-  const parsed = parseCsvText(csvText);
-  const rows = parsed.tables?.[0]?.rows || [];
-  const items = parseRateSheetRows(rows, { defaultOrigin, nowIso });
-  return resolveAndAuditRates(dedupeRateItems(items));
+  const { rows, rowNumbers } = parseCsvText(csvText).tables[0] || {};
+  const skipped = [];
+  const items = parseRateSheetRows(rows, { defaultOrigin, nowIso, rowNumbers, skipped });
+  return { ...resolveAndAuditRates(dedupeRateItems(items)), skipped };
 }
 
 function dedupeRateItems(items = []) {
@@ -602,14 +359,14 @@ function dedupeRateItems(items = []) {
     const key = `${item.originCode}|${item.podCode}`;
     const previous = map.get(key);
     if (previous && ["rateExpr", "includes", "tsNote", "currency"].some(k => previous[k] !== item[k])) {
-      throw new Error("同一航线出现不同运价或条款，请核对重复行。");
+      throw laneProblem(item, "出现不同运价或条款，请核对重复行。");
     }
     map.set(key, item);
   }
   return Array.from(map.values());
 }
 
-export function loadRatesStore(filePath = DEFAULT_RATES_FILE) {
+export function loadRatesStore(filePath = ratesFile()) {
   try {
     if (fs.existsSync(filePath)) {
       const raw = JSON.parse(fs.readFileSync(filePath, "utf8"));
@@ -634,7 +391,7 @@ export function loadRatesStore(filePath = DEFAULT_RATES_FILE) {
   };
 }
 
-export function saveRatesStore(store, filePath = DEFAULT_RATES_FILE) {
+export function saveRatesStore(store, filePath = ratesFile()) {
   const { items, warnings } = resolveAndAuditRates(dedupeRateItems(store.items || []));
   const payload = {
     version: Number(store.version || 1),
@@ -669,13 +426,12 @@ export function summarizeOrigins(items = []) {
 }
 
 export function lookupRate(store, originCode, destinationCode) {
-  const pol = normalizeOriginCode(originCode);
+  const pol = portCode(originCode);
   const rawPod = String(destinationCode || "").trim().toUpperCase();
   if (!pol || !rawPod) return { hasRate: false, originCode: pol, podCode: rawPod };
 
-  const pod = POD_CODE_ALIASES[rawPod] || rawPod;
   const items = Array.isArray(store?.items) ? store.items : [];
-  const exact = items.find((it) => it.originCode === pol && (it.podCode === pod || it.podCode === rawPod));
+  const exact = items.find((it) => it.originCode === pol && samePort(it.podCode) === samePort(rawPod));
   if (exact?.of && Object.values(exact.of).some(Number.isFinite)) return { ...exact, hasRate: true };
   if (!exact || !Number.isFinite(exact.rate20) || !Number.isFinite(exact.rate40)) {
     return { hasRate: false, originCode: pol, podCode: rawPod };
@@ -689,9 +445,9 @@ export function lookupRate(store, originCode, destinationCode) {
   };
 }
 
-export function upsertRateItem(input, filePath = DEFAULT_RATES_FILE) {
+export function upsertRateItem(input, filePath = ratesFile()) {
   const store = loadRatesStore(filePath);
-  const originCode = normalizeOriginCode(input.originCode || input.origin);
+  const originCode = portCode(input.originCode || input.origin);
   if (!originCode) throw new Error("起运港不能为空");
 
   let podCode = String(input.podCode || "").trim().toUpperCase();
@@ -699,14 +455,15 @@ export function upsertRateItem(input, filePath = DEFAULT_RATES_FILE) {
   let podNameCn = String(input.podNameCn || "").trim();
 
   if (!podCode && podNameEn) {
-    const resolved = resolveSinglePodToken(podNameEn);
+    const resolved = findPort(podNameEn);
     if (resolved) {
       podCode = resolved.code;
       podNameEn = resolved.nameEn;
       podNameCn = podNameCn || resolved.nameCn;
     }
   } else if (podCode) {
-    const resolved = resolveSinglePodToken(podCode);
+    const resolved = findPort(podCode);
+    podCode = resolved?.code || podCode;
     if (!podNameEn) podNameEn = resolved?.nameEn || podCode;
     if (!podNameCn) podNameCn = resolved?.nameCn || podNameEn;
   }
@@ -766,10 +523,10 @@ export function upsertRateItem(input, filePath = DEFAULT_RATES_FILE) {
   return { item: savedItem, store: saved };
 }
 
-export function deleteRateItem(originCodeRaw, podCodeRaw, filePath = DEFAULT_RATES_FILE) {
+export function deleteRateItem(originCodeRaw, podCodeRaw, filePath = ratesFile()) {
   const store = loadRatesStore(filePath);
-  const originCode = normalizeOriginCode(originCodeRaw);
-  const podCode = String(podCodeRaw || "").trim().toUpperCase();
+  const originCode = portCode(originCodeRaw);
+  const podCode = samePort(String(podCodeRaw || "").trim().toUpperCase());
   const before = store.items.length;
   store.items = store.items.filter((it) => !(it.originCode === originCode && it.podCode === podCode));
   const deleted = store.items.length < before;
@@ -777,7 +534,7 @@ export function deleteRateItem(originCodeRaw, podCodeRaw, filePath = DEFAULT_RAT
   return { deleted, store: saved };
 }
 
-export function importRatesIntoStore({ buffer = null, csvText = "", filename = "", mode = "replace_origins" }, filePath = DEFAULT_RATES_FILE) {
+export function importRatesIntoStore({ buffer = null, csvText = "", filename = "", mode = "replace_origins" }, filePath = ratesFile()) {
   const nowIso = new Date().toISOString();
   const ext = path.extname(String(filename || "")).toLowerCase();
   let parsed;

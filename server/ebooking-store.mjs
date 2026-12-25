@@ -60,7 +60,11 @@ export function validateAccountInput(input, { creating }) {
     if (!singleLine(name, 40)) errors.displayName = '别名不超过 40 个字符，且为单行文本。';
     fields.displayName = typeof name === 'string' ? name.trim() : '';
   }
-  if (input.region !== undefined || creating) {
+  // A new account may start without a region; it is chosen later under My SITC account.
+  // A region that is given, and every region set when editing, must be one of the booking regions.
+  if (creating && [undefined, null, ''].includes(input.region)) {
+    fields.region = null;
+  } else if (input.region !== undefined || creating) {
     if (!ebookingRegions.includes(input.region)) errors.region = '请选择订舱地区。';
     fields.region = input.region;
   }
@@ -157,7 +161,7 @@ export function createEbookingStore(query, { encryptionKey } = {}) {
 
     // Binds the SITC account a customer has just signed in with on the SITC official site.
     // The sign-in proves the account is the customer's, so an older binding of it moves to this customer.
-    async claim(ownerId, sitcLoginId, { region = 'TH' } = {}) {
+    async claim(ownerId, sitcLoginId, { region = null } = {}) {
       const { sitcLoginId: login } = validateAccountInput({ sitcLoginId, region, displayName: '' }, { creating: true });
       const { rows } = await query(`UPDATE ${table} SET owner_id = $1, updated_at = clock_timestamp()
         WHERE sitc_login_id = $2 RETURNING ${columns}`, [ownerId, login]);

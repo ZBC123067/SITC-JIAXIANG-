@@ -1,10 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { readFile } from "node:fs/promises";
 import {
-  DEFAULT_RATES_FILE,
   buildRateTemplateXlsxBuffer,
   deleteRateItem,
   importRatesIntoStore,
@@ -15,174 +12,108 @@ import {
 } from "../server/lib/rate-engine.mjs";
 import { parseXlsxBuffer } from "../server/lib/intake/xlsx-safe-reader.mjs";
 import { createAppServer } from "./helpers/live.mjs";
+import { marketFile } from "./helpers/market-table.mjs";
 
-test("P10-R4: seeded East Malaysia rate table covers MYBKI, MYBTU, MYKCH accurately with zero fabricated routes", () => {
-  const store = loadRatesStore(DEFAULT_RATES_FILE);
-  assert.ok(store.items.length >= 215, `expected >= 215 expanded port rates, got ${store.items.length}`);
+const prices = ({ hasRate, rate20, rate40 }) => [hasRate, rate20, rate40];
 
-  const origins = summarizeOrigins(store.items);
-  const byOrigin = new Map(origins.map((o) => [o.code, o.count]));
-  assert.equal(byOrigin.get("MYBKI"), 73);
-  assert.equal(byOrigin.get("MYBTU"), 72);
-  assert.equal(byOrigin.get("MYKCH"), 73);
+test("P10-R4: an East Malaysia table covers MYBKI, MYBTU and MYKCH with zero fabricated routes", async t => {
+  const store = loadRatesStore(await marketFile(t));
+  assert.deepEqual(summarizeOrigins(store.items).map(o => [o.code, o.count]), [["MYBKI", 7], ["MYBTU", 3], ["MYKCH", 8]]);
 
-  // Spot-check direct & multi-port expanded rates across all 3 origins
-  const kkTianjin = lookupRate(store, "MYBKI", "CNTXG");
-  assert.equal(kkTianjin.hasRate, true);
-  assert.equal(kkTianjin.rate20, 111);
-  assert.equal(kkTianjin.rate40, 222);
-  assert.equal(kkTianjin.includes, "INCL LSS");
-
-  const kkDalian = lookupRate(store, "MYBKI", "CNDLC");
-  assert.equal(kkDalian.hasRate, true);
-  assert.equal(kkDalian.rate20, 111);
-  assert.equal(kkDalian.rate40, 222);
-
-  const btuTokyo = lookupRate(store, "MYBTU", "JPTYO");
-  assert.equal(btuTokyo.hasRate, true);
-  assert.equal(btuTokyo.rate20, 111);
-  assert.equal(btuTokyo.rate40, 222);
-
-  const kchShanghai = lookupRate(store, "MYKCH", "CNSHA");
-  assert.equal(kchShanghai.hasRate, true);
-  assert.equal(kchShanghai.rate20, 111);
-  assert.equal(kchShanghai.rate40, 222);
-
-  const kchBusan = lookupRate(store, "MYKCH", "KRPUS");
-  assert.equal(kchBusan.hasRate, true);
-  assert.equal(kchBusan.rate20, 111);
-  assert.equal(kchBusan.rate40, 222);
-  assert.equal(kchBusan.includes, "INCL LSS/KRCIC/KREBS/KRCIS");
-
-  // Multi-port Taiwan splitting
+  // Direct and multi-port rows across all 3 origins, with port names in English or Chinese
+  for (const pod of ["CNTXG", "CNDLC"]) assert.deepEqual(prices(lookupRate(store, "MYBKI", pod)), [true, 111, 222]);
+  for (const pod of ["CNSHA", "CNNGB"]) assert.deepEqual(prices(lookupRate(store, "MYBKI", pod)), [true, 115, 225]);
+  assert.equal(lookupRate(store, "MYBKI", "CNTXG").includes, "INCL LSS");
+  assert.deepEqual(prices(lookupRate(store, "MYBTU", "JPTYO")), [true, 310, 620]);
+  assert.deepEqual(prices(lookupRate(store, "MYKCH", "CNSHA")), [true, 105, 205]);
+  assert.equal(lookupRate(store, "MYKCH", "KRPUS").includes, "INCL LSS/KRCIC/KREBS/KRCIS");
   for (const tw of ["TWKEL", "TWKHH", "TWTXG"]) {
-    const r = lookupRate(store, "MYKCH", tw);
-    assert.equal(r.hasRate, true, `expected ${tw} rate`);
-    assert.equal(r.rate20, 111);
-    assert.equal(r.rate40, 222);
+    assert.deepEqual(prices(lookupRate(store, "MYKCH", tw)), [true, 170, 330], tw);
   }
 
   // Formula add-on evaluation
-  const kkYantai = lookupRate(store, "MYBKI", "CNYNT");
-  assert.equal(kkYantai.hasRate, true);
-  assert.equal(kkYantai.rate20, 111);
-  assert.equal(kkYantai.rate40, 222);
-  assert.match(kkYantai.formulaBreakdown || "", /QINGDAO/);
+  const yantai = lookupRate(store, "MYBKI", "CNYNT");
+  assert.deepEqual(prices(yantai), [true, 150, 290]);
+  assert.match(yantai.formulaBreakdown, /QINGDAO/);
+  assert.deepEqual(prices(lookupRate(store, "MYKCH", "CNFOC")), [true, 173, 315]);
 
-  const kchFuzhou = lookupRate(store, "MYKCH", "CNFOC");
-  assert.equal(kchFuzhou.hasRate, true);
-  assert.equal(kchFuzhou.rate20, 111);
-  assert.equal(kchFuzhou.rate40, 222);
+  // A suspected typo keeps the sheet's value and gets a warning
+  const manila = lookupRate(store, "MYBKI", "PHMNN");
+  assert.deepEqual(prices(manila), [true, 260, 130]);
+  assert.match(manila.warnings.join(), /40HQ \(130\) 低于 20GP \(260\)/);
 
-  // Verbatim preservation + warning on suspected typo MYBKI -> MANILA NORTH (222/111)
-  const kkManilaNorth = lookupRate(store, "MYBKI", "PHMNN");
-  assert.equal(kkManilaNorth.hasRate, true);
-  assert.equal(kkManilaNorth.rate20, 222);
-  assert.equal(kkManilaNorth.rate40, 111);
-  assert.ok(kkManilaNorth.warnings.length > 0, "expected anomaly warning for 40HQ < 20GP");
-
-  // Unmaintained origin must never fabricate a price
-  const unmaintained = lookupRate(store, "CNSHA", "MYKCH");
-  assert.equal(unmaintained.hasRate, false);
+  // An unmaintained origin must never fabricate a price
+  assert.equal(lookupRate(store, "CNSHA", "MYKCH").hasRate, false);
 });
 
-test("P10-R4: CRUD persistence, dynamic formula recalculation & editable xlsx template round-trip", () => {
-  const tmpFile = path.join(os.tmpdir(), `sitc-rates-test-${Date.now()}.json`);
-  try {
-    const seed = fs.readFileSync(DEFAULT_RATES_FILE, "utf8");
-    fs.writeFileSync(tmpFile, seed, "utf8");
+test("P10-R4: CRUD persistence, dynamic formula recalculation & editable xlsx template round-trip", async t => {
+  const file = await marketFile(t);
+  // 1. Update base port QINGDAO for MYBKI -> the YANTAI formula recalculates
+  const { store: updated } = upsertRateItem({
+    originCode: "MYBKI", podCode: "CNTAO", podNameEn: "QINGDAO", podNameCn: "青岛", area: "CHINA",
+    rate20: 200, rate40: 300, includes: "INCL LSS"
+  }, file);
+  assert.deepEqual(prices(lookupRate(updated, "MYBKI", "CNYNT")), [true, 230, 350]);
 
-    // 1. Update base port QINGDAO for MYBKI -> YANTAI & RIZHAO formulas auto-recalculate!
-    const { store: updated } = upsertRateItem({
-      originCode: "MYBKI",
-      podCode: "CNTAO",
-      podNameEn: "QINGDAO",
-      podNameCn: "青岛",
-      area: "CHINA",
-      rate20: 333,
-      rate40: 444,
-      includes: "INCL LSS"
-    }, tmpFile);
-    const yantaiAfter = lookupRate(updated, "MYBKI", "CNYNT");
-    assert.equal(yantaiAfter.rate20, 343);
-    assert.equal(yantaiAfter.rate40, 464);
+  // 2. Delete a single port
+  const { deleted, store: afterDel } = deleteRateItem("MYBKI", "CNDLC", file);
+  assert.equal(deleted, true);
+  assert.equal(lookupRate(afterDel, "MYBKI", "CNDLC").hasRate, false);
 
-    // 2. Delete a single port
-    const { deleted, store: afterDel } = deleteRateItem("MYBKI", "CNQZH", tmpFile);
-    assert.equal(deleted, true);
-    assert.equal(lookupRate(afterDel, "MYBKI", "CNQZH").hasRate, false);
+  // 3. Export the current table to an editable .xlsx and import it again
+  const buffer = buildRateTemplateXlsxBuffer(afterDel, { mode: "current" });
+  assert.equal(parseXlsxBuffer(buffer).tables.length, 3, "one sheet per origin");
+  const round = importRatesIntoStore({ buffer, filename: "roundtrip.xlsx", mode: "replace_all" }, file);
+  assert.equal(round.importedCount, afterDel.items.length);
+  assert.equal(lookupRate(round.store, "MYBKI", "CNYNT").rate20, 230);
 
-    // 3. Export current table to editable .xlsx and re-import cleanly
-    const xlsxBuf = buildRateTemplateXlsxBuffer(afterDel, { mode: "current" });
-    const parsedXlsx = parseXlsxBuffer(xlsxBuf);
-    assert.ok(parsedXlsx.tables.length >= 3, "exported xlsx should keep 3 origin sheets");
-
-    const importRes = importRatesIntoStore({
-      buffer: xlsxBuf,
-      filename: "roundtrip.xlsx",
-      mode: "replace_all"
-    }, tmpFile);
-    assert.ok(importRes.importedCount >= 210);
-    assert.equal(lookupRate(importRes.store, "MYBKI", "CNYNT").rate20, 343);
-
-    // 4. CSV import with merge mode
-    const csvRes = importRatesIntoStore({
-      csvText: "启运港,目的港,AREA,运价,备注\nSHANGHAI,KUCHING,MALAYSIA,320/520,INCL LSS\n",
-      filename: "shanghai-add.csv",
-      mode: "merge"
-    }, tmpFile);
-    const shaKch = lookupRate(csvRes.store, "CNSHA", "MYKCH");
-    assert.equal(shaKch.hasRate, true);
-    assert.equal(shaKch.rate20, 320);
-    assert.equal(shaKch.rate40, 520);
-  } finally {
-    try { fs.unlinkSync(tmpFile); } catch {}
-  }
+  // 4. CSV import with merge mode
+  const merged = importRatesIntoStore({
+    csvText: "启运港,目的港,AREA,运价,备注\n上海,古晋,MALAYSIA,320/520,INCL LSS\n",
+    filename: "shanghai-add.csv",
+    mode: "merge"
+  }, file);
+  assert.deepEqual(prices(lookupRate(merged.store, "CNSHA", "MYKCH")), [true, 320, 520]);
+  assert.equal(JSON.parse(await readFile(file, "utf8")).items.length, afterDel.items.length + 1);
 });
 
-test("P10-R4: Admin-only reference table, no direct mutation and XLSX template", async () => {
-  const tmpFile = path.join(os.tmpdir(), `sitc-rates-http-${Date.now()}.json`);
-  fs.writeFileSync(tmpFile, fs.readFileSync(DEFAULT_RATES_FILE, "utf8"), "utf8");
-  const { server } = createAppServer({ ratesFile: tmpFile });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address();
-  const base = `http://127.0.0.1:${port}`;
-
-  try {
-    const r1 = await fetch(`${base}/api/rates/east-my?origin=MYBKI&destination=CNTXG`);
-    assert.equal(r1.status, 200);
-    const d1 = await r1.json();
-    assert.equal(d1.ok, true);
-    assert.equal(d1.matched?.hasRate, true);
-    assert.equal(d1.matched?.rate20, 111);
-    assert.equal(d1.matched?.rate40, 222);
-
-    const rPut = await fetch(`${base}/api/rates/east-my/item`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        originCode: "MYBKI",
-        podCode: "PHMNN",
-        podNameEn: "MANILA NORTH",
-        podNameCn: "马尼拉北港",
-        area: "PHILIPPINES",
-        rate20: 222,
-        rate40: 333,
-        includes: "INCL LSS"
-      })
-    });
-    assert.equal(rPut.status, 404);
-    assert.equal(d1.total_count, 218);
-    assert.equal(d1.rows.filter(r => r.warning).length, 4);
-
-    const rTpl = await fetch(`${base}/api/rates/east-my/template-xlsx?mode=template`);
-    assert.equal(rTpl.status, 200);
-    assert.match(rTpl.headers.get("content-type") || "", /spreadsheetml/);
-    const buf = Buffer.from(await rTpl.arrayBuffer());
-    assert.equal(buf[0], 0x50);
-    assert.equal(buf[1], 0x4b);
-  } finally {
-    await new Promise((resolve) => server.close(resolve));
-    try { fs.unlinkSync(tmpFile); } catch {}
+test("P10-R4: Admin-only reference table, no direct mutation and XLSX template", async t => {
+  async function app(ratesFile) {
+    const { server } = createAppServer({ ratesFile });
+    await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    return (path, init) => fetch(`http://127.0.0.1:${server.address().port}/api/rates/east-my${path}`, init);
   }
+  const file = await marketFile(t);
+  const query = await app(file);
+  const table = await (await query("?origin=MYBKI&destination=CNTXG")).json();
+  assert.equal(table.ok, true);
+  assert.deepEqual(prices(table.matched), [true, 111, 222]);
+  assert.equal(table.total_count, 18);
+  assert.equal(table.unread, "");
+  const flagged = table.rows.filter(row => row.warning);
+  assert.deepEqual(flagged.map(row => row.destination), ["PHMNN", "HKHKG"]);
+  // The remark only repeats the origin, so no customer sees it. The row still asks for a check.
+  assert.equal(flagged[1].rate.includes, "");
+  assert.match(flagged[1].warning, /bintulu/);
+
+  const change = { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ originCode: "MYBKI" }) };
+  assert.equal((await query("/item", change)).status, 404);
+
+  async function template(ask, mode) {
+    const response = await ask("/template-xlsx?mode=" + mode);
+    if (response.status !== 200) return response.status;
+    assert.match(response.headers.get("content-type"), /spreadsheetml/);
+    return Buffer.from(await response.arrayBuffer()).subarray(0, 2).toString();
+  }
+  assert.equal(await template(query, "template"), "PK");
+  assert.equal(await template(query, "current"), "PK");
+
+  // A server without the private table says so. The empty template and uploads still work.
+  const empty = await app(file + ".missing");
+  const missing = await empty("");
+  assert.equal(missing.status, 503);
+  assert.match((await missing.json()).message, /SITC_EAST_MY_RATES_FILE/);
+  assert.equal(await template(empty, "current"), 503);
+  assert.equal(await template(empty, "template"), "PK");
 });

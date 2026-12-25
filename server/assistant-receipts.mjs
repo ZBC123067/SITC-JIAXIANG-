@@ -8,6 +8,7 @@ const keys = ['applicationNo', 'carrierBookingNo', 'siteBookingNo', 'billOfLadin
 const draft = status => ['DRAFT', '草稿'].includes(status);
 const reference = (value, re) => typeof value === 'string' && re.test(value.trim()) ? value.trim() : '';
 const formats = {
+  siteBookingNo: /^(?!(?:NULL|NIL|NONE|N\/?A|PENDING|TBA|UNKNOWN)$)[A-Z0-9][A-Z0-9_/-]{1,63}$/i,
   applicationNo: /^EGBK(?=-*[A-Z0-9])[A-Z0-9-]{1,60}$/i,
   carrierBookingNo: /^BKSIT(?=-*[A-Z0-9])[A-Z0-9-]{1,59}$/i,
   billOfLadingNo: /^(?!BKSIT|EGBK|UNKNOWN$|PENDING$|NONE$|NULL$)[A-Z0-9][A-Z0-9/-]{3,39}$/i,
@@ -47,21 +48,29 @@ export function recordManualReceipt(saved, input) {
         /(?:password|cookie|authorization|token|密[码钥])\s*[:=]|bearer\s+/i.test(raw)) invalid('请检查字段长度，移除凭据及控制字符。');
     return raw.trim();
   }
+  // Legacy clients can still send a file reference. New clients only confirm
+  // the numbers and the server records exactly what was verified and when.
   const source = read('reference', 160);
-  if (!source || /[?#]|:\/\/.*@/.test(source)) invalid('请填写核实文件名或资料引用，不要包含凭据或网址参数。');
+  if (/[?#]|:\/\/.*@/.test(source)) invalid('资料引用不能包含凭据或网址参数。');
   const ids = {};
   const known = saved.receipt || {};
   for (const [key, pattern] of Object.entries(formats)) {
     const value = read(key, 64).toUpperCase();
-    if (value && !pattern.test(value)) invalid('请分别核对 EGBK 申请号、BKSIT 订舱号和提单号。');
+    if (value && !pattern.test(value)) invalid('请分别核对网站订舱号、EGBK 申请号、BKSIT 订舱号和提单号。');
     if (value && known[key] && known[key].toUpperCase() !== value) invalid('补录号码与本票已记录的编号不一致。');
     if (value) ids[key] = value;
   }
   if (!Object.keys(ids).length) invalid('请至少填写一个已核实的真实编号。');
-  if (ids.billOfLadingNo && ids.billOfLadingNo === known.siteBookingNo?.toUpperCase()) invalid('提单号不得使用网站订舱号。');
+  if (ids.billOfLadingNo && ids.billOfLadingNo === (ids.siteBookingNo || known.siteBookingNo?.toUpperCase()))
+    invalid('提单号不得使用网站订舱号。');
+  for (const [prefix, key] of [['EGBK', 'applicationNo'], ['BKSIT', 'carrierBookingNo']]) {
+    const typed = ids[key] || known[key]?.toUpperCase();
+    if (ids.siteBookingNo?.startsWith(prefix) && (!formats[key].test(ids.siteBookingNo) ||
+        (typed && typed !== ids.siteBookingNo))) invalid('网站订舱号与同票申请号或正式订舱号冲突。');
+  }
   const vessel = read('vessel'), etd = read('etd', 10), eta = read('eta', 10);
-  const knownNumbers = keys.map(key => known[key]?.toUpperCase()).filter(Boolean);
-  if (knownNumbers.length && !Object.values(ids).some(id => knownNumbers.includes(id))) {
+  const knownNumbers = keys.filter(key => known[key]);
+  if (knownNumbers.length && !knownNumbers.some(key => ids[key] === known[key].toUpperCase())) {
     invalid('请同时填写本票已取得的原始编号以核对关联。');
   }
   if (!knownNumbers.length && (!vessel || !etd || norm(vessel) !== norm(proof.route.vessel) || etd !== proof.route.etd.slice(0, 10))) {
@@ -76,7 +85,8 @@ export function recordManualReceipt(saved, input) {
   const status = read('status', 64).toUpperCase();
   const record = { ...ids, vessel, etd, eta, status, routeName: read('routeName'),
     containers: manualBoxes(read('containers', 300)), confirmationVerified: Receipts.confirmedStatuses.has(status),
-    source: { kind: 'operator-confirmed', verified: true, reference: source, observedAt: new Date().toISOString(), recordIdentity: ids } };
+    source: { kind: 'operator-confirmed', verified: true, reference: source || [...new Set(Object.values(ids))].join(' / '),
+      observedAt: new Date().toISOString(), recordIdentity: ids } };
   const prior = proof.operator;
   if (prior?.record && Object.keys(formats).some(key => prior.record[key] && prior.record[key] !== ids[key])) {
     invalid('请保留本票已补录的原始编号。');
@@ -90,7 +100,7 @@ export function officialReceipt(record) {
   if (record?.source?.verified !== true) return undefined;
   const applicationNo = reference(record.applicationNo, /^EGBK[A-Z0-9-]{1,60}$/i);
   const carrierBookingNo = reference(record.carrierBookingNo, /^BKSIT[A-Z0-9-]{1,59}$/i);
-  const siteBookingNo = reference(record.siteBookingNo, /^(?!(?:NULL|NIL|NONE|N\/?A|PENDING|TBA|UNKNOWN)$)[A-Z0-9][A-Z0-9_/-]{1,63}$/i);
+  const siteBookingNo = reference(record.siteBookingNo, formats.siteBookingNo);
   const bill = reference(record.billOfLadingNo, /^(?!BKSIT|EGBK)[A-Z0-9][A-Z0-9/-]{3,39}$/i);
   const billOfLadingNo = bill.toUpperCase() === siteBookingNo.toUpperCase() ? '' : bill;
   const status = trim(record.status, 64);
@@ -164,8 +174,10 @@ export function receiptResult(saved, id = saved?.id, { summary = false } = {}) {
 
 export function trackingRequest(saved, reference) {
   const { proof } = saved;
+  const siteNumber = [saved.receipt?.siteBookingNo, proof.operator?.record?.siteBookingNo].includes(reference);
   return { taskId: proof.taskId, identifiers: Receipts.identifiers(saved.receipt || {}), trackingMode: 'until-lock',
-    ...(reference ? { lookupReference: reference } : {}), referenceDay: proof.at, route: { ...proof.route, delCode: proof.delCode } };
+    ...(reference ? { lookupReference: reference, ...(siteNumber ? { lookupWebsite: true } : {}) } : {}),
+    referenceDay: proof.at, route: { ...proof.route, delCode: proof.delCode } };
 }
 
 // "direct" is reserved for the bound form's own fresh success dialog or exact task capture.
@@ -174,8 +186,11 @@ export function reconcileReceipt(saved, input, { direct = false, reference } = {
   const { proof } = saved;
   const incoming = verifiedRecord(input);
   const status = incoming?.status.toUpperCase();
+  const waiting = ['WAITING', 'WAITING FOR BOOKING', '等待订舱', '待订舱'].includes(status) &&
+    proof?.operation !== 'draft' && saved.status !== 'cancelled' && !saved.receipt?.carrierBookingNo &&
+    !incoming.carrierBookingNo && Boolean(incoming.billOfLadingNo);
   if (!proof?.taskId || !incoming || (!Receipts.submittedStatuses.has(status) && !Receipts.cancelledStatuses.has(status) &&
-      !(proof.operation === 'draft' && draft(status)))) return null;
+      !waiting && !(proof.operation === 'draft' && draft(status)))) return null;
   const marker = incoming.source.taskMarker.toUpperCase();
   if (reference) {
     const identity = incoming.source.recordIdentity;
@@ -194,18 +209,21 @@ export function reconcileReceipt(saved, input, { direct = false, reference } = {
   if (proof.record && Date.parse(incoming.source.observedAt) < Date.parse(proof.record.source.observedAt)) return null;
   if (draft(status) && saved.status === 'submitted') return null;
   if (proof.operation === 'draft' && !draft(status) && !numberMatch) return null;
+  // SITC's list repeats the arrival of the header. Where that belongs to another ship, the last leg tells when the cargo arrives.
+  if (proof.route.finalEta) incoming.eta = proof.route.finalEta;
   if (renumbered && !incoming.applicationNo && old.applicationNo) incoming.applicationNo = old.applicationNo;
   let next;
   try {
-    next = Receipts.apply({ id: proof.taskId, record: proof.record, receipts: proof.receipts || [] }, incoming,
+    next = Receipts.apply({ id: proof.taskId, route: proof.route, record: proof.record, receipts: proof.receipts || [] }, incoming,
       { allowInitialLink: true, siteReceiptsOnly: true });
   } catch {
     return null;
   }
   const receipt = officialReceipt(next.record);
   if (!receipt) return null;
-  const state = draft(status) ? 'draft' : Receipts.cancelledStatuses.has(status) ? 'cancelled' : 'submitted';
+  const state = waiting ? saved.status : draft(status) ? 'draft' : Receipts.cancelledStatuses.has(status) ? 'cancelled' : 'submitted';
   return { id: saved.id, status: state, receipt,
-    message: state === 'draft' ? '已核实 SITC 官网草稿。' : state === 'cancelled' ? 'SITC 已取消本票订舱。' : 'SITC 已受理本票订舱申请。',
+    message: waiting ? '已核实提单号，仍在等待正式订舱号。' :
+      state === 'draft' ? '已核实 SITC 官网草稿。' : state === 'cancelled' ? 'SITC 已取消本票订舱。' : 'SITC 已受理本票订舱申请。',
     proof: { ...proof, imported: false, record: next.record, receipts: next.receipts, checkMessage: '', lastCheckedAt: incoming.source.observedAt } };
 }

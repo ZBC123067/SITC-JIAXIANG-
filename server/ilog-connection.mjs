@@ -32,9 +32,15 @@ export function companyClients(env) {
     return { clientId, clientSecret };
   };
   const local = client('LOCAL');
-  return Object.fromEntries(ilogRegions.map(region => [region,
-    client(region) ?? (region === 'HK' ? null : local) ?? defaults?.clientFor(region.toLowerCase()),
+  // Old extensions sometimes returned the shared client for every unknown
+  // region. Only use a dedicated Shanghai default from the new mapping.
+  const clients = Object.fromEntries(ilogRegions.map(region => [region,
+    client(region) ?? (['HK', 'SH'].includes(region) ? null : local) ??
+      (region !== 'SH' || defaults?.businessTypeFor?.('sh') === 'OFC' ? defaults?.clientFor(region.toLowerCase()) : undefined),
   ]));
+  if (clients.SH && ilogRegions.some(code => code !== 'SH' && clients[code]?.clientId === clients.SH.clientId))
+    throw new Error('ILOG_SH_CLIENT_ID 必须使用获授权的上海专用客户端。');
+  return clients;
 }
 
 export function publicConnection(connection) {

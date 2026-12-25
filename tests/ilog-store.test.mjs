@@ -235,7 +235,7 @@ test('upgrades two-region databases without losing credentials or existing write
     assert.deepEqual(await scoped.listWritebacks(), []);
     assert.ok(await scoped.saveVerified('HK', { ...options, account: 'new', clientSecret: 'new-test-secret' }, null));
     assert.equal((await reopened.getCredentials('HK')).clientSecret, 'persistence-test-secret');
-    for (const region of ['ID', 'MY']) {
+    for (const region of ['ID', 'MY', 'SH']) {
       const officeId = region + '-TEST';
       await reopened.saveVerified(region, { ...options, officeId, account: 'test', clientSecret: 'example' }, null);
       assert.equal((await reopened.claimWriteback({ ...request, region, officeId })).claimed, true);
@@ -244,5 +244,53 @@ test('upgrades two-region databases without losing credentials or existing write
     await assert.rejects(reopened.query("UPDATE sitc_private.ilog_writebacks SET region = 'XX'"), { code: '23514' });
   } finally {
     await reopened.close();
+  }
+});
+
+test('a four-region database gains Shanghai once and preserves the previous connection and writeback lock', async t => {
+  const parent = await realpath(tmpdir());
+  const dataDir = await mkdtemp(join(parent, 'sitc-ilog-upgrade-'));
+  t.after(async () => {
+    const target = await realpath(dataDir);
+    assert.equal(dirname(target), parent);
+    assert.ok(basename(target).startsWith('sitc-ilog-upgrade-'));
+    await rm(target, { recursive: true, force: true });
+  });
+  const config = { dataDir, encryptionKey: randomBytes(32) };
+  const request = { officeId: 'ID-DEMO', region: 'ID', connectionRevision: '1', bookingNo: 'OLD-1', masterBlNo: 'BL-1' };
+  let before, constraints, shanghai;
+  const legacy = await openIlogStore(config);
+  try {
+    for (const table of ['ilog_connections', 'ilog_writebacks']) {
+      await legacy.query(`ALTER TABLE sitc_private.${table}
+        DROP CONSTRAINT ${table}_supported_region,
+        ADD CONSTRAINT ${table}_supported_region CHECK (region IN ('HK','TH','ID','MY'))`);
+    }
+    await legacy.save('ID', { ...options, officeId: request.officeId, clientSecret: 'old-demo-value' });
+    before = (await legacy.claimWriteback(request)).job;
+    await assert.rejects(legacy.save('SH', { ...options, clientSecret: 'demo' }), { code: '23514' });
+  } finally { await legacy.close(); }
+
+  for (const first of [true, false]) {
+    const db = await openIlogStore(config);
+    try {
+      const checks = (await db.query(`SELECT oid, conname FROM pg_constraint
+        WHERE conname IN ('ilog_connections_supported_region','ilog_writebacks_supported_region') ORDER BY conname`)).rows;
+      assert.equal(checks.length, 2);
+      assert.equal((await db.getCredentials('ID')).clientSecret, 'old-demo-value');
+      assert.deepEqual(await db.claimWriteback(request), { claimed: false, job: before });
+      const next = { ...request, region: 'SH', officeId: 'SH-DEMO' };
+      if (first) {
+        constraints = checks;
+        await db.save('SH', { ...options, officeId: next.officeId, clientId: 'sh-demo', clientSecret: 'sh-demo-value' });
+        const claim = await db.claimWriteback(next);
+        assert.equal(claim.claimed, true);
+        shanghai = claim.job;
+      } else {
+        assert.deepEqual(checks, constraints);
+        assert.equal((await db.getCredentials('SH')).clientSecret, 'sh-demo-value');
+        assert.deepEqual(await db.claimWriteback(next), { claimed: false, job: shanghai });
+      }
+    } finally { await db.close(); }
   }
 });

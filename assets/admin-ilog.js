@@ -1,4 +1,4 @@
-import { accountRegions, defaultBusinessType, validateConnectionField } from './ilog-connection-fields.js';
+import { accountRegions, defaultBusinessType, showPasswordStrength, validateConnectionField } from './ilog-connection-fields.js';
 export { validateConnectionField };
 
 const preferences = ['businessType', 'sales', 'department', 'enabled'];
@@ -34,6 +34,7 @@ export function mountIlogSettings({ client, userId, signal }) {
   const formatTime = value => value ? dateFormat.format(new Date(value)) : '—';
   let owner;
   let region;
+  let authorized = [];
   let mode;
   let busy = false;
   let connecting = true;
@@ -66,18 +67,7 @@ export function mountIlogSettings({ client, userId, signal }) {
   }
 
   function updatePassword() {
-    const value = password.value;
-    const groups = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/].filter(pattern => pattern.test(value)).length;
-    const level = !value ? 0 : value.length < 8 ? 1 : Math.min(4, groups + Number(value.length >= 12));
-    const meter = get('secret-strength');
-    meter.value = level;
-    meter.dataset.level = level;
-    get('secret-strength-label').textContent = ['未输入密码', '较弱', '一般', '较强', '强'][level];
-    const toggle = get('secret-toggle');
-    const visible = password.type === 'text';
-    toggle.setAttribute('aria-label', visible ? '隐藏密码' : '显示密码');
-    toggle.setAttribute('aria-pressed', String(visible));
-    toggle.title = visible ? '隐藏密码' : '显示密码';
+    showPasswordStrength(password, get('secret-strength'), get('secret-strength-label'), get('secret-toggle'));
   }
 
   function clearPassword() {
@@ -94,7 +84,7 @@ export function mountIlogSettings({ client, userId, signal }) {
     get('ilog-save').disabled = !dirty || busy || !mode;
     get('ilog-test').disabled = busy || dirty || mode !== 'server';
     get('ilog-test').title = dirty ? '请先保存设置' : '测试公司 API 登录和组织授权';
-    regionOptions.forEach(option => { option.disabled = !mode || busy; });
+    regionOptions.forEach(option => { option.disabled = !mode || busy || !authorized.includes(option.value); });
   }
 
   function setBusy(value) {
@@ -115,8 +105,8 @@ export function mountIlogSettings({ client, userId, signal }) {
     const preview = mode === 'preview';
     connecting = !saved || Boolean(values?.connecting);
     regionOptions.forEach(option => { option.checked = option.value === region; });
-    for (const code of [owner.region, 'HK']) {
-      const status = get(code === 'HK' ? 'region-status-HK' : 'region-status-local');
+    for (const code of authorized) {
+      const status = get('region-status-' + (code === owner.region ? 'local' : code));
       const connection = connections.get(code);
       setStatus(status, connection);
       if (connection?.account) status.textContent = connection.account + ' · ' + status.textContent;
@@ -181,13 +171,15 @@ export function mountIlogSettings({ client, userId, signal }) {
 
   function clearAccount() {
     owner = mode = region = undefined;
+    authorized = [];
+    get('ilog-shanghai').hidden = true;
     form.reset();
     clearPassword();
     connections.clear();
     drafts.clear();
     get('ilog-layout').hidden = get('ilog-current').hidden = true;
     get('ilog-gate').hidden = false;
-    for (const id of ['ilog-owner', 'ilog-local-label', 'region-status-local', 'region-status-HK',
+    for (const id of ['ilog-owner', 'ilog-local-label', 'region-status-local', 'region-status-HK', 'region-status-SH',
       'ilog-bound-account', 'ilog-office', 'ilog-operator', 'ilog-updated', 'ilog-verified']) get(id).textContent = '';
     get('ilog-local').value = '';
     feedback('');
@@ -207,26 +199,28 @@ export function mountIlogSettings({ client, userId, signal }) {
     try {
       const payload = await request();
       if (signal.aborted) return;
-      const [local] = accountRegions(payload);
+      const allowed = accountRegions(payload), [local] = allowed;
       if (!local) throw new Error('无法确认 e-booking 账号和订舱地区，请刷新后重试。');
       const current = payload.ebookingAccount;
-      const switched = owner?.id !== current.id || owner.region !== local;
+      const switched = owner?.id !== current.id || owner.region !== local || authorized.join() !== allowed.join();
       if (switched) {
         clearAccount();
+        authorized = allowed;
+        get('ilog-shanghai').hidden = !allowed.includes('SH');
         owner = current;
         region = local;
         get('ilog-local').value = local;
         get('ilog-local-label').textContent = { TH: '嘉祥泰国', ID: '印尼', MY: '西马' }[local];
         get('ilog-owner').textContent = owner.sitcLoginId;
       }
-      const fresh = new Map(payload.connections.filter(item => item.region === local || item.region === 'HK')
+      const fresh = new Map(payload.connections.filter(item => allowed.includes(item.region))
         .map(item => [item.region, item]));
-      const changed = [local, 'HK'].some(code => connections.get(code)?.revision !== fresh.get(code)?.revision);
+      const changed = allowed.some(code => connections.get(code)?.revision !== fresh.get(code)?.revision);
       mode = payload.mode;
       if (switched || changed) {
         if (!switched) {
           drafts.set(region, readDraft());
-          for (const code of [local, 'HK']) {
+          for (const code of allowed) {
             if (connections.get(code)?.revision !== fresh.get(code)?.revision) drafts.delete(code);
           }
           feedback('连接配置已更新，请核对后再操作。');
@@ -245,7 +239,7 @@ export function mountIlogSettings({ client, userId, signal }) {
   }
 
   regionOptions.forEach(option => option.addEventListener('change', () => {
-    if (!option.checked) return;
+    if (!option.checked || !authorized.includes(option.value)) return;
     drafts.set(region, readDraft());
     region = option.value;
     feedback('');

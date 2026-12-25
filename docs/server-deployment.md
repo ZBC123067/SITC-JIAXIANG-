@@ -13,18 +13,43 @@
 | `ILOG_PUBLIC_ORIGIN` | 外部访问的 HTTPS 来源，例如 `https://sitc.example.com`，不带路径。 |
 | `SUPABASE_URL`、`SUPABASE_PUBLISHABLE_KEY` | Supabase 项目的 HTTPS 来源及公开密钥。前端与服务端应指向同一项目。 |
 
-默认监听 `127.0.0.1:4173`，可用 `HOST` 和 `PORT` 修改。不要将预览进程暴露到公网。生产模式不启动本机 e-booking 登录服务，生产登录、预填和提交需要为各账号接入独立授权会话。
+默认监听 `127.0.0.1:4173`，可用 `HOST` 和 `PORT` 修改。不要将预览进程暴露到公网。生产模式不启动本机 e-booking 登录服务，生产登录、预填和提交需要为各账号接入独立授权会话。本机预览的订舱方式见 [通过 SITC 官网接口订舱](sitc-api-booking.md)。
 
-应用数据库脚本仅初始化本项目的私有存储。部署方还需准备 Supabase Auth、业务数据表和权限策略。可按以下代码入口核对现有云端项目。
+## 准备 Supabase 项目
 
-- [客户首页](../index.html) 通过 `get_public_dataset` 和 `lookup_agreement` 获取公开数据和协议价。
-- [管理后台](../assets/admin.js) 使用 `is_admin`、`save_dataset_draft`、`publish_dataset`、`save_agreement_draft`、`publish_agreement`，并访问 `dataset_snapshots`、`customer_agreements`、`audit_logs`、`booking_requests` 和 `booking_containers`。
+船期、市场价、客户协议和管理员登录都放在 Supabase。未配置时，首页使用随站船期，不显示协议号输入框。
+
+1. 新建一个 Supabase 项目，在 SQL Editor 中运行 [云端建表脚本](../database/cloud.sql) 全文。脚本会建好表、函数和权限。更新脚本后可再次运行，数据会保留。以前自建过同名表的项目结构不同，请改用新项目。
+2. 在 Authentication 的 Users 中创建管理员账号，再到 SQL Editor 运行下面的语句，把邮箱换成该账号的邮箱。只有加入这份名单的账号才能维护数据。
+
+   ```sql
+   INSERT INTO sitc_private.admins (user_id) SELECT id FROM auth.users WHERE email = 'name@example.com';
+   ```
+
+3. 将项目的 URL 和 publishable key 填入 [前端配置](../assets/config.js) 的 `supabaseUrl` 和 `supabasePublishableKey`。不要填 secret key。
+4. 打开 `/admin.html?mode=cloud` 登录。新项目会带出随站船期，核对后发布，客户首页才会改用云端数据。
+5. 在「客户协议」录入协议并发布。知道协议号的人都能查到该协议的价格，请使用不容易猜到的编号，不要用客户简称加序号。
+
+两位管理员同时修改时，后保存的一方会看到对方的账号和保存时间，由本人决定是否用自己的内容替换。云端保留最近 100 次保存的船期和运价。
+
+## 反向代理和静态网站
+
+以下两项按需设置，格式有误时服务不会启动。
+
+| 环境变量 | 用途 |
+| --- | --- |
+| `TRUSTED_PROXIES` | HTTPS 反向代理的 IP 地址，例如 `127.0.0.1`。填写后按访客各自的地址限制查询次数。留空时，经代理进来的访客共用一份次数，容易一起被限制。代理需要在 `X-Forwarded-For` 末尾写入访客地址。 |
+| `CORS_ALLOWED_ORIGINS` | 允许调用本服务的静态网站，例如 `https://example.github.io`，不带路径。 |
+
+- **静态网站使用实时查询**　GitHub Pages 只能提供文件，默认隐藏实时查询、船舶动态、提单跟踪和网上订舱。要显示前三项，在静态网站的 [前端配置](../assets/config.js) 中把 `window.SITC_API_BASE_URL` 设为本服务的 HTTPS 地址，并把静态网站的来源加入 `CORS_ALLOWED_ORIGINS`。订舱、iLog 和后台价格接口不接受其他网站的请求。
+- **上传**　服务为一次上传留出 5 分钟，最大的是 35 MB 的 iLog 费用文件。请把代理的请求大小和超时上限设得不低于这两个值，例如 nginx 的 `client_max_body_size 36m` 和 `client_body_timeout 300s`。
+- **页面文件**　服务已压缩页面、脚本和数据，文件没有变化时浏览器不会重新下载，代理无需另设缓存。页面只运行本站自己的脚本，也不能嵌入其他网站。
 
 ## 启动服务与绑定 iLog
 
 1. 在 PostgreSQL 创建应用数据库及应用账户。启动时会执行 [iLog 建表脚本](../database/ilog.sql)，应用账户需能在目标数据库创建并访问对应表。
 2. 从 [环境示例](../.env.example) 创建服务器环境配置，填写数据库连接和 HTTPS 对外地址。为 `ILOG_ENCRYPTION_KEY` 生成一次 32 字节随机密钥并以 Base64 保存。备份数据库时独立备份密钥，使用原密钥恢复才能读取已有凭证。
-3. 设置 Supabase 项目的 URL 和 publishable key，并将相同的公开值填入 `assets/config.js`。iLog 接口通过 `is_admin` 校验管理员权限，并用经 Supabase 核验的用户 UUID 匹配服务端 `sitc_private.ebooking_accounts.owner_id`。部署时需预先关联该用户本人的 e-booking 登录 ID 和订舱地区，未关联时禁止访问配置和回写记录。
+3. 在服务器环境中填写同一个 Supabase 项目的 URL 和 publishable key。iLog 接口通过 `is_admin` 校验管理员权限，并用经 Supabase 核验的用户 UUID 匹配服务端 `sitc_private.ebooking_accounts.owner_id`。部署时需预先关联该用户本人的 e-booking 登录 ID 和订舱地区，未关联时禁止访问配置和回写记录。
 4. 已启用且未绑定个人账号的旧公司配置可提供 API 凭证。首次接入的组织按下表在服务端设置公司凭证。服务器需能访问 `sea.sitc.com` 和 `logistics.sitc.com`。
 5. 用 `npm ci --omit=dev` 安装依赖并运行 `npm start`。在 HTTPS 反向代理下，通过同一域名提供页面和全部 `/api/` 路径。
 6. 在 `/admin.html?mode=cloud#settings` 选择组织，输入该组织的 **iLog 网页账号和密码**，点击「连接并保存」。服务器核验登录、取得操作员 ID，再用公司 API 确认唯一授权组织、测试订舱读取权限。两步均通过才替换原连接。若 iLog 要求二次验证，请先在 iLog 网页完成验证后重试。
@@ -36,6 +61,9 @@
 | 沿用订舱助手的公司配置 | 可将 `ILOG_API_DEFAULTS_FILE` 指向已获授权的 `ilog-api-defaults.js` 绝对路径。服务会作为 CommonJS 模块加载，仅使用可信文件。放在项目和静态发布目录外，不要将其提交到代码库。 |
 | 分别配置公司凭证 | 香港用 `ILOG_HK_CLIENT_ID` 和 `ILOG_HK_CLIENT_SECRET`，泰国、印尼、西马可共用 `ILOG_LOCAL_CLIENT_ID` 和 `ILOG_LOCAL_CLIENT_SECRET`。 |
 | 单独配置本地组织 | 将上述 `LOCAL` 换成 `TH`、`ID` 或 `MY`。单独配置优先于共用配置，环境变量优先于助手文件。 |
+| 授权上海 OFC | 在 `ILOG_SH_EBOOKING_ACCOUNT_IDS` 中填写获授权的 e-booking 账号 UUID，多个用英文逗号隔开。另配上海专用 `ILOG_SH_CLIENT_ID` 和 `ILOG_SH_CLIENT_SECRET` 或受信任的上海专用客户端。上海与香港客户端必须分开。默认不开放上海。 |
+
+单独分发的扩展包不含公司密钥，不能用作服务器默认凭证来源。上海属于 iLog 组织授权，网站的订舱地区和香港费用权限保持原范围。升级前备份 PostgreSQL，启动时会为原有组织字段更新检查约束。
 
 每个 e-booking 账号分别保存所属地区和嘉祥香港的 iLog 连接。即使订舱地区相同，各账号的连接、业务默认值和回写记录也相互独立。切换订舱地区后，原地区的连接仍保留，切回时可继续使用。升级前没有账号归属的连接和回执留在原数据库，不自动分配给当前登录者。单条和批量回写使用与系统设置相同的账号和组织范围。
 

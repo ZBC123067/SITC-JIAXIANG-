@@ -21,7 +21,7 @@
       taskSaved: "已尝试保存", taskStage: "将本票加入任务",
       repeatConfirm: "已核对原回执，客户明确要求使用相同资料另订一票。",
       repeatNotice: number => "同一航次已有相同资料的订舱 " + number + "。如需另订，请单独确认。",
-      duplicateNotice: number => "同一航次的相同资料已有草稿或保存结果待核对 " + number + "。请先到「我的订舱」核实，勿重复提交。",
+      duplicateNotice: number => "同一航次的相同资料已有结果待核对的提交 " + number + "。请先到「我的订舱」核实，勿重复提交。",
       repeatSubmit: "确认另订一票并提交",
       supplement: "补充资料类型", generalFiles: "本票资料", dgExcel: "危险品明细 Excel",
       dgHint: "仅导入危险品明细，按 UN 号匹配。请先核对文件所属订舱，再逐项确认冲突。",
@@ -33,8 +33,7 @@
       unNos: "对应 UN 号", unHelp: "多个四位 UN 号用逗号分隔。", msdsMissing: "请提供对应 UN 号的 MSDS 原件。",
       acceptCurrent: "已核对，保留当前值", checkValue: label => "请核对" + label,
       copyPending: "复制待补清单", copied: "已复制", editedTitle: "请保存修改并重新核对官网表单",
-      saveDraft: "仅保存官网草稿", draftBusy: "正在向 SITC 保存草稿…", draftId: "官网草稿号", siteCreatedAt: "官网创建时间",
-      draftConfirm: "确认在 SITC 官网保存这票草稿？保存后请到「我的订舱」继续处理。本次不会提交订舱申请。",
+      draftId: "官网草稿号", siteCreatedAt: "官网创建时间",
       splitPending: "请先点「识别并加入任务」，再选择要查船期的客户。",
       unread: "资料还未成功识别，请检查内容或清除资料后再查船期。",
       materialMode: "资料导入方式", mergeFiles: "合并为一票", splitFiles: "按客户分票", taskAdd: "识别并加入任务",
@@ -72,7 +71,7 @@
       taskSaved: "Save attempted", taskStage: "Add this booking to tasks",
       repeatConfirm: "I checked the previous receipt and the customer explicitly requested another booking with these details.",
       repeatNotice: number => "An identical booking already exists for this sailing (" + number + "). Confirm an additional booking separately.",
-      duplicateNotice: number => "A draft or unverified attempt already exists for this sailing " + number + ". Check My bookings before proceeding.",
+      duplicateNotice: number => "An unverified submission already exists for this sailing " + number + ". Check My bookings before proceeding.",
       repeatSubmit: "Submit an additional booking",
       supplement: "Supplement type", generalFiles: "Booking details", dgExcel: "Dangerous goods Excel",
       dgHint: "Only dangerous goods details are imported. Check that the file belongs to this booking, then review the matches by UN number.",
@@ -84,8 +83,7 @@
       unNos: "Associated UN numbers", unHelp: "Separate four-digit UN numbers with commas.", msdsMissing: "Supply the MSDS for the corresponding UN number.",
       acceptCurrent: "Verified, keep current value", checkValue: label => "Check " + label,
       copyPending: "Copy missing items", copied: "Copied", editedTitle: "Save your changes and check the SITC form again",
-      saveDraft: "Save SITC draft only", draftBusy: "Saving a draft on SITC…", draftId: "Draft ID", siteCreatedAt: "Created on SITC",
-      draftConfirm: "Save a draft on SITC? Continue in My bookings after saving. This will leave the booking unsubmitted.",
+      draftId: "Draft ID", siteCreatedAt: "Created on SITC",
       splitPending: "Add the separate tasks and load the customer before searching.",
       unread: "Check the unread material or clear it before searching.",
       materialMode: "Import mode", mergeFiles: "One booking", splitFiles: "Separate tasks", taskAdd: "Read and add tasks",
@@ -135,13 +133,12 @@
     let duplicate, readyForRepeat = false;
     const submit = el("Submit");
     const receiptCheck = el("ReceiptCheck");
-    const draftButton = el("Draft");
     const receipts = globalThis.SitcAssistantReceipts;
     const editor = el("Form");
     const banner = el("Banner");
     let locale = "zh";
     let id, filesSelected = [], ready = false, edited = false, busy = false, reading = false, submitting = false, outcome;
-    let snapshotDocument = null, pendingItems = [], siteReady = false, canSaveDraft = false, refill = false;
+    let snapshotDocument = null, pendingItems = [], siteReady = false, refill = false;
     let generation = 0, lastText = "", queued = false, readFailed = false;
     const t = (key, ...args) => {
       const value = copies[locale][key];
@@ -192,8 +189,6 @@
       el("Check").disabled = edited || busy;
       el("Save").hidden = !edited && !refill;
       el("Save").disabled = busy;
-      draftButton.hidden = !canSaveDraft || Boolean(outcome);
-      draftButton.disabled = busy || edited || pendingMaterial();
       receiptCheck.disabled = busy;
       receiptCheck.hidden = !outcome;
       document.getElementById("officialTaskAdd").hidden = !batchMode();
@@ -297,7 +292,9 @@
       const { control, wrap } = ui.field({ id: "officialReview-" + key, path, label: t(key),
         value, options: catalog.choices?.[path], max: 4000, required: requiredSet().has(key),
         rows: multiline.has(key) ? (["commodity", "remark"].includes(key) ? 2 : 3) : 0,
-        kind: key === "packages" ? "integer" : ["grossWeight", "netWeight", "volume"].includes(key) ? "positive" : "",
+        kind: key === "packages" ? "integer" : key === "netWeight" ? "nonnegative"
+          : ["grossWeight", "volume"].includes(key) ? "positive" : "",
+        help: key === "netWeight" ? ui.t("可留空，或填写 0 及以上的公斤数。", "Leave blank or enter zero or more kilograms.") : "",
       });
       control.dataset.reviewField = key;
       return wrap;
@@ -540,7 +537,25 @@
       }
     });
 
+    let currentLegs = [];
+    function renderLegs(legs = currentLegs) {
+      currentLegs = Array.isArray(legs) ? legs : [];
+      const list = el("Legs");
+      list.hidden = currentLegs.length < 2;
+      list.setAttribute("aria-label", ui.t("中转航段", "Connecting legs"));
+      list.replaceChildren(...currentLegs.map(leg => {
+        const item = ui.node("li");
+        const ports = [leg.from, leg.to].filter(Boolean).join(" → ");
+        const dates = [leg.etd && "ETD " + leg.etd, leg.eta && "ETA " + leg.eta].filter(Boolean).join(" · ");
+        item.append(ui.node("strong", "", [ports, leg.vessel].filter(Boolean).join(" · ")));
+        if (dates) item.append(ui.node("span", "", dates));
+        if (leg.estimatedDates) item.append(ui.node("em", "", ui.t("支线日期为推算值，请向船公司确认", "Feeder dates are estimated. Confirm with the carrier.")));
+        return item;
+      }));
+    }
+
     function showSnapshot(snapshot) {
+      if (snapshot.booking) renderLegs(snapshot.booking.legs || []);
       catalog = snapshot.catalog || catalog;
       issues = snapshot.issues || [];
       sources = snapshot.sources || {};
@@ -552,7 +567,6 @@
       repeat.checked = false;
       siteReady = snapshot.readyToSubmit === true || readyForRepeat;
       refill = snapshot.refill === true;
-      canSaveDraft = snapshot.canSaveDraft === true;
       if (snapshot.document) snapshotDocument = snapshot.document;
       attachments.render(snapshot.attachment || {}, snapshotDocument?.cargo?.groups?.dg?.enabled);
       acknowledgement.checked = false;
@@ -581,6 +595,7 @@
         return;
       }
       outcome = output.status || "pending-verification";
+      renderLegs([]);
       submit.hidden = true;
       banner.hidden = true;
       fields.hidden = true;
@@ -614,9 +629,8 @@
       if (!id || busy) return;
       const selected = id;
       busy = true;
-      const saving = action === "submit" || action === "draft";
       const uploading = action === "attachment" && payload.action === "upload";
-      submitting = saving || action === "attachment";
+      submitting = action === "submit" || action === "attachment";
       if (submitting) lockForm(true);
       message.textContent = t(notice);
       controls();
@@ -630,11 +644,11 @@
         }
       } catch (error) {
         if (selected !== id) return;
-        if (saving && (!error.status || error.status >= 500)) {
+        if (action === "submit" && (!error.status || error.status >= 500)) {
           showReceipt({ status: "pending-verification", operation: action });
         } else if (uploading && (!error.status || error.status >= 500)) {
           el("AttachmentUpload").disabled = true;
-          canSaveDraft = ready = siteReady = acknowledgement.checked = false;
+          ready = siteReady = acknowledgement.checked = false;
           message.textContent = t("uploadUnknown");
         } else {
           message.textContent = error.message;
@@ -752,9 +766,6 @@
     });
     el("Save").addEventListener("click", () => run("edit", editedDocument(), "saveBusy", showSnapshot));
     el("Check").addEventListener("click", () => run("review", {}, "reviewBusy", showSnapshot));
-    draftButton.addEventListener("click", () => {
-      if (canSaveDraft && !draftButton.disabled && confirm(t("draftConfirm"))) run("draft", { confirmed: true }, "draftBusy", showReceipt);
-    });
     submit.addEventListener("click", () => {
       if (!submit.disabled) run("submit", { confirmed: true, ...(readyForRepeat && repeat.checked
         ? { repeatOf: duplicate.id, separateConfirmed: true } : {}) }, "submitBusy", showReceipt);
@@ -764,6 +775,7 @@
     function reset() {
       if (submitting) return;
       id = undefined;
+      renderLegs([]);
       supplement.value = "general";
       duplicate = undefined;
       readyForRepeat = repeat.checked = false;
@@ -771,7 +783,6 @@
       siteReady = false;
       edited = false;
       outcome = undefined;
-      canSaveDraft = false;
       refill = false;
       banner.hidden = false;
       fields.hidden = false;
@@ -845,6 +856,7 @@
         locale = language === "en" ? "en" : "zh";
         staticText();
         taskTools.refresh(locale);
+        renderLegs();
         controls();
         if (snapshotDocument && !outcome) {
           attachments.render();

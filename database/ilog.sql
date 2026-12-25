@@ -13,7 +13,7 @@ REVOKE ALL ON TABLE sitc_private.ilog_login_sessions FROM PUBLIC;
 CREATE INDEX IF NOT EXISTS ilog_login_sessions_expiry ON sitc_private.ilog_login_sessions (expires_at);
 
 CREATE TABLE IF NOT EXISTS sitc_private.ilog_connections (
-  region text NOT NULL CONSTRAINT ilog_connections_supported_region CHECK (region IN ('HK', 'TH', 'ID', 'MY')),
+  region text NOT NULL CONSTRAINT ilog_connections_supported_region CHECK (region IN ('HK', 'TH', 'ID', 'MY', 'SH')),
   office_id text NOT NULL CHECK (btrim(office_id) <> ''),
   client_id text NOT NULL CHECK (btrim(client_id) <> ''),
   secret_envelope text NOT NULL CHECK (secret_envelope <> ''),
@@ -38,7 +38,7 @@ ALTER TABLE sitc_private.ilog_connections
 
 CREATE TABLE IF NOT EXISTS sitc_private.ilog_writebacks (
   id uuid PRIMARY KEY,
-  region text NOT NULL CONSTRAINT ilog_writebacks_supported_region CHECK (region IN ('HK', 'TH', 'ID', 'MY')),
+  region text NOT NULL CONSTRAINT ilog_writebacks_supported_region CHECK (region IN ('HK', 'TH', 'ID', 'MY', 'SH')),
   office_id text NOT NULL CHECK (btrim(office_id) <> ''),
   booking_no text NOT NULL CHECK (btrim(booking_no) <> ''),
   master_bl_no text NOT NULL CHECK (btrim(master_bl_no) <> ''),
@@ -66,20 +66,24 @@ ALTER TABLE sitc_private.ilog_writebacks
   ADD COLUMN IF NOT EXISTS si_state text CHECK (si_state IN ('submitting', 'submitted', 'uncertain', 'rejected')),
   ADD COLUMN IF NOT EXISTS si_digest text CHECK (si_digest ~ '^[0-9a-f]{64}$');
 
--- Replace only the original two-region checks. Avoid rescanning receipt history on every startup.
+-- Upgrade both earlier constraint names once. No stored connections or receipts are replaced.
 DO $$
 BEGIN
   IF EXISTS (SELECT FROM pg_constraint WHERE conrelid = 'sitc_private.ilog_connections'::regclass
-             AND conname = 'ilog_connections_region_check') THEN
+             AND (conname = 'ilog_connections_region_check' OR
+               (conname = 'ilog_connections_supported_region' AND pg_get_constraintdef(oid) NOT LIKE '%''SH''%'))) THEN
     ALTER TABLE sitc_private.ilog_connections
-      DROP CONSTRAINT ilog_connections_region_check,
-      ADD CONSTRAINT ilog_connections_supported_region CHECK (region IN ('HK', 'TH', 'ID', 'MY'));
+      DROP CONSTRAINT IF EXISTS ilog_connections_region_check,
+      DROP CONSTRAINT IF EXISTS ilog_connections_supported_region,
+      ADD CONSTRAINT ilog_connections_supported_region CHECK (region IN ('HK', 'TH', 'ID', 'MY', 'SH'));
   END IF;
   IF EXISTS (SELECT FROM pg_constraint WHERE conrelid = 'sitc_private.ilog_writebacks'::regclass
-             AND conname = 'ilog_writebacks_region_check') THEN
+             AND (conname = 'ilog_writebacks_region_check' OR
+               (conname = 'ilog_writebacks_supported_region' AND pg_get_constraintdef(oid) NOT LIKE '%''SH''%'))) THEN
     ALTER TABLE sitc_private.ilog_writebacks
-      DROP CONSTRAINT ilog_writebacks_region_check,
-      ADD CONSTRAINT ilog_writebacks_supported_region CHECK (region IN ('HK', 'TH', 'ID', 'MY'));
+      DROP CONSTRAINT IF EXISTS ilog_writebacks_region_check,
+      DROP CONSTRAINT IF EXISTS ilog_writebacks_supported_region,
+      ADD CONSTRAINT ilog_writebacks_supported_region CHECK (region IN ('HK', 'TH', 'ID', 'MY', 'SH'));
   END IF;
 END $$;
 
@@ -90,7 +94,7 @@ CREATE TABLE IF NOT EXISTS sitc_private.ebooking_accounts (
   owner_id text NOT NULL CHECK (btrim(owner_id) <> ''),
   sitc_login_id text NOT NULL UNIQUE CHECK (sitc_login_id ~ '^[A-Z0-9][A-Z0-9._@-]{1,63}$'),
   display_name text NOT NULL DEFAULT '' CHECK (length(display_name) <= 40),
-  region text NOT NULL CHECK (region IN ('TH', 'ID', 'MY')),
+  region text CHECK (region IN ('TH', 'ID', 'MY')),
   revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
   last_signed_in_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -99,6 +103,16 @@ CREATE TABLE IF NOT EXISTS sitc_private.ebooking_accounts (
 
 CREATE INDEX IF NOT EXISTS ebooking_accounts_owner_idx
   ON sitc_private.ebooking_accounts (owner_id, created_at);
+
+-- Registration no longer asks for a booking region: it is chosen after sign-in, so a new account may have none yet.
+-- Checked first, so a database that already allows it is left untouched on later startups.
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = 'sitc_private.ebooking_accounts'::regclass
+             AND attname = 'region' AND attnotnull) THEN
+    ALTER TABLE sitc_private.ebooking_accounts ALTER COLUMN region DROP NOT NULL;
+  END IF;
+END $$;
 
 REVOKE ALL ON TABLE sitc_private.ebooking_accounts FROM PUBLIC;
 

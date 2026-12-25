@@ -11,7 +11,9 @@
       range: "查询范围", week1: "1 周内", week2: "2 周内", week3: "3 周内", week4: "4 周内",
       sitcPage: "SITC 页面", resultsTitle: "船期查询结果", resultsCount: count => `选择一个可订航次（${count} 条）`,
       backToQuery: "返回查询条件", backToResults: "返回船期查询结果",
-      regionTH: "泰国", regionID: "印尼", regionMY: "西马", continueReview: "继续核对资料",
+      regionTH: "泰国", regionID: "印尼", regionMY: "西马", regionMissing: "未选择订舱地区",
+      regionMissingHint: "该账号尚未选择订舱地区，暂时不能查舱和读取客户资料。", chooseRegion: "去选择订舱地区",
+      continueReview: "继续核对资料",
       receiptPortRequired: "请填写接货地 POR。",
       copy: "复制查询条件", continue: "查官网舱位", close: "关闭", cancel: "取消", back: "返回",
       accountLegend: "订舱账号", accountMissing: "还没有绑定 e-booking 账号，请先在「网上订舱」账号管理中绑定。",
@@ -31,7 +33,10 @@
       logSearch: v => `查船期 ${v.origin} → ${v.destination} · ${v.startDate} 起 ${v.rangeWeeks} 周 · ${v.mode}${v.transit ? ` · POT ${v.transit}` : ""}${v.receiptPort ? ` · POR ${v.receiptPort}` : ""}${v.vessel ? ` · ${v.vessel}` : ""}`,
       viewPage: "查看页面", signinInSite: "请在弹出的 SITC 登录窗口完成登录，完成后自动继续查询。",
       noEbookingAccount: "未绑定 e-booking 账号",
-      assistantUpdate: "本机后台仍在运行旧版助手。请先保存手头的资料，重启本机网站服务后刷新页面，启用分票、附件和回执跟踪。",
+      assistantUpdate: "网页和本机订舱助手版本不一致。请保存资料，重启本机网站服务后刷新页面。",
+      firstLeg: "仅首程有舱，全程待核对",
+      checkTransfer: "复核中转航段",
+      transferPending: "请在已打开的 SITC 原表单核对各段船名、航次及日期，再点击同一航次的「复核中转航段」。",
       originRequired: "请输入起运港。", destinationRequired: "请输入目的港。",
       originRegion: () => {
         const region = globalThis.SitcEbooking?.selectedAccount?.()?.region || "";
@@ -79,7 +84,9 @@
       range: "Search range", week1: "Within 1 week", week2: "Within 2 weeks", week3: "Within 3 weeks", week4: "Within 4 weeks",
       sitcPage: "SITC page", resultsTitle: "Sailing results", resultsCount: count => `Choose a bookable sailing (${count})`,
       backToQuery: "Back to search criteria", backToResults: "Back to sailing results",
-      regionTH: "Thailand", regionID: "Indonesia", regionMY: "West Malaysia", continueReview: "Continue review",
+      regionTH: "Thailand", regionID: "Indonesia", regionMY: "West Malaysia", regionMissing: "No booking region yet",
+      regionMissingHint: "This account has no booking region yet, so sailings and customer details are not available.", chooseRegion: "Choose booking region",
+      continueReview: "Continue review",
       receiptPortRequired: "Enter the place of receipt (POR).",
       copy: "Copy search criteria", continue: "Check SITC space", close: "Close", cancel: "Cancel", back: "Back",
       accountLegend: "Booking account", accountMissing: "No e-booking account is bound yet. Bind one in account management first.",
@@ -99,7 +106,10 @@
       logSearch: v => `Sailing search ${v.origin} → ${v.destination} · from ${v.startDate}, ${v.rangeWeeks} weeks · ${v.mode}${v.transit ? ` · POT ${v.transit}` : ""}${v.receiptPort ? ` · POR ${v.receiptPort}` : ""}${v.vessel ? ` · ${v.vessel}` : ""}`,
       viewPage: "View page", signinInSite: "Complete sign-in in the SITC window that opened. The search continues afterwards.",
       noEbookingAccount: "No e-booking account bound",
-      assistantUpdate: "The local service is still running an earlier version. Save your work, restart the local server and refresh this page to enable booking tasks, attachments and receipt tracking.",
+      assistantUpdate: "The page and local booking assistant versions differ. Save your work, restart the local server and refresh this page.",
+      firstLeg: "Space confirmed on the first leg only. Check the onward legs.",
+      checkTransfer: "Recheck connections",
+      transferPending: "Check each vessel, voyage and date on the open SITC form, then select “Recheck connections” on the same sailing.",
       originRequired: "Enter the port of loading.", destinationRequired: "Enter the port of discharge.",
       originRegion: () => {
         const region = globalThis.SitcEbooking?.selectedAccount?.()?.region || "";
@@ -225,6 +235,8 @@
       const value = copy[locale][key] || copy.zh[key] || "";
       return typeof value === "function" ? value(...args) : value;
     };
+    // A new account may not have chosen its booking region yet.
+    const regionLabel = region => region ? t(`region${region}`) : t("regionMissing");
     const disabledBeforeSubmit = new Map();
     let materialId = "";
     const review = globalThis.SitcAssistantReview.mount({ form, request: callAssistant, lockForm, onMaterial: applyMaterial,
@@ -277,11 +289,12 @@
         form.elements.transport.value = route.mode;
         filled.push(names.mode);
       }
-      if (route.transitPort?.code) {
-        // A POT in the letter is checked against the two legs on the booking form.
+      const viaCodes = (route.transitPorts || [route.transitPort]).map(port => port?.code).filter(Boolean);
+      if (viaCodes.length) {
+        // Letter ports are checked in order on the booking form.
         // Only a manually selected POT narrows the site's sailing list.
         form.elements.transport.value = "transfer";
-        notes.push(t("letterPot", route.transitPort.code));
+        notes.push(t("letterPot", viaCodes.join(" → ")));
       }
       if (route.receiptPort?.code) {
         receiptPort.value = route.receiptPort.code;
@@ -332,10 +345,28 @@
           globalThis.SitcEbooking.selectAccount(item.id);
         });
         const text = document.createElement("span");
-        text.textContent = `${item.sitcLoginId} · ${t(`region${item.region}`)}`;
+        text.textContent = `${item.sitcLoginId} · ${regionLabel(item.region)}`;
         label.append(radio, text);
         return label;
       }));
+    }
+
+    // Searching and customer material follow the account's region. Until one is chosen the service refuses both,
+    // so nothing is requested and one hint leads to the choice.
+    const regionNeeded = () => {
+      const account = globalThis.SitcEbooking?.selectedAccount?.();
+      return assistantEnabled && Boolean(account) && !account.region;
+    };
+
+    function renderRegionNeeded() {
+      const needed = regionNeeded();
+      byId("officialRegionMissing").hidden = !needed;
+      for (const id of ["officialMaterialHint", "officialTaskTools", "officialMaterialImport"]) byId(id).hidden = needed;
+      if (!review.locked) byId("openOfficialPortal").disabled = needed;
+    }
+
+    function loadTasks() {
+      if (assistantEnabled && !regionNeeded()) review.loadTasks();
     }
 
     function clearMaterial() {
@@ -453,15 +484,16 @@
       assistantConnect.textContent = t(assistantConnect.dataset.bookingCopy);
       // Header meta as in the booking assistant: region, then the account used for SITC.
       byId("officialBookingMeta").hidden = !assistantEnabled;
-      byId("officialBookingRegion").textContent = account ? t(`region${account.region}`) : "";
+      byId("officialBookingRegion").textContent = account ? regionLabel(account.region) : "";
       byId("officialEbookingAccount").textContent = account ? account.sitcLoginId : t("noEbookingAccount");
       byId("officialSiteAccount").textContent = account ? globalThis.SitcEbooking.accountName(account) : t("noEbookingAccount");
       byId("officialRangeField").hidden = false;
       renderQueryLog();
       byId("officialBookingExtras").hidden = assistantEnabled;
       byId("officialMaterialSection").hidden = !assistantEnabled;
-      byId("officialAssistantUpdate").hidden = !assistantEnabled || Boolean(assistantVersion);
+      byId("officialAssistantUpdate").hidden = !assistantEnabled || assistantVersion === "0.8.47";
       renderAccountChoice(account);
+      renderRegionNeeded();
       byId("copyOfficialConditions").hidden = assistantEnabled;
       showReceiptPort();
       showStep(step);
@@ -491,7 +523,11 @@
         : next === "results" ? (lastSearch?.available ? t("resultsCount", lastSearch.available) : t("resultsTitle"))
           : selectedBooking?.vessel || t("resultsTitle");
       const route = byId("officialStepRoute");
-      route.textContent = (next === "results" ? lastSearch?.line : next === "review" ? selectedBooking?.line : "") || "";
+      const summary = next === "results" ? lastSearch : next === "review" ? selectedBooking : null;
+      route.textContent = summary ? [
+        `${displayPort(summary.origin)} → ${displayPort(summary.destination)}`,
+        ...(next === "results" ? [summary.range] : [t(summary.mode), `ETD ${summary.etd}`, t("liveSource")]),
+      ].filter(Boolean).join(" · ") : "";
       route.hidden = !route.textContent;
       // Footer as in the booking request drawer: a quiet left button and one main action.
       byId("officialBookingCancel").textContent = t(next === "query" ? "cancel" : "back");
@@ -538,8 +574,9 @@
     // A start date or range changed by hand for this booking is kept.
     function followEtd(etd) {
       const valid = /^\d{4}-\d{2}-\d{2}$/.test(etd || "") && Number.isFinite(Date.parse(`${etd}T00:00:00Z`));
-      const fromEtd = valid && etd >= today();
-      if (!startDateEdited) fields.startDate.value = fromEtd ? etd : today();
+      const today = SitcRates.chinaDay();
+      const fromEtd = valid && etd >= today;
+      if (!startDateEdited) fields.startDate.value = fromEtd ? etd : today;
       if (!rangeEdited) form.elements.rangeWeeks.value = String(fromEtd ? 1 : storedRange());
       return valid;
     }
@@ -568,10 +605,6 @@
         row.textContent = [stamp, text].filter(Boolean).join(" · ");
         return row;
       }));
-    }
-    function today() {
-      const now = new Date();
-      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
     }
 
     function setError(key, issue) {
@@ -681,8 +714,8 @@
         (payload.queriedModes || []).map(mode => t(mode)).join(" → ")].filter(Boolean).join(" · ") : "";
       lastSearch = {
         values,
-        available: localAssistant ? shown.filter(row => row.bookable === true).length : 0,
-        line: [`${displayPort(routeOrigin)} → ${displayPort(routeDestination)}`, range].filter(Boolean).join(" · "),
+        available: localAssistant ? shown.filter(row => row.bookable === true && !row.firstLegOnly).length : 0,
+        origin: routeOrigin, destination: routeDestination, range,
       };
       showStep("results");
       const empty = payload.permissionDenied ? t("noPermission") : t(needle && rows.length ? "noVesselMatch" : "noSailings");
@@ -717,12 +750,13 @@
           via.length ? `${t("via")} ${via.map(displayPort).join(" / ")}` : "",
         ].filter(Boolean).join(" · ");
         const bookable = sailing.bookable === true;
-        const capacity = localAssistant && !bookable ? "assistantNoSpace"
+        const capacity = sailing.firstLegOnly ? "firstLeg" : localAssistant && !bookable ? "assistantNoSpace"
           : sailing.availability === "space-tight" ? "spaceTight" : bookable ? "bookable" : "space";
         const showAvailability = key => {
           const podEta = sailing.podEta && sailing.dischargePort && sailing.dischargePort !== sailing.destination
             ? `${sailing.dischargePort} ETA ${sailing.podEta}` : "";
-          dates.textContent = [podEta, sailing.eta && `${t("eta")} ${sailing.eta}`, t(capacity), key && t(key)].filter(Boolean).join(" · ");
+          const arrival = !sailing.firstLegOnly && sailing.eta ? `${t("eta")} ${sailing.eta}` : "";
+          dates.textContent = [podEta, arrival, t(capacity), key && t(key)].filter(Boolean).join(" · ");
         };
         showAvailability(bookable || localAssistant ? "" : "availabilityUnknown");
         dates.id = `official-availability-${index}`;
@@ -868,11 +902,13 @@
       };
       function show() {
         const term = field.value.trim();
-        if (!term) return hide();
-        renderOptions(query.searchPorts(term, locale));
         clearTimeout(lookupTimer);
         lookup?.abort();
-        if (term.length > 40) return;
+        if (!term) return hide();
+        const known = query.searchPorts(term, locale);
+        renderOptions(known);
+        // The list that comes with this page is SITC's own. Only a port it does not have is looked up on SITC.
+        if (known.length || term.length > 40) return;
         lookupTimer = setTimeout(async () => {
           const controller = new AbortController();
           lookup = controller;
@@ -885,7 +921,7 @@
             payload.ports.forEach(port => livePorts.set(port.code, port));
             if (payload.ports.length) renderOptions(payload.ports);
           } catch {
-            // Keep the previously synchronized SITC dictionary available on slow or offline connections.
+            // The port list that comes with this page stays usable on slow or offline connections.
           }
         }, 240);
       }
@@ -961,7 +997,7 @@
     receiptPort.addEventListener("blur", () => receiptPortValid());
     function goBack() {
       if (review.locked) return;
-      if (review.completed) { clearMaterial(); applyMaterial({}, true); review.loadTasks(); }
+      if (review.completed) { clearMaterial(); applyMaterial({}, true); loadTasks(); }
       else if (step === "review") showStep("results", { focus: true });
       else { resetResults(); byId("officialBookingTitle").focus(); }
     }
@@ -987,7 +1023,7 @@
       if (dialog.open || review.locked) return;
       refresh();
       Object.entries(fields).forEach(([key, field]) => {
-        field.value = key === "startDate" ? today() : "";
+        field.value = key === "startDate" ? SitcRates.chinaDay() : "";
         setError(key);
       });
       form.elements.transport.value = assistantEnabled ? "auto" : "direct";
@@ -1004,7 +1040,7 @@
       result.textContent = "";
       summary.hidden = true;
       dialog.showModal();
-      if (assistantEnabled) review.loadTasks();
+      loadTasks();
       byId("officialBookingTitle").focus();
       showStep("query");
     }
@@ -1015,6 +1051,10 @@
       else goBack();
     });
     byId("officialMaterialClear").addEventListener("click", () => { clearMaterial(); applyMaterial({}, true); });
+    byId("officialChooseRegion").addEventListener("click", async () => {
+      await globalThis.SitcEbooking.chooseRegion();
+      if (dialog.open && !regionNeeded()) byId("officialBookingTitle").focus();
+    });
     dialog.addEventListener("cancel", event => { if (review.locked) event.preventDefault(); });
     dialog.addEventListener("close", () => {
       review.closeSensitive();
@@ -1105,15 +1145,17 @@
       try {
         return await callAssistant("search", input, signal);
       } catch (error) {
-        if (error.code !== "assistant-login-required") throw error;
+        if (!["assistant-login-required", "assistant-verification-required"].includes(error.code)) throw error;
+        if (globalThis.SitcEbooking?.selectedAccount?.()) {
+          status.textContent = t("signinInSite");
+          const signedIn = await globalThis.SitcEbooking.openViewer("signin");
+          signal.throwIfAborted();
+          // Without a sign-in the search would only get the same answer again.
+          if (!signedIn) throw error;
+          return callAssistant("search", input, signal);
+        }
       }
-      if (globalThis.SitcEbooking?.selectedAccount?.()) {
-        status.textContent = t("signinInSite");
-        await globalThis.SitcEbooking.openViewer("signin");
-        signal.throwIfAborted();
-      } else {
-        await callAssistant("connect", {}, signal);
-      }
+      await callAssistant("connect", {}, signal);
       status.textContent = t("waitingSignin");
       const until = Date.now() + 120000;
       while (Date.now() < until) {
@@ -1138,7 +1180,7 @@
       });
       const controller = new AbortController();
       activeSearch = controller;
-      lastSearch = { available: 0, line: `${displayPort(values.origin)} → ${displayPort(values.destination)} · ${values.startDate}` };
+      lastSearch = { available: 0, origin: values.origin, destination: values.destination, range: values.startDate };
       showStep("results", { focus: true });
       results.setAttribute("aria-busy", "true");
       status.textContent = t("loading");
@@ -1188,9 +1230,10 @@
         const origin = booking.pol || sailing.origin;
         const destination = booking.del || booking.pod || sailing.destination;
         const mode = booking.mode || sailing.mode;
-        selectedBooking = { ...sailing, origin, destination, mode, vessel: booking.vessel,
+        selectedBooking = { ...sailing, origin, destination, mode, vessel: booking.vessel, firstLegOnly: false,
           etd: booking.etd, eta: booking.eta, receiptPort: booking.por || sailing.receiptPort,
-          line: [`${displayPort(origin)} → ${displayPort(destination)}`, t(mode), `ETD ${booking.etd}`, t("liveSource")].join(" · ") };
+          // The form follows the letter, which may change ships at another port than the listed service.
+          ...(booking.legs?.length > 1 ? { viaCodes: booking.legs.slice(0, -1).map(leg => leg.to) } : {}) };
         for (const button of sailings.querySelectorAll("[data-sailing-id]")) {
           button.textContent = t(button.dataset.sailingId === id ? "continueReview" : "assistantChoose");
         }
@@ -1201,6 +1244,11 @@
         // Only refresh the list. Never retry a form change, upload or submission.
         if (error.code === "assistant-refresh-required" && !preparedId && lastSearch?.values) {
           await searchWithAssistant(lastSearch.values, true);
+        } else if (error.code === "assistant-check-transfer") {
+          assistantFeedback.textContent = [error.message, t("transferPending")].filter(Boolean).join(" ");
+          for (const button of sailings.querySelectorAll("[data-sailing-id]")) {
+            if (button.dataset.sailingId === id) button.textContent = t("checkTransfer");
+          }
         } else assistantFeedback.textContent = error.message || t("assistantUnavailable");
       } finally {
         if (activePreparation === controller) activePreparation = null;
@@ -1213,7 +1261,7 @@
       importCriteria = { ...values, rangeWeeks };
       const controller = new AbortController();
       activeSearch = controller;
-      lastSearch = { available: 0, line: `${displayPort(values.origin)} → ${displayPort(values.destination)} · ${values.startDate}` };
+      lastSearch = { available: 0, origin: values.origin, destination: values.destination, range: values.startDate };
       showStep("results", { focus: true });
       results.setAttribute("aria-busy", "true");
       status.textContent = t("loading");
@@ -1299,19 +1347,22 @@
         byId("officialAutoMode").hidden = false;
         if (dialog.open && step === "query" && !materialId && form.elements.transport.value === "direct") form.elements.transport.value = "auto";
         refresh();
-        if (dialog.open) review.loadTasks();
+        if (dialog.open) loadTasks();
       }).catch(() => {});
-    let activeAccount = "";
+    let activeAccount;
     document.addEventListener("sitc-ebooking-account", event => {
-      const account = event.detail?.account;
-      const key = account ? account.id + "/" + account.region : "";
-      if (key === activeAccount) return;
-      activeAccount = key;
+      const { id, region } = event.detail?.account || {};
+      const previous = activeAccount;
+      if (id === previous?.id && region === previous?.region) return;
+      activeAccount = { id, region };
       review.resetTasks();
-      clearMaterial();
-      if (!review.locked) applyMaterial({}, true);
+      // Choosing the missing region keeps the search already typed: no material was read without one.
+      if (!id || id !== previous?.id || previous.region) {
+        clearMaterial();
+        if (!review.locked) applyMaterial({}, true);
+      }
       refresh();
-      if (dialog.open && assistantEnabled) review.loadTasks();
+      if (dialog.open) loadTasks();
     });
     const instance = {
       refresh,

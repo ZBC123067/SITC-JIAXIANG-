@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-title" content="SITC JIAXIANG 订舱" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="format-detection" content="telephone=no" />
-  <meta name="sitc-build" content="V18.1.0" />
+  <meta name="sitc-build" content="V18.2.0" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="./assets/icons/icon-192.png" />
@@ -32,14 +32,20 @@
     window.SITC_CLOUD_CONFIG = window.SITC_CLOUD_CONFIG || {
       supabaseUrl: "https://YOUR_PROJECT.supabase.co",
       supabasePublishableKey: "YOUR_PUBLISHABLE_KEY",
-      adminPath: "./admin.html",
-      bookingFunctionName: "submit-booking"
+      adminPath: "./admin.html"
     };
     window.SITC_MAP_CONFIG = window.SITC_MAP_CONFIG || {
       cartoApiKey: ""
     };
   </script>
   <script src="./assets/config.js"></script>
+  <script>
+    // GitHub Pages only delivers files. Entries that need the Node service stay hidden there until
+    // config.js names the address of one.
+    if (!window.SITC_API_BASE_URL && (location.protocol === "file:" || location.hostname.endsWith(".github.io"))) {
+      document.documentElement.dataset.service = document.documentElement.dataset.booking = "none";
+    }
+  </script>
 
   <style>
     :root{
@@ -90,15 +96,6 @@
       outline-offset:2px;
     }
     .hidden{display:none!important}
-    .cloud-badge{
-      position:absolute;z-index:910;left:50%;top:82px;transform:translateX(-50%);
-      display:flex;align-items:center;gap:7px;padding:7px 11px;border:1px solid var(--line);border-radius:999px;
-      color:var(--muted);background:var(--glass);box-shadow:var(--shadow-soft);backdrop-filter:blur(18px);
-      font-size:var(--text-caption);font-weight:var(--weight-medium);pointer-events:none
-    }
-    .cloud-badge i{width:7px;height:7px;border-radius:50%;background:var(--orange);box-shadow:0 0 0 4px color-mix(in srgb,var(--orange) 12%,transparent)}
-    .cloud-badge.online i{background:var(--green);box-shadow:0 0 0 4px color-mix(in srgb,var(--green) 12%,transparent)}
-    .cloud-badge.error i{background:var(--red);box-shadow:0 0 0 4px color-mix(in srgb,var(--red) 12%,transparent)}
     .app{position:relative;width:100%;height:100%;background:var(--bg)}
     #map{
       --map-water:#b4d5e3;
@@ -353,6 +350,7 @@
       stroke-linecap:round;stroke-linejoin:round
     }
     .query-options .compact-shell{width:100%}
+    .query-options:has(#agreementField[hidden]){grid-template-columns:1fr}
     .agreement-shell{position:relative}
     .agreement-clear{
       position:absolute;inset-inline-end:1px;top:50%;transform:translateY(-50%);
@@ -574,7 +572,6 @@
     .sailing-table th,.container-table th{padding:8px 7px;color:#fff;background:#0898df;text-align:left;white-space:nowrap}
     .sailing-table td,.container-table td{padding:8px 7px;border-top:1px solid var(--line);background:color-mix(in srgb,var(--glass-strong) 72%,transparent);vertical-align:top}
     .sailing-table td.actual{color:var(--red)}
-    .table-wrap{overflow:auto;border-radius:14px}
     .sailing-table,.container-table{min-width:760px}
     .sailing-table td,.container-table td:not(.status){white-space:nowrap}
     .container-table td.status{color:var(--blue)}
@@ -587,72 +584,11 @@
     .track-leg-head span{color:var(--muted);font-size:var(--text-note)}
     .track-leg p{margin:5px 0 0;color:var(--muted);font-size:var(--text-note);line-height:var(--leading-tight)}
 
-    .floating-card{
-      position:absolute;z-index:900;right:18px;top:88px;width:min(420px,calc(100% - 36px));
-      padding:19px;border:1px solid var(--line);border-radius:26px;
-      background:var(--glass);box-shadow:var(--shadow);
-      backdrop-filter:saturate(180%) blur(28px);-webkit-backdrop-filter:saturate(180%) blur(28px);
-      opacity:0;pointer-events:none;transform:translateX(calc(100% + 45px)) scale(.97);
-      transition:opacity .38s cubic-bezier(.2,.8,.2,1),transform .38s cubic-bezier(.2,.8,.2,1)
-    }
-    .floating-card.show{opacity:1;pointer-events:auto;transform:translateX(0) scale(1)}
-    .float-head{display:flex;justify-content:space-between;gap:14px}
-    .float-head>div{min-width:0}
-    .float-kicker{color:color-mix(in srgb,var(--orange) 55%,var(--text));font-size:var(--text-note);font-weight:var(--weight-semibold)}
-    .floating-card h2{
-      margin:6px 0 4px;
-      overflow-wrap:anywhere
-    }
-    .float-sub{margin:0;color:var(--muted);font-size:var(--text-note);line-height:var(--leading-tight)}
     .close-btn{
       width:34px;height:34px;display:grid;place-items:center;flex:0 0 auto;border:1px solid var(--line);
       border-radius:50%;background:var(--glass-strong)
     }
     .close-btn svg{width:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
-    .price-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:15px}
-    .price-grid[hidden]{display:none}
-    .price-box{
-      min-height:77px;display:flex;flex-direction:column;justify-content:space-between;padding:12px;
-      border:1px solid var(--line);border-radius:17px;
-      background:color-mix(in srgb,var(--glass-strong) 77%,transparent)
-    }
-    .price-box span{color:var(--muted);font-size:var(--text-note);font-weight:var(--weight-medium)}
-    .price-box strong{font-size:var(--text-section);font-variant-numeric:tabular-nums}
-    .rate-terms{
-      display:grid;grid-template-columns:34px 1fr;gap:10px;align-items:start;
-      margin-top:10px;padding:12px;border:1px solid color-mix(in srgb,var(--blue) 24%,var(--line));
-      border-radius:17px;background:
-        linear-gradient(135deg,color-mix(in srgb,var(--blue) 10%,transparent),color-mix(in srgb,var(--blue) 4%,transparent))
-    }
-    .rate-terms-icon{
-      width:34px;height:34px;display:grid;place-items:center;border-radius:11px;
-      color:var(--blue);background:color-mix(in srgb,var(--blue) 12%,var(--surface))
-    }
-    .rate-terms-icon svg{
-      width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;
-      stroke-linecap:round;stroke-linejoin:round
-    }
-    .rate-terms-copy{min-width:0}
-    .rate-terms-copy span{
-      display:block;margin-bottom:4px;color:color-mix(in srgb,var(--blue) 70%,var(--text));font-size:var(--text-note);font-weight:var(--weight-medium)
-    }
-    .price-note{
-      display:block;margin:0;color:var(--text);font-size:var(--text-label);font-weight:var(--weight-medium);
-      line-height:var(--leading-body);overflow-wrap:anywhere
-    }
-    .float-route{
-      margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:17px;
-      background:color-mix(in srgb,var(--glass-strong) 72%,transparent)
-    }
-    .float-section-label{
-      display:block;margin-bottom:7px;color:var(--muted);font-size:var(--text-note);font-weight:var(--weight-medium)
-    }
-    .float-route strong{display:block;font-size:var(--text-body);line-height:var(--leading-tight);overflow-wrap:anywhere}
-    .float-route p{margin:5px 0 0;color:var(--muted);font-size:var(--text-note);line-height:var(--leading-body);overflow-wrap:anywhere}
-    .float-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}
-    .copy-btn,.fit-btn{min-height:48px;border-radius:16px;font-size:var(--text-label);font-weight:var(--weight-semibold)}
-    .copy-btn{border:1px solid var(--line);background:var(--glass-strong)}
-    .fit-btn{border:0;color:#fff;background:linear-gradient(180deg,#2696ff,var(--blue))}
 
     .map-tools{position:absolute;z-index:850;right:18px;bottom:106px;display:grid;gap:8px}
     .map-tool{
@@ -676,47 +612,13 @@
     }
     .toast.show{opacity:1;transform:translate(-50%,0) scale(1)}
 
-    .modal{
-      position:absolute;z-index:2600;inset:0;display:none;place-items:center;padding:20px;background:rgba(0,0,0,.33);backdrop-filter:blur(9px)
-    }
-    .modal.show{display:grid}
-    .modal-card{
-      width:min(820px,100%);max-height:88vh;overflow:auto;padding:20px;border:1px solid var(--line);
-      border-radius:28px;background:var(--glass-strong);box-shadow:0 32px 110px rgba(0,0,0,.34)
-    }
-    .modal-head{display:flex;justify-content:space-between;gap:14px}
-    .modal-head h2{margin:0}
-    .modal-head p{margin:5px 0 0;color:var(--muted);font-size:var(--text-note)}
-    .admin-note{
-      margin-top:12px;padding:11px;border:1px solid color-mix(in srgb,var(--orange) 30%,var(--line));
-      border-radius:14px;color:var(--muted);background:color-mix(in srgb,var(--orange) 8%,transparent);font-size:var(--text-note);line-height:var(--leading-body)
-    }
-    .admin-section-title{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:16px 2px 8px}
-    .admin-section-title strong{font-size:var(--text-body)}
-    .admin-section-title span{color:var(--muted);font-size:var(--text-note)}
-    .agreement-table{width:100%;margin-top:0;border-collapse:separate;border-spacing:0;overflow:hidden;border:1px solid var(--line);border-radius:16px;font-size:var(--text-note)}
-
-    .agreement-table th{white-space:nowrap}
-    .agreement-table .matrix-rate-input{min-width:82px;text-align:center;font-variant-numeric:tabular-nums}
-    .agreement-table .agreement-code-input{min-width:118px}
-    .agreement-table .agreement-customer-input{min-width:90px}
     .empty-schedule-card{
       padding:18px;border:1px dashed color-mix(in srgb,var(--blue) 32%,var(--line));
       border-radius:18px;text-align:center;background:color-mix(in srgb,var(--blue) 5%,transparent)
     }
     .empty-schedule-card strong{display:block;font-size:var(--text-label)}
     .empty-schedule-card p{margin:6px 0 0;color:var(--muted);font-size:var(--text-note);line-height:var(--leading-body)}
-
-    .agreement-table th{padding:9px;color:var(--muted);background:color-mix(in srgb,var(--bg) 70%,transparent);text-align:left}
-    .agreement-table td{padding:7px;border-top:1px solid var(--line)}
-    .agreement-table input,.agreement-table select{
-      width:100%;min-height:36px;padding:0 8px;border:1px solid var(--line);border-radius:10px;color:var(--text);background:var(--surface);font-size:var(--text-input)
-    }
-    .remove-row{width:34px;height:34px;border:1px solid var(--line);border-radius:10px;color:var(--red);background:var(--surface)}
-    .modal-actions{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-top:13px}
-    .modal-actions-left,.modal-actions-right{display:flex;flex-wrap:wrap;gap:8px}
-    .admin-btn{min-height:42px;padding:0 13px;border:1px solid var(--line);border-radius:13px;background:var(--surface);font-size:var(--text-label);font-weight:var(--weight-semibold)}
-    .admin-btn.primary-admin{border:0;color:#fff;background:var(--blue)}
+    .empty-schedule-card button{min-height:44px;margin-top:12px}
 
     .port-marker{position:relative;width:18px;height:18px;cursor:pointer;pointer-events:auto}
     .port-marker::before{
@@ -757,7 +659,6 @@
 
     @media(max-width:1180px){
       .route-status{display:none}
-      .floating-card{top:auto;bottom:14px}
     }
     @media(max-width:840px){
       .topbar{top:max(8px,env(safe-area-inset-top));left:8px;right:8px;min-height:55px;border-radius:18px}
@@ -769,12 +670,6 @@
       .workspace-head{padding:13px 14px 9px}
       .workspace h1{margin:7px 0 2px}
       .workspace-body{padding:10px}
-      .floating-card{
-        right:8px;bottom:max(8px,env(safe-area-inset-bottom));left:8px;width:auto;
-        max-height:54vh;overflow:auto;padding:15px;border-radius:23px;
-        transform:translateY(calc(100% + 45px)) scale(.98)
-      }
-      .floating-card.show{transform:translateY(0) scale(1)}
       .map-tools{right:10px;bottom:82px}
       .leaflet-control-zoom{margin-right:10px!important;margin-bottom:82px!important}
       .leaflet-control-attribution{display:none}
@@ -825,11 +720,6 @@
     html:not([data-theme="dark"]) .workspace-body{
       background:linear-gradient(180deg,rgba(225,238,246,.54),rgba(244,249,252,.82));
     }
-    html:not([data-theme="dark"]) .floating-card{
-      background:rgba(255,251,244,.96);
-      border-color:rgba(155,111,42,.22);
-      box-shadow:0 24px 72px rgba(83,61,25,.18);
-    }
     html:not([data-theme="dark"]) .schedule-query-card,
     html:not([data-theme="dark"]) .schedule-card{
       background:rgba(255,255,255,.94);
@@ -841,14 +731,18 @@
     html[data-theme="dark"] .workspace-body{
       background:linear-gradient(180deg,rgba(18,28,36,.72),rgba(8,12,16,.82));
     }
-    html[data-theme="dark"] .floating-card{
-      background:rgba(30,25,20,.94);
-      border-color:rgba(255,174,69,.20);
-    }
 
     .agreement-state.is-hidden{display:none!important}
 
-    .schedule-source{margin:0 0 10px;color:var(--muted);font-size:var(--text-note)}
+    .schedule-source{margin:0 0 10px;color:var(--muted);font-size:var(--text-note);line-height:var(--leading-body)}
+    .test-data-note{
+      display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:8px 8px 8px 14px;
+      border:1px solid color-mix(in srgb,var(--orange) 40%,var(--line));border-radius:14px;
+      background:color-mix(in srgb,var(--orange) 9%,var(--surface))
+    }
+    .test-data-note p{flex:1;min-width:0;margin:0;font-size:var(--text-note);line-height:var(--leading-body)}
+    .test-data-note button{flex:none;min-height:44px}
+    .test-data-note[hidden],html[data-service="none"] [data-needs="service"],html[data-booking="none"] [data-needs="booking"]{display:none!important}
     .schedule-vessel{color:var(--text);font-weight:var(--weight-semibold);font-size:var(--text-body)}
     .schedule-meta .schedule-vessel{flex:1;min-width:0}
     .timeline-stop p:empty{display:none}
@@ -1141,12 +1035,6 @@
   .booking-row-price{grid-column:1/-1;grid-row:2;text-align:left}
 }
   </style>
-  <style id="sitc-booking-launch-polish">
-    #officialBookingAction[hidden] + .booking-launch-button{
-      background:linear-gradient(180deg,#ffb12c,#ff9100)!important;
-      box-shadow:0 12px 28px rgba(255,145,0,.25)!important;
-    }
-</style>
   <style id="sitc-account-inline-styles">
 .customer-account-button{min-width:40px;height:40px;display:flex;align-items:center;justify-content:center;gap:7px;padding:0 11px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.42);backdrop-filter:blur(18px);font-size:var(--text-label);font-weight:var(--weight-medium);transition:.2s ease}
 .customer-account-button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -1451,9 +1339,9 @@
   }
 }
   </style>
-  <link rel="stylesheet" href="./assets/mobile-v2.css?v=18.11" />
-  <link rel="stylesheet" href="./assets/online-booking.css?v=26" />
-  <link rel="stylesheet" href="./assets/ebooking.css?v=8" />
+  <link rel="stylesheet" href="./assets/mobile-v2.css?v=18.13" />
+  <link rel="stylesheet" href="./assets/online-booking.css?v=29" />
+  <link rel="stylesheet" href="./assets/ebooking.css?v=10" />
   <style id="mobileEmergencyLayout">
     /* Built-in mobile fallback: prevents the desktop map layout appearing when an old CSS/JS file is cached. */
     @media (max-width:840px), (pointer:coarse) and (hover:none) and (max-width:1180px){
@@ -1474,7 +1362,6 @@
       .schedule-query-card,.query-card,.tracking-batch-card{width:100%!important;max-width:100%!important;box-sizing:border-box!important}
       .route-stack,.route-field,.compact-field,.compact-shell,.tracking-batch-input{max-width:100%!important;box-sizing:border-box!important}
       .sailing-table,.container-table{min-width:760px!important}
-      .table-wrap{max-width:100%!important;overflow:auto!important;-webkit-overflow-scrolling:touch!important}
       html:not(.sitc-v2-ready) .topbar{
         display:flex!important;position:fixed!important;z-index:2300!important;align-items:center!important;justify-content:space-between!important;
         top:env(safe-area-inset-top)!important;right:0!important;left:0!important;
@@ -1498,11 +1385,11 @@
       .workspace-body{padding-inline:10px!important}
     }
 </style>
-  <link rel="stylesheet" href="./assets/homepage.css?v=4" />
+  <link rel="stylesheet" href="./assets/homepage.css?v=5" />
   <link rel="stylesheet" href="./assets/rate-display.css?v=1" />
   <link rel="stylesheet" href="./assets/rate-quote.css?v=1" />
   <link rel="stylesheet" href="./assets/live.css?v=1" />
-  <link rel="modulepreload" href="./assets/live-ui.js?v=1" />
+  <link rel="modulepreload" href="./assets/live-ui.js?v=3" />
 </head>
 <body>
   <main class="app">
@@ -1516,8 +1403,8 @@
 
       <nav class="nav-tabs" aria-label="功能切换">
         <button class="nav-tab active" type="button" data-view="schedule" data-i18n="scheduleTab" aria-pressed="true">船期与运价</button>
-        <button class="nav-tab" type="button" data-view="vessel" data-i18n="vesselTab" aria-pressed="false">船舶动态</button>
-        <button class="nav-tab" type="button" data-view="tracking" data-i18n="trackingTab" aria-pressed="false">提单跟踪</button>
+        <button class="nav-tab" type="button" data-view="vessel" data-needs="service" data-i18n="vesselTab" aria-pressed="false">船舶动态</button>
+        <button class="nav-tab" type="button" data-view="tracking" data-needs="service" data-i18n="trackingTab" aria-pressed="false">提单跟踪</button>
       </nav>
 
       <div class="top-actions">
@@ -1525,7 +1412,7 @@
           <span class="customer-account-status-dot" aria-hidden="true"></span>
           <span id="customerAccountLabel" data-i18n="customerLogin">客户登录</span>
         </button>
-        <button class="customer-account-button ebooking-launch" id="ebookingButton" type="button" aria-haspopup="dialog" aria-label="网上订舱" data-eb-label="launch">
+        <button class="customer-account-button ebooking-launch" id="ebookingButton" type="button" data-needs="booking" aria-haspopup="dialog" aria-label="网上订舱" data-eb-label="launch">
           <span data-eb-copy="launch">网上订舱</span>
         </button>
         <button class="customer-account-button ebooking-launch" id="ilogWritebackButton" type="button" aria-haspopup="dialog">
@@ -1581,14 +1468,7 @@
                 </div>
               </div>
               <div id="customerRegistration" hidden>
-                <fieldset class="official-transport" aria-describedby="customerRegionError">
-                  <legend><span data-i18n="registrationRegion">订舱地区</span> <span class="official-required" aria-hidden="true">*</span></legend>
-                  <label><input type="radio" name="customerRegion" value="TH"><span data-i18n="registrationTH">泰国</span></label>
-                  <label><input type="radio" name="customerRegion" value="ID"><span data-i18n="registrationID">印尼</span></label>
-                  <label><input type="radio" name="customerRegion" value="MY"><span data-i18n="registrationMY">西马</span></label>
-                </fieldset>
-                <p class="customer-field-error" id="customerRegionError" hidden></p>
-                <p class="official-field-help" data-i18n="registrationHelp">首次在本机使用此账号。确认后，将在 SITC 官网验证身份并绑定订舱地区。</p>
+                <p class="official-field-help" data-i18n="registrationHelp">首次在本机使用此账号。确认后，将在 SITC 官网验证身份。登录后在「网上订舱」的「我的 SITC 账号」里选择订舱地区。</p>
               </div>
               <div class="customer-remember-controls">
                 <label class="customer-remember">
@@ -1635,6 +1515,10 @@
           <label><input type="radio" name="schedule-source" value="schedule" checked><span data-i18n="publishedSource">上海发布船期</span></label>
           <label><input type="radio" name="schedule-source" value="live"><span data-i18n="liveSource">SITC 实时查询</span></label>
         </fieldset>
+        <div class="test-data-note" id="testDataNote" role="status" hidden>
+          <p id="testDataText"></p>
+          <button type="button" class="rate-launch" id="clearTestDataButton" data-i18n="clearTestData">清除</button>
+        </div>
         <section class="view active" id="scheduleView">
           <div class="query-card schedule-query-card">
             <form id="scheduleForm">
@@ -1685,7 +1569,7 @@
                   </div>
                 </div>
 
-                <div class="compact-field">
+                <div class="compact-field" id="agreementField">
                   <label for="agreementInput">
                     <svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"/></svg>
                     <span data-i18n="agreementNo">协议号（选填）</span>
@@ -1718,7 +1602,7 @@
               </div>
             </form>
 
-            <section class="official-booking-action" id="mobileOfficialBookingAction" hidden>
+            <section class="official-booking-action" id="mobileOfficialBookingAction" data-needs="booking" hidden>
               <p class="official-booking-route" id="mobileOfficialBookingRoute"></p>
               <button class="official-booking-primary" type="button" id="mobileOfficialBookingButton" aria-haspopup="dialog" data-booking-copy="launch">一键订舱</button>
             </section>
@@ -1759,51 +1643,129 @@
       </div>
     </section>
 
-    <aside class="floating-card" id="floatingCard">
-      <div class="float-head">
-        <div>
-          <div class="float-kicker" id="floatKicker"></div>
-          <h2 id="floatTitle"></h2>
-          <p class="float-sub" id="floatSub"></p>
-        </div>
-        <button class="close-btn" id="closeFloatButton" type="button" aria-label="关闭">
-          <svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></svg>
-        </button>
-      </div>
-      <div class="price-grid" id="floatPriceGrid" hidden>
-        <div class="price-box"><span>20GP OF</span><strong id="floatRate20">—</strong></div>
-        <div class="price-box"><span>40GP OF</span><strong id="floatRate40GP">—</strong></div>
-        <div class="price-box"><span>40HC OF</span><strong id="floatRate40">—</strong></div>
-      </div>
-
-      <div class="rate-terms">
-        <div class="rate-terms-icon">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 5h16v14H4zM8 9h8M8 13h5"/>
-            <path d="m15 16 2 2 4-4"/>
+    <aside class="floating-card" id="floatingCard" aria-labelledby="floatKicker floatTitle">
+      <header class="float-head">
+        <svg class="float-harbour" viewBox="0 0 240 108" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="hullBlue" x2="0" y2="1">
+              <stop stop-color="#1360ad"/><stop offset="1" stop-color="#032f71"/>
+            </linearGradient>
+            <g id="quayCrane" stroke="currentColor" stroke-linejoin="round">
+              <path stroke-width="2.4" d="M0 76 7 46V17h2v29l10 30M-29 42l48-1v4h-48zM2 62h12"/>
+              <path d="M-28 42 7 18l12 23M-12 42 7 18M-20 45v11h4V45M7 46l-5 30m7-30 6 30"/>
+            </g>
+            <pattern id="containerLines" width="3" height="9" patternUnits="userSpaceOnUse">
+              <path stroke="#07396d" stroke-opacity=".25" d="M1 0v9"/>
+            </pattern>
+          </defs>
+          <g color="#a2e1ff" opacity=".46">
+            <path fill="currentColor" d="M36 80v-9h23V59h7v9h18v-5h12V52h6v10h13v-6h20v8h6v-9h7v13h43V56h12v-4h6v9h12V49h8v21h11v13Z"/>
+            <use href="#quayCrane" transform="translate(137 8) scale(.86)"/>
+            <use href="#quayCrane" transform="translate(171 -11) scale(1.16)"/>
+            <use href="#quayCrane" transform="translate(219 22) scale(.73)"/>
+          </g>
+          <path d="M74 22q5-1 7 3 1-5 7-7m-30 14q4-1 6 2 1-4 5-5" stroke="#d0f5ff" stroke-linecap="round" stroke-width="1.5"/>
+          <path fill="#55c6f8" opacity=".7" d="M4 89q45-14 84-10l152-3v32H4Z"/>
+          <path fill="#1582ce" d="m0 90 115-8 125 3v23H0Z"/>
+          <g stroke="#e3f8ff" stroke-width="1.3">
+            <path d="M67 48V31m-5 5h10m-9 5h7m117 26v-9m-3 4h6"/>
+            <path d="M62 43h12v6H62zM56 49h24v7H56zM59 56h18v15H59z" fill="#e5f7ff"/>
+          </g>
+          <path d="M57 51h4v3h-4zm6 0h4v3h-4zm6 0h4v3h-4zm6 0h4v3h-4zM61 59h13v2H61zm0 5h13v2H61z" fill="#0d4d96"/>
+          <path fill="#0a4a92" d="M44 68V56h8v12zM82 69V51h18v18zm59 0V51h18v18z"/>
+          <path fill="#73e3fb" d="M82 68v-8h18v8zm20 0V51h18v17zm39 0v-8h18v8z"/>
+          <path fill="#fff" d="M102 59v-8h18v8zm20 9v-8h17v8zm39 0v-8h17v8z"/>
+          <path fill="#2397df" d="M82 59v-8h18v8zm40 0V42h17v17zm39 0v-8h17v8z"/>
+          <path fill="url(#containerLines)" d="M82 68V51h40v-9h17v9h39v17Z"/>
+          <path fill="url(#hullBlue)" d="M34 68h131l11-4h35l-12 16-8 10H58L43 82Z"/>
+          <path stroke="#d2f3ff" stroke-width="2" d="M34 68h131l11-4h35"/>
+          <path fill="#31ccf6" d="M45 83h118l35-4-7 11H58Z"/>
+          <path stroke="#a1e8ff" stroke-width="2" stroke-dasharray="3 3" d="M55 74h23m104-3h12"/>
+          <path fill="#cdedff" d="M12 88q14-4 36-2l40 3 99-3q12-6 21-4l-8 3 23 1-38 6H59Z"/>
+          <path fill="#1067bc" d="M0 90q34-5 78 1 44 6 95-1t67 1v17H0Z"/>
+          <path stroke="#66d7ff" stroke-linecap="round" stroke-width="1.6" d="M48 94h15m76 2h22m7-1h7m15 3h26m-132 2h32"/>
+          <path fill="#073f90" opacity=".6" d="M0 103q49-7 107 0t133-5v10H0Z"/>
+        </svg>
+        <div class="float-kicker">
+          <svg class="float-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="5" r="3"/><path d="M12 8v13M8 11h8M3 14q1 7 9 7t9-7M2 17l1-3 3 1m12 0 3-1 1 3"/>
           </svg>
+          <span id="floatKicker"></span>
         </div>
-        <div class="rate-terms-copy">
-          <span id="floatRateLabel">运价</span>
-          <strong class="price-note" id="floatPriceNote"></strong>
-        </div>
+        <h2 id="floatTitle"></h2>
+        <p class="float-meta"><span id="floatSub"></span><span id="floatService"></span></p>
+        <button class="close-btn" id="closeFloatButton" type="button" aria-label="关闭船期详情">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </header>
+
+      <div class="float-body" id="floatBody">
+        <section class="float-route" id="floatRoute" hidden>
+          <div class="float-dates">
+            <div><span data-i18n="sailingDeparture">预计离港 ETD</span><time id="floatEtd"></time></div>
+            <div class="float-duration"><span id="floatDays"></span><i aria-hidden="true"></i></div>
+            <div><span data-i18n="sailingArrival">预计抵港 ETA</span><time id="floatEta"></time></div>
+          </div>
+          <div class="float-voyage">
+            <svg class="float-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 18 2 12l10-3 10 3-3 6M5 11V6h14v5M9 6V3h6v3m-3 3v7M2 20q2 2 5 0 2.5-2 5 0t5 0q3-2 5 0"/>
+            </svg>
+            <strong id="floatVessel"></strong>
+          </div>
+          <div class="float-stops">
+            <svg class="float-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/>
+            </svg>
+            <span id="floatRouteText"></span>
+          </div>
+        </section>
+
+        <section class="float-fare" aria-labelledby="floatRateLabel">
+          <div class="rate-terms">
+            <svg class="float-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 4h18v16H3zM7 9h10M7 14h4m3 1 2 2 4-5"/>
+            </svg>
+            <div>
+              <span id="floatRateLabel">运价</span>
+              <strong id="floatPriceNote"></strong>
+            </div>
+          </div>
+          <div class="price-grid" id="floatPriceGrid" hidden>
+            <div class="price-box"><span>20GP OF</span><strong id="floatRate20">—</strong></div>
+            <div class="price-box"><span>40GP OF</span><strong id="floatRate40GP">—</strong></div>
+            <div class="price-box"><span>40HC OF</span><strong id="floatRate40">—</strong></div>
+          </div>
+        </section>
       </div>
 
-      <div class="float-route">
-        <span class="float-section-label" data-i18n="schedulePlan">船期方案</span>
-        <strong id="floatVessel"></strong>
-        <p id="floatRouteText"></p>
-      </div>
-      <section class="official-booking-action" id="officialBookingAction" hidden>
+      <section class="official-booking-action" id="officialBookingAction" data-needs="booking" hidden>
         <p class="official-booking-route" id="officialBookingRoute"></p>
-        <button class="official-booking-primary" type="button" id="officialBookingButton" aria-haspopup="dialog" data-booking-copy="launch">一键订舱</button>
+        <button class="official-booking-primary" type="button" id="officialBookingButton" aria-haspopup="dialog">
+          <svg class="float-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M9 15l2 2 4-4"/>
+          </svg>
+          <span data-booking-copy="launch">一键订舱</span>
+        </button>
       </section>
-      <button class="booking-launch-button" id="bookingButton" type="button" aria-haspopup="dialog" disabled>
+      <button class="official-booking-secondary" id="bookingButton" type="button" aria-haspopup="dialog" disabled>
+        <svg class="float-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="5" y="2" width="14" height="20" rx="2"/><path d="M9 6h6M9 10h.3m2.7 0h.3m2.7 0h.3M9 14h.3m2.7 0h.3m2.7 0h.3M9 18h.3m2.7 0h.3m2.7 0h.3"/>
+        </svg>
         <span data-i18n="estimateFreight">运费试算</span>
       </button>
       <div class="float-actions">
-        <button class="copy-btn" id="copyQuoteButton" type="button" data-i18n="copyQuote">复制报价</button>
-        <button class="fit-btn" id="fitRouteButton" type="button" data-i18n="fitRoute">查看完整航线</button>
+        <button id="copyQuoteButton" type="button">
+          <svg class="float-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8q0 2 2 2"/>
+          </svg>
+          <span id="floatCopyLabel" data-i18n="copyQuote">复制报价</span>
+        </button>
+        <button id="fitRouteButton" type="button">
+          <svg class="float-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2ZM9 3v16m6-14v16"/>
+          </svg>
+          <span data-i18n="fitRoute">查看完整航线</span>
+        </button>
       </div>
     </aside>
 
@@ -1836,13 +1798,17 @@
 
             <section class="booking-section" id="officialMaterialSection" aria-labelledby="officialMaterialTitle" hidden>
               <div class="booking-section-head">
-                <div><span id="officialMaterialTitle" data-booking-copy="materialTitle">客户资料</span><small data-booking-copy="materialHint">选填。可直接查询船期，选好航次后再补资料。</small></div>
+                <div><span id="officialMaterialTitle" data-booking-copy="materialTitle">客户资料</span><small id="officialMaterialHint" data-booking-copy="materialHint">选填。可直接查询船期，选好航次后再补资料。</small></div>
               </div>
               <p class="official-field-error" id="officialAssistantUpdate" role="status" data-booking-copy="assistantUpdate" hidden></p>
               <fieldset class="official-field official-transport official-account-choice" id="officialAccountField">
                 <legend><span data-booking-copy="accountLegend">订舱账号</span> <span class="official-required" aria-hidden="true">*</span></legend>
                 <div id="officialAccountOptions"></div>
               </fieldset>
+              <div class="official-field" id="officialRegionMissing" hidden>
+                <p class="official-field-error" data-booking-copy="regionMissingHint">该账号尚未选择订舱地区，暂时不能查舱和读取客户资料。</p>
+                <button type="button" class="booking-secondary" id="officialChooseRegion" aria-haspopup="dialog" data-booking-copy="chooseRegion">去选择订舱地区</button>
+              </div>
               <div hidden>
                 <input name="assistant-region" type="radio" value="TH" checked>
                 <input name="assistant-region" type="radio" value="ID">
@@ -2051,6 +2017,7 @@
           <div class="official-step" id="officialAssistantReview" aria-labelledby="officialBookingTitle" hidden>
             <h3 id="officialAssistantReviewTitle" class="visually-hidden" data-review-text="title" tabindex="-1">核对资料</h3>
             <p id="officialAssistantSelected" hidden></p>
+            <ol id="officialAssistantLegs" class="official-transfer-legs" hidden></ol>
             <section class="booking-section official-review-material" id="officialReviewMaterial" aria-labelledby="officialReviewMaterialTitle">
               <div class="booking-section-head">
                 <div><span id="officialReviewMaterialTitle" data-review-text="addMaterial">补充客户资料</span><small data-review-text="addMaterialHint">选择或粘贴后自动解析，并填入当前 SITC 订舱表单。</small></div>
@@ -2068,7 +2035,6 @@
               <div class="official-assistant-review-actions">
                 <button type="button" class="booking-submit official-save-button" id="officialAssistantSave" data-review-text="save" hidden>保存修改并填入官网</button>
                 <button type="button" class="booking-secondary" id="officialAssistantCheck" data-review-text="check">复核官网必填项</button>
-                <button type="button" class="booking-secondary" id="officialAssistantDraft" data-review-text="saveDraft" hidden>仅保存官网草稿</button>
               </div>
               <section class="booking-confirmation" id="officialAssistantDuplicate" hidden>
                 <p id="officialAssistantDuplicateNotice" class="official-field-help" role="status"></p>
@@ -2109,6 +2075,10 @@
           </button>
         </header>
         <p class="official-dialog-intro" data-i18n="ilogWritebackIntro">按正式 SITC 订舱号读取补料，预检后写入 iLog。需使用管理员账号登录。</p>
+        <div class="ebooking-notice" id="ilogRegionMissing" hidden>
+          <p data-i18n="ilogRegionMissing">该账号尚未选择订舱地区，暂时不能使用 iLog。</p>
+          <button type="button" class="official-booking-primary" id="ilogChooseRegion" aria-haspopup="dialog" data-i18n="chooseRegion">去选择订舱地区</button>
+        </div>
         <iframe class="ilog-writeback-frame" id="ilogWritebackFrame" title="ILOG" data-src="./admin-writebacks.html?embed=1"></iframe>
       </div>
     </dialog>
@@ -2151,12 +2121,12 @@
                 <p class="official-field-help" id="ebookingDisplayNameHelp" data-eb-copy="displayNameHelp">便于区分账号，最多 40 个字符。</p>
               </div>
               <fieldset class="official-field official-transport ebooking-region" aria-describedby="ebookingError-region ebookingRegionHelp">
-                <legend><span data-eb-copy="region">订舱地区</span> <span class="ebooking-required" aria-hidden="true">*</span></legend>
-                <label><input type="radio" name="region" value="TH" required><span data-eb-copy="regionTH">泰国</span></label>
+                <legend><span data-eb-copy="region">订舱地区</span> <small data-eb-copy="optional">选填</small></legend>
+                <label><input type="radio" name="region" value="TH"><span data-eb-copy="regionTH">泰国</span></label>
                 <label><input type="radio" name="region" value="ID"><span data-eb-copy="regionID">印尼</span></label>
                 <label><input type="radio" name="region" value="MY"><span data-eb-copy="regionMY">马来西亚</span></label>
                 <p class="official-field-error" id="ebookingError-region" hidden></p>
-                <p class="official-field-help" id="ebookingRegionHelp" data-eb-copy="regionHelp">按所选地区的格式导入客户资料。iLog 仅显示该地区和嘉祥香港的连接。</p>
+                <p class="official-field-help" id="ebookingRegionHelp" data-eb-copy="regionHelp">没有对应地区可先不选。查舱、导入客户资料和使用 iLog 前须选好，资料按该地区的格式导入，iLog 显示本地区、嘉祥香港及账号另获授权的连接。</p>
               </fieldset>
             </div>
             <p class="official-booking-feedback" id="ebookingAccountFeedback" role="status"></p>
@@ -2200,7 +2170,7 @@
                 <input id="ebookingEtdTo" name="etdTo" type="date" aria-label="开航日期止" data-eb-label="etdTo">
               </div>
               <p class="official-field-error" id="ebookingError-etd" hidden></p>
-              <p class="official-field-help" id="ebookingEtdHelp" data-eb-copy="etdHelp">可只填一端；不填则查全部。</p>
+              <p class="official-field-help" id="ebookingEtdHelp" data-eb-copy="etdHelp">按列表中的 ETD 筛选。可只填一端；不填则查全部。</p>
             </fieldset>
             <div class="ebooking-filter-actions">
               <button type="submit" class="official-booking-primary" data-eb-copy="search">查询</button>
@@ -2208,7 +2178,7 @@
             </div>
           </form>
           <p class="official-booking-feedback" id="ebookingListStatus" role="status"></p>
-          <div class="ebooking-table-wrap" id="ebookingTableWrap" hidden>
+          <div class="ebooking-table-wrap" id="ebookingTableWrap" role="group" aria-labelledby="ebookingBookingsTitle" tabindex="-1" hidden>
             <table class="ebooking-table">
               <thead><tr>
                 <th scope="col" data-eb-copy="bookingNo">订舱号</th>
@@ -2293,59 +2263,6 @@
     </div>
 
     <div class="toast" id="toast" role="status"></div>
-
-    <section class="modal hidden" id="adminModal" aria-modal="true" role="dialog">
-      <div class="modal-card">
-        <div class="modal-head">
-          <div>
-            <h2 data-i18n="rateMaintenance">协议运价维护</h2>
-            <p data-i18n="rateMaintenanceSub">维护协议号、航线和客户专属 OF 运价。</p>
-          </div>
-          <button class="close-btn" id="closeAdminButton" type="button" aria-label="关闭">
-            <svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17"/></svg>
-          </button>
-        </div>
-
-        <div class="admin-note" data-i18n="adminNote">
-          当前 GitHub Pages 是静态网站：这里保存的数据只存于本浏览器，不能让其他客户设备同步。V1.2 已完成前端流程；正式使用时需接入数据库/API，并为后台加登录权限。
-        </div>
-
-        <div class="admin-section-title">
-          <strong data-i18n="publicRates">公开表价</strong>
-          <span data-i18n="publicRatesHint">客户不输入协议号时显示</span>
-        </div>
-        <div class="table-wrap">
-          <table class="agreement-table">
-            <thead><tr>
-              <th data-i18n="route">航线</th><th>20GP OF</th><th>40HC OF</th><th data-i18n="includedSurcharges">包含附加费</th><th>FT</th>
-            </tr></thead>
-            <tbody id="baseRateBody"></tbody>
-          </table>
-        </div>
-
-        <div class="admin-section-title">
-          <strong data-i18n="agreementRates">客户协议价</strong>
-          <span data-i18n="agreementRatesHint">一个客户协议号覆盖该客户的全部目的港价格</span>
-        </div>
-        <div class="table-wrap">
-          <table class="agreement-table">
-            <thead id="agreementHead"></thead>
-            <tbody id="agreementBody"></tbody>
-          </table>
-        </div>
-
-        <div class="modal-actions">
-          <div class="modal-actions-left">
-            <button class="admin-btn" id="addAgreementButton" type="button" data-i18n="addAgreement">新增协议</button>
-            <button class="admin-btn" id="resetAgreementsButton" type="button" data-i18n="resetDefault">恢复默认</button>
-          </div>
-          <div class="modal-actions-right">
-            <button class="admin-btn" id="exportAgreementsButton" type="button" data-i18n="exportConfig">导出配置</button>
-            <button class="admin-btn primary-admin" id="saveAgreementsButton" type="button" data-i18n="save">保存</button>
-          </div>
-        </div>
-      </div>
-    </section>
   </main>
 
   <script src="./assets/vendor/leaflet-1.9.4/leaflet.js"></script>
@@ -2354,29 +2271,29 @@
   <script src="./assets/vendor/sitc-booking-ports/sitc-ports.js"></script>
   <script src="./assets/booking-query.js?v=2"></script>
   <script src="./assets/sitc-booking-clipboard.js?v=3"></script>
-  <script src="./assets/assistant-backup.js?v=1"></script>
+  <script src="./assets/assistant-backup.js?v=2"></script>
   <script src="./assets/assistant-ai.js?v=1"></script>
   <script src="./assets/assistant-tasks.js?v=2"></script>
-  <script src="./assets/assistant-manual-receipt.js?v=2"></script>
+  <script src="./assets/assistant-manual-receipt.js?v=3"></script>
   <script src="./assets/assistant-receipts.js?v=3"></script>
-  <script src="./assets/assistant-fields.js?v=1"></script>
+  <script src="./assets/assistant-fields.js?v=2"></script>
   <script src="./assets/vendor/sitc-thai-dg.js?v=1"></script>
   <script src="./assets/assistant-cargo.js?v=1"></script>
   <script src="./assets/assistant-attachments.js?v=1"></script>
-  <script src="./assets/assistant-review.js?v=12"></script>
-  <script src="./assets/ebooking-registration.js?v=1"></script>
-  <script src="./assets/ebooking.js?v=16"></script>
-  <script src="./assets/rate-engine.js?v=2"></script>
-  <script src="./assets/rate-display.js?v=2"></script>
+  <script src="./assets/assistant-review.js?v=14"></script>
+  <script src="./assets/ebooking-registration.js?v=2"></script>
+  <script src="./assets/ebooking.js?v=19"></script>
+  <script src="./assets/local-test-data.js?v=1"></script>
+  <script src="./assets/rate-engine.js?v=3"></script>
+  <script src="./assets/rate-display.js?v=4"></script>
   <script src="./assets/rate-quote.js?v=2"></script>
-  <script src="./assets/online-booking.js?v=19"></script>
+  <script src="./assets/online-booking.js?v=22"></script>
   <script>
   (async () => {
     "use strict";
 
     const TRACKING_PORTS = {"Bintulu":{"zh":"民都鲁","en":"Bintulu","code":"MYBTU","terminal":"BINTULU INTERNATIONAL CONTAINER TERMINAL","lat":3.3,"lng":112.975},"Shekou":{"zh":"蛇口","en":"Shekou","code":"CNSHK","terminal":"SHEKOU CONTAINER TERMINAL","lat":22.48,"lng":113.9},"Nagoya":{"zh":"名古屋","en":"Nagoya","code":"JPNGO","terminal":"NAGOYA CONTAINER TERMINAL","lat":35.03,"lng":136.84},"Shanghai":{"zh":"上海外高桥","en":"Shanghai Waigaoqiao","code":"CNSHA","terminal":"SHANGHAI PUDONG INTERNATIONAL CONTAINER TERMINAL (WAIGAOQIAO)","lat":31.345,"lng":121.66},"Shimizu":{"zh":"清水","en":"Shimizu","code":"JPSMZ","terminal":"SHIMIZU CONTAINER TERMINAL","lat":35.0,"lng":138.5}};
     const SHANGHAI_ORIGIN = "Shanghai";
-    const LOCAL_RATE_KEY = "sitc-shanghai-public-rates-v1";
     let PORTS = {...TRACKING_PORTS, Shanghai:{...TRACKING_PORTS.Shanghai, zh:"上海", en:"Shanghai", terminal:""}};
     let DESTINATION_GROUPS = [];
     let MAP_PORT_KEYS = [];
@@ -2384,7 +2301,6 @@
     let coastalPaths = {};
     let PRICE_ONLY_ROUTE_NODES = {};
     let SCHEDULES = {};
-    let DEFAULT_BASE_RATES = {};
     let rateDataset = { ports:{}, destination_groups:[], base_rates:{}, base_rate_periods:[] };
     const rateView = window.SitcRateView;
 
@@ -2395,27 +2311,19 @@
         origin:"起运港",destination:"目的港",departureDate:"起始日期",agreementNo:"协议号（选填）",
         dataExport:"导出 Excel",exportScope:"全部目的港",rateSheet:"运价表",scheduleSheet:"船期表",scheduleExportHint:"直达及中转",
         marketRates:"市场价",agreementPrices:"协议价",noMarketRates:"暂无市场价",checkingCode:"验证中…",invalidCode:"协议号无效",agreementCheckFailed:"协议号验证失败，请重试",retryRateExport:"重试导出",scheduleExcelDownloaded:"船期表 Excel 已下载",
-        enterAgreementFirst:"请先输入协议号",agreementExportInvalid:"协议号无效，无法导出协议价",
-        agreementExcelDownloaded:"协议价 Excel 已下载",publicTariffExcelDownloaded:"公开表价 Excel 已下载",
-        searchSchedule:"查询船期与运价",clear:"清除",viewAgreementExamples:"查看演示协议号与说明",agreementHelp:"留空查市场价，填写有效协议号查协议价。",
+        agreementExportInvalid:"协议号无效，无法导出协议价",
+        exportFailed:"导出失败，请检查网络后重试",agreementExcelDownloaded:"协议价 Excel 已下载",publicTariffExcelDownloaded:"公开表价 Excel 已下载",
+        clear:"清除",agreementHelp:"留空查市场价，填写有效协议号查协议价。",agreementOff:"协议价查询未开通。",
         availableSchedules:"可用船期",mapReady:"地图已就绪，可拖动和缩放",searching:"正在显示所选航线…",routeShown:"已显示所选航线",
 
-        routeNodes:"运输节点",rateTerms:"运价包含与条款",schedulePlan:"船期方案",sailingInfo:"船期信息",containerInfo:"集装箱信息",copyQuote:"复制报价",fitRoute:"查看完整航线",
-        customerLogin:"客户登录",ilogWriteback:"ILOG",ilogWritebackIntro:"按正式 SITC 订舱号读取补料，预检后写入 iLog。需使用管理员账号登录。",customerAccount:"客户账户",customerBookingAccount:"客户订舱账户",sitcAccountLabel:"账户",sitcAccountHelp:"SITC 官网的登录账户，例如 ABC0123。",sitcPasswordHelp:"SITC 官网的登录密码，只用于在官网登录，本站不保存。出现滑块验证时按提示完成。",signedInNote:"网上订舱只显示这个 SITC 账户的订舱，不能绑定或切换到其他账户。",openOnlineBooking:"打开网上订舱",showPassword:"显示密码",hidePassword:"隐藏密码",signingIn:"正在 SITC 官网登录…",sliderNeeded:"请在打开的 SITC 页面完成滑块验证。",signInUnavailable:"暂时无法连接登录服务，请稍后重试。",sitcVerified:"已通过 SITC 官网登录验证",noSitcAccount:"还没有 SITC 账户？",registerOnSitc:"注册",sitcAccountRequired:"请填写 SITC 账户。",sitcAccountInvalid:"SITC 账户为 2–64 位字母、数字或 . _ @ -，与官网登录账户一致。",sitcPasswordRequired:"请填写密码。",signInIncomplete:"SITC 登录未完成，请重新登录。",customerAuthNote:"查询船期和运价不需要登录。首次用 SITC 账户在官网登录通过即完成注册，网上订舱只显示该账户自己的订舱。",loginAndSettings:"SITC 账户登录",customerAccountIntro:"用 SITC 官网（ebusiness.sitcline.com）的账户和密码登录。登录的账户就是你绑定的 SITC 账户。",login:"登录",register:"注册",companyName:"客户公司名称 *",loginEmail:"登录邮箱 *",password:"密码",customerCode:"客户英文缩写 *",senderEmail:"订舱发件人 / Reply-To 邮箱 *",customerCcEmails:"客户抄送邮箱（可多个）",defaultShipper:"默认发货人抬头",senderSafetyNote:"为保证邮件通过 SPF/DKIM 验证，系统使用已验证域名发信，并把客户设置邮箱设为 Reply-To；所有客户与船司抄送人都会收到邮件并可直接“回复全部”。",signOut:"退出登录",saveSettings:"保存设置",loginRequired:"登录后将自动继续刚才的操作。",loginBeforeSubmit:"提交订舱前需要登录并完成邮箱设置",cloudLoginRequired:"客户登录需要先配置 Supabase 云端服务",loginSuccess:"登录成功",signupSuccess:"注册成功，请检查邮箱完成验证后登录",profileSaved:"客户邮件设置已保存",completeProfileFirst:"请先完整填写并保存客户邮件设置",invalidEmails:"请检查邮箱格式，多个邮箱请用换行或逗号分隔",temporaryBl:"临时 B/L 号",bookNow:"一键订舱",bookingRequest:"站内订舱申请",bookingPending:"站内订舱申请功能待开发",oneClickBooking:"一键订舱",bookingIntro:"填写箱量、货物和联系人资料。申请将附上所选船期、运价和条款，供业务人员确认。",bookingTemplate:"订舱模板",templateHint:"保存常用资料，下次只修改变化内容",loadTemplate:"使用模板",deleteTemplate:"删除",saveTemplate:"保存为模板",containerTypeQty:"箱型与箱量",containerHint:"可同时申请多种箱型",addContainer:"＋ 添加箱型",cargoDetails:"货物资料",shipperName:"发货人公司名称",cargoName:"货物品名",grossWeight:"总毛重",contactDetails:"联系人资料",contactHint:"用于订舱确认及异常联系",contactName:"联系人",contactPhone:"联系电话",contactEmail:"联系邮箱",bookingRemarks:"备注（选填）",bookingConfirm:"我确认以上资料正确，并接受页面显示的运价和条款以最终业务确认为准。",cancel:"取消",submitBooking:"提交站内申请",noScheduleBooking:"请先在左侧选择一个具体船期",templateSaved:"订舱模板已保存",templateLoaded:"模板已载入",templateDeleted:"模板已删除",templateNameRequired:"请输入模板名称",bookingRequired:"请按字段下方的提示修正资料，再提交申请。",bookingSubmitting:"正在提交订舱申请…",bookingSavedEmailSent:"订舱申请已提交，邮件已发送",bookingSavedEmailFailed:"订舱申请已保存，但邮件发送失败，请记录申请号",bookingSavedEmailNotConfigured:"订舱申请已保存，但邮件服务尚未配置",bookingLocalOnly:"云端尚未配置，订舱草稿已保存在本机，邮件未发送",bookingEstimate:"预计 OF",bookingPerContainer:"单箱 OF",bookingNumber:"订舱申请号",temporaryBlResult:"临时 B/L",bookingSuccess:"提交成功",selectTemplate:"选择已保存模板",newTemplate:"不使用模板",removeContainer:"删除",
+        rateTerms:"运价包含与条款",schedulePlan:"船期方案",copyQuote:"复制报价",fitRoute:"查看完整航线",
+        customerLogin:"客户登录",ilogWriteback:"ILOG",ilogWritebackIntro:"按正式 SITC 订舱号读取补料，预检后写入 iLog。需使用管理员账号登录。",ilogRegionMissing:"该账号尚未选择订舱地区，暂时不能使用 iLog。",chooseRegion:"去选择订舱地区",customerAccount:"客户账户",sitcAccountLabel:"账户",signedInNote:"网上订舱只显示这个 SITC 账户的订舱，不能绑定或切换到其他账户。",openOnlineBooking:"打开网上订舱",showPassword:"显示密码",hidePassword:"隐藏密码",signingIn:"正在 SITC 官网登录…",signInUnavailable:"暂时无法连接登录服务，请稍后重试。",sitcVerified:"已通过 SITC 官网登录验证",noSitcAccount:"还没有 SITC 账户？",registerOnSitc:"注册",sitcAccountRequired:"请填写 SITC 账户。",sitcAccountInvalid:"SITC 账户为 2–64 位字母、数字或 . _ @ -，与官网登录账户一致。",sitcPasswordRequired:"请填写密码。",signInIncomplete:"SITC 登录未完成，请重新登录。",loginAndSettings:"SITC 账户登录",login:"登录",register:"注册",loginEmail:"登录邮箱 *",password:"密码",signOut:"退出登录",loginRequired:"登录后将自动继续刚才的操作。",loginSuccess:"登录成功",addContainer:"＋ 添加箱型",grossWeight:"总毛重",contactPhone:"联系电话",contactEmail:"联系邮箱",cancel:"取消",
         customerRememberSignIn:"记住登录。首次注册时在本浏览器加密暂存账号和密码。",customerForgetSignIn:"清除记住的账号",customerSignOutFailed:"暂时无法退出，请重试。",
-        bookingTemplateName:"模板名称",bookingTemplateNameHint:"例如：常用铝锭订舱",bookingHsLabel:"商品编码（HS Code）",bookingShipperHint:"填写单证上的公司全称。",
-        bookingCargoNameHint:"填写具体品名，例如铝锭。",bookingHsCodeHint:"按申报资料填写商品编码。",bookingGrossWeightHint:"填写含包装的总重量，并选择单位。",bookingContactPhoneHint:"国际号码可填写国家或地区区号。",
-        bookingShipperRequired:"请填写发货人公司全称。",bookingCargoNameRequired:"请填写货物品名。",bookingHsCodeRequired:"请填写商品编码。",bookingGrossWeightInvalid:"请输入大于零的总毛重。",
-        bookingContactNameRequired:"请填写联系人姓名。",bookingContactPhoneRequired:"请填写可接通的电话号码。",bookingContactEmailInvalid:"请填写有效的邮箱，例如 name@example.com。",bookingConfirmRequired:"请核对资料并勾选确认。",
-        bookingContainerQuantity:"箱量",bookingContainerType:"箱型",bookingContainerDecrease:"减少箱量",bookingContainerIncrease:"增加箱量",
-        rateMaintenance:"运价与协议维护",rateMaintenanceSub:"维护上海出口市场价和客户协议价。",
-        adminNote:"当前 GitHub Pages 是静态网站：这里保存的数据只存于本浏览器，不能自动同步给其他客户。V1.2.1 已完成表价与协议价的前端逻辑；正式使用时需接入数据库/API，并为后台加登录权限。",
-        publicRates:"公开表价",publicRatesHint:"客户不输入协议号时显示",agreementRates:"客户协议价",agreementRatesHint:"一个客户协议号覆盖该客户的全部目的港价格",includedSurcharges:"包含附加费",
-        customer:"客户",route:"航线",addAgreement:"新增协议",resetDefault:"恢复默认",exportConfig:"导出配置",save:"保存",
-        copied:"报价已复制",notFound:"未找到该提单号",saved:"协议配置已保存在本浏览器",resetDone:"已恢复默认协议价",exported:"配置文件已导出",
+        customer:"客户",route:"航线",save:"保存",
+        copied:"报价已复制",saved:"协议配置已保存在本浏览器",
         invalidAgreement:"协议号无效或与航线不匹配，当前显示公开表价",agreementLocked:"协议价已锁定",baseRate:"公开表价",includes:"含 LSS / EBS",options:"个方案",
-        noScheduleData:"该目的港暂无船期",noScheduleAfterDate:"所选日期后暂无可用船期",noScheduleAfterDateHint:"请选择更早的起始日期，或联系 SITC 嘉祥确认后续船期。",priceOnlyReady:"已显示表价或协议价，船期待更新",rateFormatHint:"每格格式：20GP/40HC",portSelected:"已选择目的港",portUnavailable:"该港口暂未配置目的港船期",originPortOnly:"该港口目前仅作为起运港",
-        cloudOnline:"云端数据已同步",cloudFallback:"云端未配置，显示本地公开数据",cloudError:"云端连接失败，显示本地公开数据",agreementPending:"点击查询以验证协议号",agreementChecking:"正在验证协议号…",adminPortal:"管理员后台",direct:"直达",transit:"次中转",sample:"截图演示数据"
+        noScheduleData:"该目的港暂无船期",noScheduleAfterDate:"所选日期后暂无可用船期",noScheduleAfterDateHint:"请选择更早的起始日期，或联系 SITC 嘉祥确认后续船期。",portSelected:"已选择目的港",portUnavailable:"该港口暂未配置目的港船期",originPortOnly:"该港口目前仅作为起运港",
+        cloudOnline:"云端数据已同步",cloudError:"云端连接失败，显示网站自带的船期。",searchLive:"查询 SITC 实时船期",clearTestData:"清除",testDataCleared:"已清除本机测试数据",officialDataMissing:"暂时无法读取正式船期，测试数据未清除",agreementPending:"点击查询以验证协议号",agreementChecking:"正在验证协议号…",adminPortal:"管理员后台",direct:"直达",transit:"次中转",
       },
       en:{
         scheduleTab:"Schedules & Rates",trackingTab:"B/L Tracking",vesselTab:"Vessel calls",scheduleSourceLegend:"Schedule source",publishedSource:"Shanghai schedules",liveSource:"Live SITC search",smart:"Smart shipping search",
@@ -2423,38 +2331,27 @@
         origin:"Origin",destination:"Destination",departureDate:"Start date",agreementNo:"Agreement No. (optional)",
         dataExport:"Export to Excel",exportScope:"All destinations",rateSheet:"Rates",scheduleSheet:"Schedules",scheduleExportHint:"Direct & via hubs",
         marketRates:"Market rates",agreementPrices:"Contract rates",noMarketRates:"No market rates",checkingCode:"Checking…",invalidCode:"Invalid agreement",agreementCheckFailed:"Couldn’t verify the agreement number. Try again.",retryRateExport:"Retry export",scheduleExcelDownloaded:"Schedule downloaded",
-        enterAgreementFirst:"Enter an agreement number first",agreementExportInvalid:"Invalid agreement number. The rate sheet cannot be exported.",
-        agreementExcelDownloaded:"Agreement rate Excel downloaded",publicTariffExcelDownloaded:"Public tariff Excel downloaded",
-        searchSchedule:"Search schedules & rates",clear:"Clear",viewAgreementExamples:"View demo agreements and notes",agreementHelp:"Leave blank for market rates. Enter a number for contract rates.",
+        agreementExportInvalid:"Invalid agreement number. The rate sheet cannot be exported.",
+        exportFailed:"Export failed. Check your connection and try again.",agreementExcelDownloaded:"Agreement rate Excel downloaded",publicTariffExcelDownloaded:"Public tariff Excel downloaded",
+        clear:"Clear",agreementHelp:"Leave blank for market rates. Enter a number for contract rates.",agreementOff:"Contract rates are not available on this site yet.",
         availableSchedules:"Available schedules",mapReady:"Map ready — drag and zoom",searching:"Displaying the selected route…",routeShown:"Selected route displayed",
 
-        routeNodes:"Transport nodes",rateTerms:"Rate inclusions & terms",schedulePlan:"Sailing option",sailingInfo:"Sailing information",containerInfo:"Container information",copyQuote:"Copy quote",fitRoute:"Fit full route",
-        customerLogin:"Customer login",ilogWriteback:"ILOG",ilogWritebackIntro:"Read the booking details by the official SITC booking number, run the checks, then write them to iLog. Sign in with an admin account.",customerAccount:"Customer account",customerBookingAccount:"Customer booking account",sitcAccountLabel:"Account",sitcAccountHelp:"Your sign-in account on the SITC site, for example ABC0123.",sitcPasswordHelp:"Your SITC site password. It is used only to sign in on the SITC site and is never stored here. Complete the slider check if SITC shows one.",signedInNote:"Online booking shows only this SITC account's bookings. Other accounts cannot be bound or switched to.",openOnlineBooking:"Open online booking",showPassword:"Show password",hidePassword:"Hide password",signingIn:"Signing in on the SITC site…",sliderNeeded:"Complete the slider check on the SITC page that opened.",signInUnavailable:"Could not reach the sign-in service. Please try again shortly.",sitcVerified:"Verified on the SITC official site",noSitcAccount:"No SITC account yet?",registerOnSitc:"Register",sitcAccountRequired:"Enter your SITC account.",sitcAccountInvalid:"Use 2–64 letters, digits or . _ @ -, exactly as on the SITC site.",sitcPasswordRequired:"Enter your password.",signInIncomplete:"SITC sign-in was not completed. Please sign in again.",customerAuthNote:"Schedule and rate searches do not require sign-in. Your first successful sign-in on the SITC site registers you; online booking shows only that account's bookings.",loginAndSettings:"Sign in with your SITC account",customerAccountIntro:"Use the account and password of the SITC site (ebusiness.sitcline.com). The account you sign in with is your bound SITC account.",login:"Sign in",register:"Register",companyName:"Customer company name *",loginEmail:"Login email *",password:"Password",customerCode:"Customer code *",senderEmail:"Booking sender / Reply-To email *",customerCcEmails:"Customer CC emails",defaultShipper:"Default shipper name",senderSafetyNote:"To pass SPF/DKIM checks, SITC One sends from a verified domain and uses the customer email as Reply-To. Customer and carrier recipients can use Reply All for subsequent communication.",signOut:"Sign out",saveSettings:"Save settings",loginRequired:"Sign in to continue where you left off.",loginBeforeSubmit:"Sign in and complete email settings before submission",cloudLoginRequired:"Customer login requires Supabase cloud configuration",loginSuccess:"Signed in",signupSuccess:"Registration completed. Check your email to confirm the account, then sign in.",profileSaved:"Customer email settings saved",completeProfileFirst:"Complete and save the customer email settings first",invalidEmails:"Check the email format. Separate multiple addresses by commas or new lines.",temporaryBl:"Temporary B/L",bookNow:"Book now",bookingRequest:"Booking request",bookingPending:"Booking requests are under development",oneClickBooking:"One-click booking",bookingIntro:"Enter the container, cargo and contact details. The selected sailing, rates and terms will be included for review.",bookingTemplate:"Booking template",templateHint:"Save repeated cargo details and edit only what changes",loadTemplate:"Use template",deleteTemplate:"Delete",saveTemplate:"Save template",containerTypeQty:"Container type & quantity",containerHint:"Multiple container types are supported",addContainer:"＋ Add type",cargoDetails:"Cargo details",shipperName:"Shipper company name",cargoName:"Commodity",grossWeight:"Total gross weight",contactDetails:"Contact details",contactHint:"Used for booking confirmation and exceptions",contactName:"Contact person",contactPhone:"Phone number",contactEmail:"Contact email",bookingRemarks:"Remarks (optional)",bookingConfirm:"I confirm the information above and understand that rates and terms remain subject to final business confirmation.",cancel:"Cancel",submitBooking:"Submit booking request",noScheduleBooking:"Select a specific sailing first",templateSaved:"Booking template saved",templateLoaded:"Template loaded",templateDeleted:"Template deleted",templateNameRequired:"Enter a template name",bookingRequired:"Review the highlighted fields before submitting your request.",bookingSubmitting:"Submitting booking request…",bookingSavedEmailSent:"Booking submitted and email sent",bookingSavedEmailFailed:"Booking saved, but email delivery failed. Keep the request number.",bookingSavedEmailNotConfigured:"Booking saved, but email delivery is not configured",bookingLocalOnly:"Cloud is not configured. The booking draft was saved locally and no email was sent.",bookingEstimate:"Estimated OF",bookingPerContainer:"OF per container",bookingNumber:"Booking request No.",temporaryBlResult:"Temporary B/L",bookingSuccess:"Submitted",selectTemplate:"Select a saved template",newTemplate:"No template",removeContainer:"Remove",
+        rateTerms:"Rate inclusions & terms",schedulePlan:"Sailing option",copyQuote:"Copy quote",fitRoute:"Fit full route",
+        customerLogin:"Customer login",ilogWriteback:"ILOG",ilogWritebackIntro:"Read the booking details by the official SITC booking number, run the checks, then write them to iLog. Sign in with an admin account.",ilogRegionMissing:"This account has no booking region yet, so iLog is not available.",chooseRegion:"Choose booking region",customerAccount:"Customer account",sitcAccountLabel:"Account",signedInNote:"Online booking shows only this SITC account's bookings. Other accounts cannot be bound or switched to.",openOnlineBooking:"Open online booking",showPassword:"Show password",hidePassword:"Hide password",signingIn:"Signing in on the SITC site…",signInUnavailable:"Could not reach the sign-in service. Please try again shortly.",sitcVerified:"Verified on the SITC official site",noSitcAccount:"No SITC account yet?",registerOnSitc:"Register",sitcAccountRequired:"Enter your SITC account.",sitcAccountInvalid:"Use 2–64 letters, digits or . _ @ -, exactly as on the SITC site.",sitcPasswordRequired:"Enter your password.",signInIncomplete:"SITC sign-in was not completed. Please sign in again.",loginAndSettings:"Sign in with your SITC account",login:"Sign in",register:"Register",loginEmail:"Login email *",password:"Password",signOut:"Sign out",loginRequired:"Sign in to continue where you left off.",loginSuccess:"Signed in",addContainer:"＋ Add type",grossWeight:"Total gross weight",contactPhone:"Phone number",contactEmail:"Contact email",cancel:"Cancel",
         customerRememberSignIn:"Remember my sign-in. Encrypt and save my account and password in this browser until registration is complete.",customerForgetSignIn:"Forget saved account",customerSignOutFailed:"Could not sign out. Please try again.",
-        bookingTemplateName:"Template name",bookingTemplateNameHint:"e.g. Aluminum ingot shipments",bookingHsLabel:"Commodity code (HS code)",bookingShipperHint:"Use the full company name shown on the shipping documents.",
-        bookingCargoNameHint:"Enter the specific commodity, such as aluminum ingots.",bookingHsCodeHint:"Use the code on the declaration documents.",bookingGrossWeightHint:"Include packaging and select the unit.",bookingContactPhoneHint:"Include the dialing code for international numbers.",
-        bookingShipperRequired:"Enter the shipper’s full company name.",bookingCargoNameRequired:"Enter the commodity name.",bookingHsCodeRequired:"Enter the commodity code.",bookingGrossWeightInvalid:"Enter a total gross weight above zero.",
-        bookingContactNameRequired:"Enter a contact name.",bookingContactPhoneRequired:"Enter a phone number where we can reach you.",bookingContactEmailInvalid:"Enter a valid email address, such as name@example.com.",bookingConfirmRequired:"Review your details and check the confirmation box.",
-        bookingContainerQuantity:"Container quantity",bookingContainerType:"Container type",bookingContainerDecrease:"Decrease quantity",bookingContainerIncrease:"Increase quantity",
-        rateMaintenance:"Rate & agreement maintenance",rateMaintenanceSub:"Maintain Shanghai export tariffs and customer agreement rates.",
-        adminNote:"GitHub Pages is a static website. Values saved here stay only in this browser and do not automatically sync to customer devices. V1.2.1 completes the public-rate and agreement-rate front-end logic; production use requires a database/API and authenticated admin access.",
-        publicRates:"Public tariffs",publicRatesHint:"Shown when no agreement is entered",agreementRates:"Customer agreement rates",agreementRatesHint:"One customer agreement provides rates for every destination",includedSurcharges:"Included surcharges",
-        customer:"Customer",route:"Route",addAgreement:"Add agreement",resetDefault:"Reset defaults",exportConfig:"Export config",save:"Save",
-        copied:"Quote copied",notFound:"B/L number not found",saved:"Agreement settings saved in this browser",resetDone:"Default agreements restored",exported:"Configuration exported",
+        customer:"Customer",route:"Route",save:"Save",
+        copied:"Quote copied",saved:"Agreement settings saved in this browser",
         invalidAgreement:"Agreement is invalid or does not match this route; public tariff is shown",agreementLocked:"Agreement rate locked",baseRate:"Public tariff",includes:"LSS / EBS included",options:"options",
-        noScheduleData:"No sailings for this destination",noScheduleAfterDate:"No available sailings after the selected date",noScheduleAfterDateHint:"Choose an earlier start date or contact SITC JIAXIANG for upcoming sailings.",priceOnlyReady:"Public or agreement rates shown; schedule pending",rateFormatHint:"Cell format: 20GP/40HC",portSelected:"Destination selected",portUnavailable:"No destination schedule is configured for this port yet",originPortOnly:"This port is currently available as an origin only",
-        cloudOnline:"Cloud data synced",cloudFallback:"Cloud is not configured; local public data is shown",cloudError:"Cloud connection failed; local public data is shown",agreementPending:"Search to validate the agreement number",agreementChecking:"Checking agreement number…",adminPortal:"Admin portal",direct:"Direct",transit:"transshipment",sample:"Screenshot-based demonstration data"
+        noScheduleData:"No sailings for this destination",noScheduleAfterDate:"No available sailings after the selected date",noScheduleAfterDateHint:"Choose an earlier start date or contact SITC JIAXIANG for upcoming sailings.",portSelected:"Destination selected",portUnavailable:"No destination schedule is configured for this port yet",originPortOnly:"This port is currently available as an origin only",
+        cloudOnline:"Cloud data synced",cloudError:"Cloud connection failed. Showing the schedule supplied with the site.",searchLive:"Search live SITC schedules",clearTestData:"Clear",testDataCleared:"Test data on this device cleared",officialDataMissing:"The official schedule could not be loaded. Test data was kept",agreementPending:"Search to validate the agreement number",agreementChecking:"Checking agreement number…",adminPortal:"Admin portal",direct:"Direct",transit:"transshipment",
       }
     };
 
     /* Test-version terminology and agreement guidance are kept here so the
        desktop and mobile views always read the same shared translation data. */
-    TEXT.zh.publicRates="市场价";
-    TEXT.zh.publicRatesHint="不输入协议号时显示市场价";
     TEXT.zh.baseRate="市场价";
     TEXT.zh.publicTariffExcelDownloaded="市场价 Excel 已下载";
     TEXT.zh.invalidAgreement="协议号无效或与航线不匹配";
-    TEXT.zh.rateMaintenanceSub="维护上海出口市场价和客户协议价。";
     TEXT.zh.noRate="暂无已发布运价";
     TEXT.zh.rates="运价";
     TEXT.zh.availableSchedules="计划船期";
@@ -2466,18 +2363,16 @@
     TEXT.en.estimateBeforeLogin="Estimate freight without signing in";
     Object.assign(TEXT.zh,{
       registrationTitle:"本机账号注册",registrationSubmit:"确认注册并登录",registrationBack:"返回登录",
-      registrationRegion:"订舱地区",registrationTH:"泰国",registrationID:"印尼",registrationMY:"西马",
-      registrationHelp:"首次在本机使用此账号。确认后，将在 SITC 官网验证身份并绑定订舱地区。",
+      registrationHelp:"首次在本机使用此账号。确认后，将在 SITC 官网验证身份。登录后在「网上订舱」的「我的 SITC 账号」里选择订舱地区。",
       registrationRemember:"在此浏览器加密暂存注册信息（含密码），注册后记住账号和登录状态",
-      registrationRegionRequired:"请选择订舱地区。",registrationUnavailable:"无法暂存注册信息。可以继续注册，关闭后需重新填写。",
+      registrationUnavailable:"无法暂存注册信息。可以继续注册，关闭后需重新填写。",
       registrationClearFailed:"无法清除浏览器中的注册暂存，请清除本站的浏览器数据。"
     });
     Object.assign(TEXT.en,{
       registrationTitle:"Register on this computer",registrationSubmit:"Register and sign in",registrationBack:"Back to sign in",
-      registrationRegion:"Booking region",registrationTH:"Thailand",registrationID:"Indonesia",registrationMY:"West Malaysia",
-      registrationHelp:"This is the first use of this account here. Confirm to verify your identity with SITC and bind the booking region.",
+      registrationHelp:"This is the first use of this account here. Confirm to verify your identity with SITC. After signing in, choose the booking region under e-booking → My SITC account.",
       registrationRemember:"Encrypt this draft, including the password, in this browser. Remember my account and session after registration.",
-      registrationRegionRequired:"Choose a booking region.",registrationUnavailable:"The draft could not be saved. You can continue or re-enter the details next time.",
+      registrationUnavailable:"The draft could not be saved. You can continue or re-enter the details next time.",
       registrationClearFailed:"The draft could not be removed. Clear the browser data for this site."
     });
     TEXT.zh.copySailing="复制船期";
@@ -2490,8 +2385,9 @@
     TEXT.zh.noScheduleAfterDate="所选起始日期后暂无船期";
     TEXT.zh.noScheduleAfterDateHint="可调整日期，或到 SITC 官网查询后续航次。";
     TEXT.zh.schedulePlan="船期详情";
-    TEXT.en.publicRates="Market rate";
-    TEXT.en.publicRatesHint="Shown when no agreement is entered";
+    TEXT.zh.sailingDeparture="预计离港 ETD";
+    TEXT.zh.sailingArrival="预计抵港 ETA";
+    TEXT.zh.closeSailing="关闭船期详情";
     TEXT.en.baseRate="Market rate";
     TEXT.en.publicTariffExcelDownloaded="Market rate Excel downloaded";
     TEXT.en.invalidAgreement="The agreement is invalid or does not match this route";
@@ -2508,6 +2404,9 @@
     TEXT.en.noScheduleAfterDate="No sailings on or after the start date";
     TEXT.en.noScheduleAfterDateHint="Change the date or check SITC for later departures.";
     TEXT.en.schedulePlan="Sailing details";
+    TEXT.en.sailingDeparture="Departure ETD";
+    TEXT.en.sailingArrival="Arrival ETA";
+    TEXT.en.closeSailing="Close sailing details";
 
     let onlineBooking, liveUi;
     const state = {
@@ -2530,19 +2429,19 @@
       agreementLookupStatus:"idle",
       cloudClient:null,
       cloudMode:"fallback",
+      testDataAt:"",
       datasetMeta:null,
       scheduleSource:null,
       customerUser:null,
       customerProfile:null,
       afterSignIn:null,
-      baseRates:loadBaseRates(),
-      agreements:[],
       toastTimer:null,
       tileLayer:null,
       cartoFailed:false
     };
 
     const $ = id => document.getElementById(id);
+    const hasService=document.documentElement.dataset.service!=="none";
     function mapConfig(){
       return window.SITC_MAP_CONFIG||{};
     }
@@ -2575,17 +2474,11 @@
       if(window.supabase||!hasCloudCredentials())return Promise.resolve();
       return new Promise(resolve=>{
         const script=document.createElement("script");
-        script.src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";
+        script.src="./assets/vendor/supabase-2.120.1/supabase.js";
         script.addEventListener("load",resolve,{once:true});
         script.addEventListener("error",resolve,{once:true});
         document.head.append(script);
       });
-    }
-    function setCloudBadge(mode,message){
-      const badge=$("cloudBadge");
-      if(!badge)return;
-      badge.className=`cloud-badge ${mode||""}`.trim();
-      badge.querySelector("span").textContent=message;
     }
     function createCloudClient(){
       if(state.cloudClient)return state.cloudClient;
@@ -2604,16 +2497,14 @@
       SEA_PATHS=dataset.sea_paths||{};
       PRICE_ONLY_ROUTE_NODES=dataset.price_only_route_nodes||{};
       SCHEDULES=dataset.schedules;
-      DEFAULT_BASE_RATES=dataset.base_rates||{};
       rateDataset=dataset;
       state.scheduleSource=dataset.schedule_source||null;
-      state.baseRates=structuredClone(DEFAULT_BASE_RATES);
       refreshAgreementExportButton();
       return true;
     }
     async function loadBundledDataset(){
       try{
-        const response=await fetch("./data/fallback-public.json?v=shanghai-1",{cache:"no-store"});
+        const response=await fetch("./data/fallback-public.json?v=shanghai-1",{cache:"no-cache"});
         if(!response.ok||!applyCloudDataset(await response.json()))throw new Error("Shanghai schedule unavailable");
         return true;
       }catch(error){
@@ -2630,23 +2521,20 @@
         console.warn("Coastal map routes unavailable",error);
       }
     }
-    function loadTestDataset(){
-      try{
-        const dataset=JSON.parse(localStorage.getItem("sitc-jiaxiang-test-dataset-v12")||"null");
-        return dataset&&typeof dataset==="object"?dataset:null;
-      }catch{return null}
-    }
     async function loadCloudDataset(){
       const client=createCloudClient();
+      if(!client&&hasCloudCredentials()){
+        state.cloudMode="error";
+        return false;
+      }
       if(!client){
-        const testDataset=loadTestDataset();
+        const testDataset=SitcTestData.dataset();
+        state.testDataAt=SitcTestData.publishedAt();
         if(testDataset&&applyCloudDataset(testDataset)){
           state.cloudMode="test";
-          setCloudBadge("",state.lang==="zh"?"测试版本机数据已加载":"Test data loaded on this device");
           return true;
         }
         state.cloudMode="fallback";
-        setCloudBadge("",t("cloudFallback"));
         return false;
       }
       try{
@@ -2656,12 +2544,10 @@
         if(!applyCloudDataset(dataset))throw new Error("Shanghai public dataset unavailable");
         state.datasetMeta=data&&data.data?{version:data.version,published_at:data.published_at}:null;
         state.cloudMode="online";
-        setCloudBadge("online",t("cloudOnline"));
         return true;
       }catch(error){
         console.error("Cloud dataset load failed",error);
         state.cloudMode="error";
-        setCloudBadge("error",t("cloudError"));
         return false;
       }
     }
@@ -2679,8 +2565,7 @@
         return true;
       }
       if(!force&&state.cloudAgreement&&state.cloudAgreement.code===code&&state.agreementLookupStatus==="valid")return true;
-      const testAgreements=(()=>{try{return JSON.parse(localStorage.getItem("sitc-jiaxiang-test-agreements-v12")||"[]")||[]}catch{return []}})();
-      const localAgreement=testAgreements.find(item=>String(item.code).toUpperCase()===code);
+      const localAgreement=SitcTestData.agreements().find(item=>String(item.code).toUpperCase()===code);
       const useLocalAgreement=()=>{
         if(!localAgreement || hasCloudCredentials() || localAgreement.active===false)return false;
         state.cloudAgreement=structuredClone({...localAgreement,rates:localAgreement.published_rates??localAgreement.rates??{}});
@@ -2855,7 +2740,6 @@
     function escapeHtml(value){
       return String(value).replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[ch]));
     }
-    function loadBaseRates(){return structuredClone(DEFAULT_BASE_RATES)}
     function setTiles(){
       if(!desktopMapEnabled()){
         if(state.tileLayer)map.removeLayer(state.tileLayer);
@@ -2899,9 +2783,9 @@
       document.querySelector(".nav-tabs").setAttribute("aria-label",t("featureNavigation"));
       $("clearAgreementButton").setAttribute("aria-label",t("clearAgreement"));
       $("clearAgreementButton").title=t("clearAgreement");
+      $("closeFloatButton").setAttribute("aria-label",t("closeSailing"));
       document.querySelectorAll("[data-i18n]").forEach(el=>el.textContent=t(el.dataset.i18n));
       document.querySelectorAll("[data-i18n-placeholder]").forEach(el=>el.placeholder=t(el.dataset.i18nPlaceholder));
-      setCloudBadge(state.cloudMode==="online"?"online":state.cloudMode==="error"?"error":"",t(state.cloudMode==="online"?"cloudOnline":state.cloudMode==="error"?"cloudError":"cloudFallback"));
       refreshAgreementExportButton();
       populatePortSelects();
       renderAllPortMarkers();
@@ -2910,7 +2794,6 @@
       if(state.view==="schedule"&&state.selectedSchedule) selectSchedule(state.selectedSchedule.id,false);
       else if(state.view==="schedule"&&state.selectedPriceOnly)renderFloatingPriceOnly(state.selectedPriceOnly);
       liveUi?.translate();
-      renderAdminRows();
       setBookingButtonState();
       updateCustomerAccountUi();
       if($("customerAuthMessage").classList.contains("info"))setCustomerMessage("customerAuthMessage",t("loginRequired"),"info");
@@ -3319,6 +3202,9 @@
       });
       return nodes;
     }
+    function scheduleServices(schedule){
+      return [...new Set(schedule.legs.map(leg=>leg.service).filter(Boolean))].join(" → ");
+    }
     function vesselLink(leg,day,label){
       if(!leg?.vessel)return document.createTextNode(label);
       const button=document.createElement("button");
@@ -3332,6 +3218,36 @@
       };
       return button;
     }
+    function shortTime(value){
+      return new Intl.DateTimeFormat(state.lang==="zh"?"zh-CN":"en-GB",{
+        month:"short",day:"numeric",hour:"2-digit",minute:"2-digit",hour12:false,timeZone:"Asia/Shanghai"
+      }).format(new Date(value));
+    }
+    // Which sheet the list comes from, how far it reaches, and whether something stands in for the official data.
+    function renderDataStatus(){
+      const zh=state.lang==="zh";
+      const period=state.scheduleSource?.period;
+      const month=new Date(`${period}-01T00:00:00Z`);
+      const label=Number.isNaN(month.valueOf())?period:new Intl.DateTimeFormat(zh?"zh-CN":"en-GB",{year:"numeric",month:"long",timeZone:"UTC"}).format(month);
+      const last=Object.values(SCHEDULES).flat().map(schedule=>schedule.etd.slice(0,10)).sort().at(-1);
+      const over=last<SitcRates.chinaDay();
+      $("scheduleSource").textContent=[
+        period&&(zh?`上海出口船期 · ${label}`:`Shanghai export schedule · ${label}`),
+        last&&(zh?`${over?"已全部开航，最后开船日":"开船日截至"} ${last}`:`${over?"all departed, last sailing":"sailings until"} ${last}`),
+        state.cloudMode==="error"&&t("cloudError")
+      ].filter(Boolean).join(" · ");
+      $("scheduleSource").hidden=!period&&!last;
+      const agreements=hasCloudCredentials()||SitcTestData.agreements().length>0;
+      $("agreementField").hidden=!agreements;
+      $("agreementHelp").dataset.i18n=agreements?"agreementHelp":"agreementOff";
+      $("agreementHelp").textContent=t($("agreementHelp").dataset.i18n);
+      const published=state.testDataAt;
+      $("testDataNote").hidden=!published;
+      if(!published)return;
+      const until=shortTime(Date.parse(published)+SitcTestData.DAYS*864e5);
+      $("testDataText").textContent=zh?`正在使用本机测试数据，只有这个浏览器能看到。发布于 ${shortTime(published)}，${until} 失效。`
+        :`Using test data that only this browser can see. Published ${shortTime(published)}, expires ${until}.`;
+    }
     function renderSchedules(){
       const destination=$("destinationSelect").value;
       const allSchedules=SCHEDULES[destination]||[];
@@ -3339,25 +3255,19 @@
       const list=departureDate?allSchedules.filter(schedule=>schedule.etd.slice(0,10)>=departureDate):allSchedules;
       const rate=selectedRate(rateContext(destination));
       $("scheduleCount").textContent=`${list.length} ${t("options")}`;
-      const source=$("scheduleSource");
-      const period=state.scheduleSource?.period;
-      source.hidden=!period;
-      if(period){
-        const month=new Date(`${period}-01T00:00:00Z`);
-        const label=Number.isNaN(month.valueOf())?period:new Intl.DateTimeFormat(state.lang==="zh"?"zh-CN":"en-GB",{year:"numeric",month:"long",timeZone:"UTC"}).format(month);
-        source.textContent=state.lang==="zh"?`上海出口船期 · ${label}`:`Shanghai export schedule · ${label}`;
-      }
+      renderDataStatus();
       updateAgreementState(rate);
       if(!list.length){
         const filteredOut=allSchedules.length>0&&departureDate;
         const title=filteredOut?t("noScheduleAfterDate"):t("noScheduleData");
-        const hint=filteredOut?t("noScheduleAfterDateHint"):"";
-        $("scheduleList").innerHTML=`<div class="empty-schedule-card"><strong>${destination?`${escapeHtml(portName(destination))} · `:""}${escapeHtml(title)}</strong>${hint?`<p>${escapeHtml(hint)}</p>`:""}</div>`;
+        const hint=filteredOut&&!liveUi?t("noScheduleAfterDateHint"):"";
+        const live=destination&&liveUi?`<button type="button" class="rate-launch" id="searchLiveButton">${escapeHtml(t("searchLive"))}</button>`:"";
+        $("scheduleList").innerHTML=`<div class="empty-schedule-card"><strong>${destination?`${escapeHtml(portName(destination))} · `:""}${escapeHtml(title)}</strong>${hint?`<p>${escapeHtml(hint)}</p>`:""}${live}</div>`;
         return;
       }
       $("scheduleList").innerHTML=list.map(s=>{
         const nodes=scheduleTimeline(s).map(node=>`<div class="timeline-stop ${node.role}"><time>${escapeHtml(node.time||"—")}</time><strong>${escapeHtml(portName(node.port))}</strong><p>${escapeHtml(node.terminal)}</p>${node.leg?`<div class="leg-box"><div><b>${escapeHtml(scheduleLegVessel(node.leg)||t("vesselUnconfirmed"))}</b><small>${escapeHtml(node.leg.duration||"")}</small></div>${node.leg.service?`<div class="leg-service"><small>${state.lang==="zh"?"航线":"Service"}</small><b>${escapeHtml(node.leg.service)}</b></div>`:""}</div>`:""}</div>`).join("");
-        const services=[...new Set(s.legs.map(leg=>leg.service).filter(Boolean))].join(" → ");
+        const services=scheduleServices(s);
         const firstLeg=s.legs[0];
         const vessel=[firstLeg?.vessel,firstLeg?.voyage].filter(Boolean).join(" ");
         const transport=s.transfers?`${s.transfers} ${t("transit")}`:t("direct");
@@ -3411,6 +3321,12 @@
         card.classList.toggle("open",selected);
       });
     }
+    function showSailingDetails(){
+      const panel=$("floatingCard");
+      panel.classList.add("show");
+      panel.scrollTop=0;
+      $("floatBody").scrollTop=0;
+    }
     function selectSchedule(id,showCard=true,{fit=true}={}){
       const schedule=findSchedule(id);
       if(!schedule)return;
@@ -3423,7 +3339,7 @@
       else if(fit)fitRoute();
       updateSelectedScheduleCard(schedule.id);
       renderFloatingSchedule(schedule);
-      if(showCard)$("floatingCard").classList.add("show");
+      if(showCard)showSailingDetails();
       setStatus(t(desktopMapEnabled()&&!state.routePoints.length?"noRouteGeometry":"routeShown"));
     }
     function renderFloatingSchedule(schedule){
@@ -3435,6 +3351,12 @@
       $("floatSub").textContent=intermediate.length
         ?`${state.lang==="zh"?"经":"Via"} ${intermediate.map(portName).join(" · ")} · ${schedule.transfers} ${t("transit")}`
         :t("direct");
+      $("floatService").textContent=scheduleServices(schedule);
+      $("floatRoute").hidden=false;
+      $("floatEtd").textContent=schedule.etd;
+      $("floatEta").textContent=schedule.eta;
+      const dayUnit=state.lang==="zh"?"天":Number(schedule.days)===1?"day":"days";
+      $("floatDays").textContent=schedule.days==null?"":`${schedule.days} ${dayUnit}`;
       renderFloatingRate(rate);
       const names=new Set(), vessels=$("floatVessel");
       vessels.replaceChildren();
@@ -3445,7 +3367,7 @@
         names.add(name);
         vessels.append(vesselLink(leg,schedule.etd,name));
       }
-      $("floatRouteText").textContent=`${routePorts.map(portName).join(" → ")} · ETD ${schedule.etd} · ETA ${schedule.eta}`;
+      $("floatRouteText").textContent=routePorts.map(portName).join(" → ");
     }
     function renderFloatingPriceOnly(destination){
       setBookingButtonState();
@@ -3454,8 +3376,9 @@
       $("floatKicker").textContent=rate.locked?`${t("agreementLocked")} · ${rate.code}`:t("schedulePlan");
       $("floatTitle").textContent=nodes.map(portName).join(" → ");
       $("floatSub").textContent=t(SCHEDULES[destination]?.length?"noScheduleAfterDate":"noScheduleData");
+      $("floatService").textContent="";
+      $("floatRoute").hidden=true;
       renderFloatingRate(rate);
-      $("floatVessel").textContent="";$("floatRouteText").textContent="";
     }
     function renderFloatingRate(rate){
       const priced=rateView.hasPrice(rate);
@@ -3465,7 +3388,7 @@
       $("floatRate40GP").textContent=rateAmount(rate.of?.["40GP"]);
       $("floatRate40").textContent=rateAmount(rate.of?.["40HC"]);
       $("floatPriceNote").textContent=rateTerms(rate)||(!priced&&t("noRate"))||"—";
-      $("copyQuoteButton").textContent=t(priced?"copyQuote":"copySailing");
+      $("floatCopyLabel").textContent=t(priced?"copyQuote":"copySailing");
     }
     async function searchSchedules(options={}){
       const requestId=++state.scheduleSearchSequence;
@@ -3487,7 +3410,7 @@
         renderSchedules();
         drawPriceOnlyRoute(destination,{fit:true});
         renderFloatingPriceOnly(destination);
-        $("floatingCard").classList.add("show");
+        showSailingDetails();
         setStatus(`${portName(destination)} · ${t("noScheduleData")}`);
         return;
       }
@@ -3501,7 +3424,7 @@
         renderSchedules();
         drawPriceOnlyRoute(destination,{fit:true});
         renderFloatingPriceOnly(destination);
-        $("floatingCard").classList.add("show");
+        showSailingDetails();
         setStatus(`${portName(destination)} · ${t("noScheduleAfterDate")}`);
         return;
       }
@@ -3551,10 +3474,11 @@ ${pricing||t("noRate")}
       catch{
         const ta=document.createElement("textarea");ta.value=text;document.body.appendChild(ta);ta.select();document.execCommand("copy");ta.remove();
       }
-      showToast(t($("copyQuoteButton").textContent===t("copySailing")?"sailingCopied":"copied"));
+      showToast(t($("floatCopyLabel").textContent===t("copySailing")?"sailingCopied":"copied"));
     }
 
     function switchView(view,{redraw=true}={}){
+      if(!hasService)view="schedule";
       const changed=state.view!==view;
       state.view=view;
       if(changed)state.scheduleSearchSequence++;
@@ -3582,58 +3506,13 @@ ${pricing||t("noRate")}
       liveUi?.activate(view);
     }
 
-    function renderAdminRows(){
-      const destinations=destinationKeys();
-      $("baseRateBody").innerHTML=destinations.map(destination=>{const rate=state.baseRates[destination]||{};return `<tr data-base-destination="${escapeHtml(destination)}"><td><strong>${escapeHtml(portName(SHANGHAI_ORIGIN))} → ${escapeHtml(portName(destination))}</strong></td><td><input data-base-field="rate20" type="number" min="0" value="${hasRate(rate.rate20)?Number(rate.rate20):""}"></td><td><input data-base-field="rate40" type="number" min="0" value="${hasRate(rate.rate40)?Number(rate.rate40):""}"></td><td><input data-base-field="includes" value="${escapeHtml(rate.includes||"")}"></td><td><input data-base-field="ft" value="${escapeHtml(rate.ft||"")}"></td></tr>`;}).join("");
-      $("agreementHead").innerHTML=`<tr><th>${t("agreementNo")}</th><th>${t("customer")}</th>${destinations.map(destination=>`<th>${portName(destination)}<br><small>20/40</small></th>`).join("")}<th></th></tr>`;
-      $("agreementBody").innerHTML=state.agreements.map((agreement,index)=>`<tr data-index="${index}"><td><input class="agreement-code-input" data-field="code" value="${escapeHtml(agreement.code)}"></td><td><input class="agreement-customer-input" data-field="customer" value="${escapeHtml(agreement.customer)}"></td>${destinations.map(destination=>{const rate=agreement.rates&&agreement.rates[destination]?agreement.rates[destination]:{rate20:"",rate40:""};return `<td><input class="matrix-rate-input" data-rate-destination="${destination}" value="${rate.rate20}/${rate.rate40}" title="${t("rateFormatHint")}"></td>`;}).join("")}<td><button class="remove-row" type="button" data-remove="${index}">×</button></td></tr>`).join("");
-      document.querySelectorAll("[data-remove]").forEach(button=>button.addEventListener("click",()=>{state.agreements.splice(Number(button.dataset.remove),1);renderAdminRows();}));
-    }
-    function collectBaseRates(){
-      const result={};
-      $("baseRateBody").querySelectorAll("tr").forEach(row=>{
-        const get=field=>row.querySelector(`[data-base-field="${field}"]`).value.trim();
-        const rate20=get("rate20"),rate40=get("rate40");
-        if(!hasRate(rate20)&&!hasRate(rate40))return;
-        result[row.dataset.baseDestination]={rate20:hasRate(rate20)?Number(rate20):null,rate40:hasRate(rate40)?Number(rate40):null,includes:get("includes"),ft:get("ft")};
-      });
-      return result;
-    }
-    function collectAdminRows(){
-      const destinations=destinationKeys();return [...$("agreementBody").querySelectorAll("tr")].map(row=>{const code=row.querySelector('[data-field="code"]').value.trim().toUpperCase();const customer=row.querySelector('[data-field="customer"]').value.trim();const rates={};destinations.forEach(destination=>{const raw=row.querySelector(`[data-rate-destination="${destination}"]`).value.trim();const numbers=raw.match(/\d+(?:\.\d+)?/g)||[];if(numbers.length>=2)rates[destination]={rate20:Number(numbers[0]),rate40:Number(numbers[1])};});return {code,customer,rates};}).filter(item=>item.code&&item.customer);
-    }
-    function saveAgreements(){
-      state.baseRates=collectBaseRates();
-      state.agreements=[];
-      localStorage.setItem(LOCAL_RATE_KEY,JSON.stringify(state.baseRates));
-      refreshAgreementExportButton();
-      renderSchedules();
-      if(state.selectedSchedule)renderFloatingSchedule(state.selectedSchedule);
-      showToast(t("saved"));
-      $("adminModal").classList.remove("show");
-    }
-    function resetAgreements(){
-      state.baseRates=structuredClone(DEFAULT_BASE_RATES);
-      state.agreements=[];
-      localStorage.setItem(LOCAL_RATE_KEY,JSON.stringify(state.baseRates));
-      refreshAgreementExportButton();
-      renderAdminRows();renderSchedules();showToast(t("resetDone"));
-    }
-    function exportAgreements(){
-      const data=JSON.stringify({publicRates:collectBaseRates(),agreements:collectAdminRows()},null,2);
-      const blob=new Blob([data],{type:"application/json"});
-      const url=URL.createObjectURL(blob);
-      const a=document.createElement("a");a.href=url;a.download="sitc-agreements.json";a.click();URL.revokeObjectURL(url);
-      showToast(t("exported"));
-    }
-
     function currentAgreementForExport(){
       const code=$("agreementInput").value.trim().toUpperCase();
       if(!code||state.agreementLookupStatus!=="valid")return null;
       return state.cloudAgreement&&state.cloudAgreement.code===code?state.cloudAgreement:null;
     }
     function exportRates(agreement){
-      return rateView.exportRows(rateDataset,{etd:$("departureDate").value||shanghaiDay(),lang:state.lang},agreement);
+      return rateView.exportRows(rateDataset,{etd:$("departureDate").value||SitcRates.chinaDay(),lang:state.lang},agreement);
     }
     function refreshAgreementExportButton(){
       const button=$("exportAgreementExcelButton");
@@ -3654,138 +3533,76 @@ ${pricing||t("noRate")}
       if(caption.textContent!==t(hint))caption.textContent=t(hint);
     }
 
-    function excelXmlEscape(value){
-      return String(value??"").replace(/[&<>"']/g,ch=>({
-        "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&apos;"
-      }[ch]));
+    function countryNames(destination){
+      return DESTINATION_GROUPS.find(item=>item.ports.includes(destination))||{zh:"",en:""};
     }
-    function agreementCountryNames(destination){
-      const group=DESTINATION_GROUPS.find(item=>item.ports.includes(destination));
-      return group?{zh:group.zh,en:group.en}:{zh:"",en:""};
+    async function downloadExcel(name,workbook){
+      try{
+        const {writeXlsx}=await import("./assets/xlsx.js?v=1");
+        const url=URL.createObjectURL(new Blob([writeXlsx(workbook)],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
+        const link=document.createElement("a");
+        link.href=url;
+        link.download=`${name}_${SitcRates.chinaDay()}.xlsx`;
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(url),1000);
+        return true;
+      }catch(error){
+        console.error("Excel export failed",error);
+        showToast(t("exportFailed"));
+        return false;
+      }
     }
-    function excelCell(value,type="String",style="Data"){
-      const safe=value===null||value===undefined?"":value;
-      return `<Cell ss:StyleID="${style}"><Data ss:Type="${type}">${excelXmlEscape(safe)}</Data></Cell>`;
+    function exportedAt(){
+      return ["zh-CN","en-GB"].map(locale=>new Date().toLocaleString(locale,{timeZone:"Asia/Shanghai"})).join(" / ");
     }
-    function buildRateExcelXml(rateSheet){
-      const isPublic=Boolean(rateSheet.isPublic);
-      const rows=rateSheet.rows;
-
-      const title=isPublic
-        ?"SITC One 上海出口运价 / Shanghai Export Tariff"
-        :`SITC One 客户协议价表 / Customer Agreement Rate Sheet · ${rateSheet.customer}`;
-      const generated=`${new Date().toLocaleString("zh-CN")} / ${new Date().toLocaleString("en-GB")}`;
-      const sheetName=isPublic?"表价 Tariff":"协议价 Rates";
+    function rateWorkbook({isPublic,customer,code,rows}){
       const headers=[
         "国家","Country","目的港","Destination","港口代码 / Port Code",
         "航线 / Service","途经 / Via","交付 / Delivery","货类 / Commodity","ETD","生效 / From","截至 / To",
         "20GP OF (USD)","40GP OF (USD)","40HC OF (USD)","20′ LSS (USD)","40′ LSS (USD)",
         "费用及备注 / Terms","FT","价格类型 / Rate Type","客户 / Customer","协议号 / Agreement No."
       ];
-      const columnWidths=[72,92,100,135,95,95,100,85,100,85,85,85,95,95,95,96,96,260,90,175,120,130]
-        .map(width=>`<Column ss:AutoFitWidth="0" ss:Width="${width}"/>`).join("");
-      const amountCell=value=>hasRate(value)?excelCell(value,"Number","Number"):excelCell(value||"");
-      const dataRows=rows.map(({destination,service,via,delivery,commodity,etd,rate})=>{
-        const country=agreementCountryNames(destination),port=PORTS[destination];
-        const fee=size=>rate.lss_included?"含 LSS / Included":rate.lss?.[size]??"待确认 / Pending";
-        const notes=[rate.includes,rate.remark,...(rate.notes||[])].filter(Boolean).join(" · ");
-        return `<Row>
-          ${[country.zh,country.en,port.zh,port.en,port.code,service,via,delivery,commodity,etd,
-            rate.valid_from,rate.valid_to].map(v=>excelCell(v)).join("")}
-          ${rateView.types.map(type=>amountCell(rate.of?.[type])).join("")}
-          ${amountCell(fee("20"))}${amountCell(fee("40"))}
-          ${excelCell(notes)}${excelCell(rate.ft)}
-          ${excelCell(isPublic?"市场价 / Market":"协议价 / Contract")}
-          ${excelCell(rateSheet.customer)}${excelCell(rateSheet.code)}
-        </Row>`;
-      }).join("");
-
-      return `<?xml version="1.0" encoding="UTF-8"?>
-<?mso-application progid="Excel.Sheet"?>
-<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
- xmlns:o="urn:schemas-microsoft-com:office:office"
- xmlns:x="urn:schemas-microsoft-com:office:excel"
- xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"
- xmlns:html="http://www.w3.org/TR/REC-html40">
- <DocumentProperties xmlns="urn:schemas-microsoft-com:office:office">
-  <Author>SITC One</Author>
-  <Created>${new Date().toISOString()}</Created>
- </DocumentProperties>
- <Styles>
-  <Style ss:ID="Default" ss:Name="Normal">
-   <Alignment ss:Vertical="Center"/>
-   <Font ss:FontName="Arial" ss:Size="10"/>
-  </Style>
-  <Style ss:ID="Title">
-   <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
-   <Font ss:FontName="Arial" ss:Size="16" ss:Bold="1" ss:Color="#FFFFFF"/>
-   <Interior ss:Color="${isPublic?"#1F4E78":"#007AFF"}" ss:Pattern="Solid"/>
-  </Style>
-  <Style ss:ID="MetaLabel">
-   <Font ss:FontName="Arial" ss:Size="10" ss:Bold="1" ss:Color="#44546A"/>
-   <Interior ss:Color="#EAF3FF" ss:Pattern="Solid"/>
-  </Style>
-  <Style ss:ID="MetaValue"><Font ss:FontName="Arial" ss:Size="10" ss:Bold="1"/></Style>
-  <Style ss:ID="Header">
-   <Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/>
-   <Borders>
-    <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#B8CCE4"/>
-    <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#B8CCE4"/>
-    <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#B8CCE4"/>
-    <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#B8CCE4"/>
-   </Borders>
-   <Font ss:FontName="Arial" ss:Size="10" ss:Bold="1" ss:Color="#FFFFFF"/>
-   <Interior ss:Color="${isPublic?"#4472C4":"#0A84FF"}" ss:Pattern="Solid"/>
-  </Style>
-  <Style ss:ID="Data">
-   <Alignment ss:Vertical="Center" ss:WrapText="1"/>
-   <Borders>
-    <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D9E2F3"/>
-    <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D9E2F3"/>
-    <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D9E2F3"/>
-    <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D9E2F3"/>
-   </Borders>
-  </Style>
-  <Style ss:ID="Number">
-   <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
-   <Borders>
-    <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D9E2F3"/>
-    <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D9E2F3"/>
-    <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D9E2F3"/>
-    <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D9E2F3"/>
-   </Borders>
-   <Font ss:FontName="Arial" ss:Size="10" ss:Bold="1" ss:Color="#007AFF"/>
-   <NumberFormat ss:Format="#,##0.00"/>
-  </Style>
- </Styles>
- <Worksheet ss:Name="${excelXmlEscape(sheetName)}">
-  <Table>
-   ${columnWidths}
-   <Row ss:Height="28"><Cell ss:MergeAcross="${headers.length-1}" ss:StyleID="Title"><Data ss:Type="String">${excelXmlEscape(title)}</Data></Cell></Row>
-   <Row ss:Height="8"/>
-   <Row>
-    ${excelCell("价格类型 / Rate Type","String","MetaLabel")}
-    ${excelCell(isPublic?"公开表价 / Public Tariff":"客户协议价 / Customer Agreement Rate","String","MetaValue")}
-    ${excelCell("客户 / Customer","String","MetaLabel")}
-    ${excelCell(isPublic?"公开客户 / Public Customers":rateSheet.customer,"String","MetaValue")}
-    ${excelCell("协议号 / Agreement No.","String","MetaLabel")}
-    ${excelCell(isPublic?"—":rateSheet.code,"String","MetaValue")}
-    ${excelCell("起运港 / Origin","String","MetaLabel")}
-    ${excelCell(`${PORTS[SHANGHAI_ORIGIN].zh} / ${PORTS[SHANGHAI_ORIGIN].en} · ${PORTS[SHANGHAI_ORIGIN].code}`,"String","MetaValue")}
-    ${excelCell("导出时间 / Exported","String","MetaLabel")}
-    <Cell ss:MergeAcross="2" ss:StyleID="MetaValue"><Data ss:Type="String">${excelXmlEscape(generated)}</Data></Cell>
-   </Row>
-   <Row ss:Height="8"/>
-   <Row ss:Height="30">${headers.map(header=>excelCell(header,"String","Header")).join("")}</Row>
-   ${dataRows}
-  </Table>
-  <AutoFilter x:Range="R5C1:R${rows.length+5}C${headers.length}" xmlns="urn:schemas-microsoft-com:office:excel"/>
-  <WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel">
-   <FreezePanes/><FrozenNoSplit/><SplitHorizontal>5</SplitHorizontal><TopRowBottomPane>5</TopRowBottomPane>
-   <ProtectObjects>False</ProtectObjects><ProtectScenarios>False</ProtectScenarios>
-  </WorksheetOptions>
- </Worksheet>
-</Workbook>`;
+      const amount=value=>hasRate(value)?{value:Number(value),style:"number"}:value||"";
+      const label=value=>({value,style:"label"});
+      const origin=PORTS[SHANGHAI_ORIGIN];
+      return {
+        styles:{
+          title:{size:16,bold:true,color:"#FFFFFF",fill:isPublic?"#1F4E78":"#007AFF",align:"center"},
+          label:{bold:true,color:"#44546A",fill:"#EAF3FF",wrap:true},
+          meta:{bold:true,wrap:true},
+          header:{bold:true,color:"#FFFFFF",fill:isPublic?"#4472C4":"#0A84FF",border:"#B8CCE4",align:"center",wrap:true},
+          data:{border:"#D9E2F3",wrap:true},
+          number:{bold:true,color:"#007AFF",border:"#D9E2F3",align:"center",number:true}
+        },
+        sheets:[{
+          name:isPublic?"表价 Tariff":"协议价 Rates",
+          widths:[13,17,18,25,17,17,18,15,18,15,15,15,17,17,17,18,18,49,16,33,22,24],freeze:5,filter:true,
+          rows:[
+            {height:28,style:"title",cells:[{span:headers.length,value:isPublic
+              ?"SITC One 上海出口运价 / Shanghai Export Tariff":`SITC One 客户协议价表 / Customer Agreement Rate Sheet · ${customer}`}]},
+            {height:8},
+            {height:42,style:"meta",cells:[
+              label("价格类型 / Rate Type"),isPublic?"公开表价 / Public Tariff":"客户协议价 / Customer Agreement Rate",
+              label("客户 / Customer"),customer,
+              label("协议号 / Agreement No."),isPublic?"—":code,
+              label("起运港 / Origin"),`${origin.zh} / ${origin.en} · ${origin.code}`,
+              label("导出时间 / Exported"),{value:exportedAt(),span:3}
+            ]},
+            {height:8},
+            {height:30,style:"header",cells:headers},
+            ...rows.map(({destination,service,via,delivery,commodity,etd,rate})=>{
+              const country=countryNames(destination),port=PORTS[destination];
+              const fee=size=>rate.lss_included?"含 LSS / Included":rate.lss?.[size]??"待确认 / Pending";
+              return {style:"data",cells:[
+                country.zh,country.en,port.zh,port.en,port.code,service,via,delivery,commodity,etd,rate.valid_from,rate.valid_to,
+                ...rateView.types.map(type=>amount(rate.of?.[type])),amount(fee("20")),amount(fee("40")),
+                [rate.includes,rate.remark,...(rate.notes||[])].filter(Boolean).join(" · "),rate.ft,
+                isPublic?"市场价 / Market":"协议价 / Contract",customer,code
+              ]};
+            })
+          ]
+        }]
+      };
     }
 
     async function exportCustomerAgreementExcel(){
@@ -3798,7 +3615,7 @@ ${pricing||t("noRate")}
         const rows=exportRates(null);
         if(!rows.length){showToast(t("noRate"));return}
         rateSheet={ isPublic:true,customer:"公开客户 / Public Customers",code:"PUBLIC",rows };
-        fileName=`SITC_One_上海_Shanghai_公开表价_Public_Tariff_${shanghaiDay()}.xls`;
+        fileName="SITC_One_上海_Shanghai_公开表价_Public_Tariff";
         successMessage=t("publicTariffExcelDownloaded");
       }else{
         const sequence=agreementLookupSequence;
@@ -3816,28 +3633,14 @@ ${pricing||t("noRate")}
         rateSheet={...agreement,isPublic:false,rows};
         const safeCustomer=String(agreement.customer||"Customer").replace(/[\\/:*?"<>|]+/g,"_");
         const safeCode=String(agreement.code).replace(/[\\/:*?"<>|]+/g,"_");
-        fileName=`SITC_One_${safeCustomer}_${safeCode}_协议价_Agreement_Rates_${new Date().toISOString().slice(0,10)}.xls`;
+        fileName=`SITC_One_${safeCustomer}_${safeCode}_协议价_Agreement_Rates`;
         successMessage=t("agreementExcelDownloaded");
       }
 
-      const xml=buildRateExcelXml(rateSheet);
-      const blob=new Blob(["\ufeff",xml],{type:"application/vnd.ms-excel;charset=utf-8"});
-      const url=URL.createObjectURL(blob);
-      const link=document.createElement("a");
-      link.href=url;
-      link.download=fileName;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(()=>URL.revokeObjectURL(url),1000);
-      showToast(successMessage);
+      if(await downloadExcel(fileName,rateWorkbook(rateSheet)))showToast(successMessage);
     }
 
 
-    function scheduleCountryNames(destination){
-      const group=DESTINATION_GROUPS.find(item=>item.ports.includes(destination));
-      return group?{zh:group.zh,en:group.en}:{zh:"",en:""};
-    }
     function portBilingual(key){
       const port=PORTS[key];
       return port?`${port.zh} / ${port.en}`:String(key||"");
@@ -3849,11 +3652,6 @@ ${pricing||t("noRate")}
     function scheduleRouteBilingual(schedule){
       return scheduleRouteKeys(schedule)
         .map(key=>`${portBilingual(key)} (${PORTS[key]?.code||""})`)
-        .join(" → ");
-    }
-    function scheduleVesselText(schedule){
-      return (schedule.legs||[])
-        .map(scheduleLegVessel).filter(Boolean)
         .join(" → ");
     }
     function scheduleMotherVesselText(schedule){
@@ -3884,237 +3682,70 @@ ${pricing||t("noRate")}
         :"DIRECT / 直达";
       return `SHANGHAI - ${PORTS[destination].en.toUpperCase()} / 上海 - ${PORTS[destination].zh}   ${transit}`;
     }
-    function buildScheduleExcelXml(){
-      const styles=`<Styles>
-        <Style ss:ID="Default" ss:Name="Normal">
-          <Alignment ss:Vertical="Center"/>
-          <Font ss:FontName="Arial" ss:Size="10"/>
-        </Style>
-        <Style ss:ID="WorkbookTitle">
-          <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
-          <Font ss:FontName="Arial" ss:Size="16" ss:Bold="1" ss:Color="#FFFFFF"/>
-          <Interior ss:Color="#1F4E78" ss:Pattern="Solid"/>
-        </Style>
-        <Style ss:ID="Meta">
-          <Alignment ss:Horizontal="Left" ss:Vertical="Center" ss:WrapText="1"/>
-          <Font ss:FontName="Arial" ss:Size="9" ss:Color="#44546A"/>
-          <Interior ss:Color="#D9EAF7" ss:Pattern="Solid"/>
-        </Style>
-        <Style ss:ID="RouteTitle">
-          <Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/>
-          <Borders>
-            <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#17365D"/>
-            <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#17365D"/>
-            <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#17365D"/>
-            <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#17365D"/>
-          </Borders>
-          <Font ss:FontName="Arial" ss:Size="11" ss:Bold="1" ss:Color="#FFFFFF"/>
-          <Interior ss:Color="#4472C4" ss:Pattern="Solid"/>
-        </Style>
-        <Style ss:ID="Header">
-          <Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/>
-          <Borders>
-            <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#17365D"/>
-            <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#17365D"/>
-            <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#17365D"/>
-            <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#17365D"/>
-          </Borders>
-          <Font ss:FontName="Arial" ss:Size="10" ss:Bold="1" ss:Color="#FFFFFF"/>
-          <Interior ss:Color="#4472C4" ss:Pattern="Solid"/>
-        </Style>
-        <Style ss:ID="DataGreen">
-          <Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/>
-          <Borders>
-            <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/>
-            <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/>
-            <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/>
-            <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/>
-          </Borders>
-          <Font ss:FontName="Arial" ss:Size="10" ss:Color="#102A43"/>
-          <Interior ss:Color="#D9EAD3" ss:Pattern="Solid"/>
-        </Style>
-        <Style ss:ID="DataGreenAlt">
-          <Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/>
-          <Borders>
-            <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/>
-            <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/>
-            <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/>
-            <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#7F8C8D"/>
-          </Borders>
-          <Font ss:FontName="Arial" ss:Size="10" ss:Color="#102A43"/>
-          <Interior ss:Color="#EAF4E6" ss:Pattern="Solid"/>
-        </Style>
-        <Style ss:ID="NoData">
-          <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
-          <Borders>
-            <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#A6A6A6"/>
-            <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#A6A6A6"/>
-            <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#A6A6A6"/>
-            <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#A6A6A6"/>
-          </Borders>
-          <Font ss:FontName="Arial" ss:Size="10" ss:Italic="1" ss:Color="#666666"/>
-          <Interior ss:Color="#F2F2F2" ss:Pattern="Solid"/>
-        </Style>
-        <Style ss:ID="DetailHeader">
-          <Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/>
-          <Borders>
-            <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#17365D"/>
-            <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#17365D"/>
-            <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#17365D"/>
-            <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#17365D"/>
-          </Borders>
-          <Font ss:FontName="Arial" ss:Size="9" ss:Bold="1" ss:Color="#FFFFFF"/>
-          <Interior ss:Color="#5B9BD5" ss:Pattern="Solid"/>
-        </Style>
-        <Style ss:ID="DetailData">
-          <Alignment ss:Vertical="Center" ss:WrapText="1"/>
-          <Borders>
-            <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D0D7DE"/>
-            <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D0D7DE"/>
-            <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D0D7DE"/>
-            <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D0D7DE"/>
-          </Borders>
-          <Font ss:FontName="Arial" ss:Size="9"/>
-          <Interior ss:Color="#F7FBFF" ss:Pattern="Solid"/>
-        </Style>
-      </Styles>`;
-
+    function scheduleWorkbook(){
+      const routes=DESTINATION_GROUPS.flatMap(group=>group.ports).map(destination=>[destination,SCHEDULES[destination]||[]]);
       const headers=[
-        "Vessel / 船名航次",
-        "Closing Date / 截关日",
-        "ETD Shanghai / 上海开船",
-        "ETD T/S Port / 中转港开船",
-        "Mother Vessel / 二程船名航次",
-        "ETA POD / 目的港到港",
-        "T/S Time / 全程天数",
-        "Transshipment Plan / 中转方案"
+        "Vessel / 船名航次","Closing Date / 截关日","ETD Shanghai / 上海开船","ETD T/S Port / 中转港开船",
+        "Mother Vessel / 二程船名航次","ETA POD / 目的港到港","T/S Time / 全程天数","Transshipment Plan / 中转方案"
       ];
-
-      let scheduleRows="";
-      let scheduleRowCount=3;
-      DESTINATION_GROUPS.forEach(group=>{
-        group.ports.forEach(destination=>{
-          const items=SCHEDULES[destination]||[];
-          scheduleRows+=`<Row ss:Height="25"><Cell ss:MergeAcross="7" ss:StyleID="RouteTitle"><Data ss:Type="String">${excelXmlEscape(scheduleGroupTitle(destination,items))}</Data></Cell></Row>`;
-          scheduleRows+=`<Row ss:Height="34">${headers.map(header=>excelCell(header,"String","Header")).join("")}</Row>`;
-          scheduleRowCount+=2;
-
-          if(!items.length){
-            scheduleRows+=`<Row ss:Height="24"><Cell ss:MergeAcross="7" ss:StyleID="NoData"><Data ss:Type="String">暂无船期 / No schedule available</Data></Cell></Row>`;
-            scheduleRowCount+=1;
-          }else{
-            items.forEach((schedule,index)=>{
-              const firstLeg=schedule.legs?.[0]||{};
-              const firstVessel=`${firstLeg.vessel||""} ${firstLeg.voyage||""}`.trim();
-              const values=[
-                firstVessel,
-                schedule.closing_date||"— / Not provided",
-                (schedule.etd||"").slice(0,10),
-                scheduleTransitDepartureText(schedule),
-                scheduleMotherVesselText(schedule),
-                (schedule.eta||"").slice(0,10),
-                `${schedule.days} days / ${schedule.days} 天`,
-                `${scheduleRouteBilingual(schedule)} | ${scheduleTransshipmentBilingual(schedule)}`
-              ];
-              const style=index%2===0?"DataGreen":"DataGreenAlt";
-              scheduleRows+=`<Row ss:Height="37">${values.map(value=>excelCell(value,"String",style)).join("")}</Row>`;
-              scheduleRowCount+=1;
-            });
-          }
-          scheduleRows+=`<Row ss:Height="7"/>`;
-          scheduleRowCount+=1;
-        });
-      });
-
-      const detailHeaders=[
-        "Country / 国家","Destination / 目的港","Option / 方案","Leg / 航段",
-        "From / 起运港","To / 目的港","Vessel / 船名","Voyage / 航次",
-        "Service / 航线","Depart / 开船","Arrive / 到港",
-        "Duration / 航程","Terminal / 码头","Full Route / 完整路线"
+      const legHeaders=[
+        "Country / 国家","Destination / 目的港","Option / 方案","Leg / 航段","From / 起运港","To / 目的港","Vessel / 船名","Voyage / 航次",
+        "Service / 航线","Depart / 开船","Arrive / 到港","Duration / 航程","Terminal / 码头","Full Route / 完整路线"
       ];
-      let detailRows="";
-      let detailCount=2;
-
-      DESTINATION_GROUPS.forEach(group=>group.ports.forEach(destination=>{
-        const items=SCHEDULES[destination]||[];
-        items.forEach((schedule,optionIndex)=>{
-          (schedule.legs||[]).forEach((leg,legIndex)=>{
-            const country=scheduleCountryNames(destination);
-            const values=[
-              `${country.zh} / ${country.en}`,
-              `${PORTS[destination].zh} / ${PORTS[destination].en} (${PORTS[destination].code})`,
-              optionIndex+1,
-              legIndex+1,
-              `${portBilingual(leg.from)} (${PORTS[leg.from]?.code||""})`,
-              `${portBilingual(leg.to)} (${PORTS[leg.to]?.code||""})`,
-              leg.vessel||"",
-              leg.voyage||"",
-              leg.service||"",
-              leg.depart||"",
-              leg.arrive||"",
-              leg.duration||"",
-              leg.terminalTo||PORTS[leg.to]?.terminal||"",
-              scheduleRouteBilingual(schedule)
-            ];
-            detailRows+=`<Row>${values.map(value=>excelCell(value,"String","DetailData")).join("")}</Row>`;
-            detailCount+=1;
-          });
-        });
-      }));
-
-      const exportedZh=new Date().toLocaleString("zh-CN");
-      const exportedEn=new Date().toLocaleString("en-GB");
-      return `<?xml version="1.0" encoding="UTF-8"?>
-<?mso-application progid="Excel.Sheet"?>
-<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
- xmlns:o="urn:schemas-microsoft-com:office:office"
- xmlns:x="urn:schemas-microsoft-com:office:excel"
- xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"
- xmlns:html="http://www.w3.org/TR/REC-html40">
- ${styles}
- <Worksheet ss:Name="船期表 Schedule">
-  <Table>
-   ${[150,105,100,190,180,105,90,330].map(width=>`<Column ss:AutoFitWidth="0" ss:Width="${width}"/>`).join("")}
-   <Row ss:Height="32"><Cell ss:MergeAcross="7" ss:StyleID="WorkbookTitle"><Data ss:Type="String">SITC One 上海出口船期表 / Shanghai Export Sailing Schedule</Data></Cell></Row>
-   <Row ss:Height="28"><Cell ss:MergeAcross="7" ss:StyleID="Meta"><Data ss:Type="String">导出时间 / Exported: ${excelXmlEscape(exportedZh)} / ${excelXmlEscape(exportedEn)}    备注 / Note: 船期以最终业务确认为准 / Subject to final business confirmation.</Data></Cell></Row>
-   <Row ss:Height="7"/>
-   ${scheduleRows}
-  </Table>
-  <WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel">
-   <FreezePanes/><FrozenNoSplit/><SplitHorizontal>3</SplitHorizontal><TopRowBottomPane>3</TopRowBottomPane>
-   <ProtectObjects>False</ProtectObjects><ProtectScenarios>False</ProtectScenarios>
-  </WorksheetOptions>
- </Worksheet>
- <Worksheet ss:Name="中转明细 T-S Details">
-  <Table>
-   ${[105,155,55,55,145,145,130,80,115,120,120,90,235,280].map(width=>`<Column ss:AutoFitWidth="0" ss:Width="${width}"/>`).join("")}
-   <Row ss:Height="30"><Cell ss:MergeAcross="13" ss:StyleID="WorkbookTitle"><Data ss:Type="String">中转航段明细 / Transshipment Leg Details</Data></Cell></Row>
-   <Row ss:Height="34">${detailHeaders.map(header=>excelCell(header,"String","DetailHeader")).join("")}</Row>
-   ${detailRows}
-  </Table>
-  <AutoFilter x:Range="R2C1:R${detailCount}C14" xmlns="urn:schemas-microsoft-com:office:excel"/>
-  <WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel">
-   <FreezePanes/><FrozenNoSplit/><SplitHorizontal>2</SplitHorizontal><TopRowBottomPane>2</TopRowBottomPane>
-   <ProtectObjects>False</ProtectObjects><ProtectScenarios>False</ProtectScenarios>
-  </WorksheetOptions>
- </Worksheet>
-</Workbook>`;
+      const withCode=key=>`${portBilingual(key)} (${PORTS[key]?.code||""})`;
+      const white={bold:true,color:"#FFFFFF",border:"#17365D",align:"center",wrap:true};
+      const sailing={color:"#102A43",border:"#7F8C8D",align:"center",wrap:true};
+      return {
+        styles:{
+          title:{size:16,bold:true,color:"#FFFFFF",fill:"#1F4E78",align:"center"},
+          note:{size:9,color:"#44546A",fill:"#D9EAF7",align:"left",wrap:true},
+          route:{...white,size:11,fill:"#4472C4"},
+          header:{...white,fill:"#4472C4"},
+          sailing:{...sailing,fill:"#D9EAD3"},
+          sailingAlt:{...sailing,fill:"#EAF4E6"},
+          none:{italic:true,color:"#666666",fill:"#F2F2F2",border:"#A6A6A6",align:"center"},
+          legHeader:{...white,size:9,fill:"#5B9BD5"},
+          leg:{size:9,fill:"#F7FBFF",border:"#D0D7DE",wrap:true}
+        },
+        sheets:[{
+          name:"船期表 Schedule",widths:[28,19,18,35,34,19,16,62],freeze:3,
+          rows:[
+            {height:32,style:"title",cells:[{value:"SITC One 上海出口船期表 / Shanghai Export Sailing Schedule",span:8}]},
+            {height:28,style:"note",cells:[{value:`导出时间 / Exported: ${exportedAt()}    备注 / Note: 船期以最终业务确认为准 / Subject to final business confirmation.`,span:8}]},
+            {height:7},
+            ...routes.flatMap(([destination,items])=>[
+              {height:25,style:"route",cells:[{value:scheduleGroupTitle(destination,items),span:8}]},
+              {height:34,style:"header",cells:headers},
+              ...items.map((schedule,index)=>({height:37,style:index%2?"sailingAlt":"sailing",cells:[
+                scheduleLegVessel(schedule.legs?.[0]),schedule.closing_date||"— / Not provided",(schedule.etd||"").slice(0,10),
+                scheduleTransitDepartureText(schedule),scheduleMotherVesselText(schedule),(schedule.eta||"").slice(0,10),
+                `${schedule.days} days / ${schedule.days} 天`,`${scheduleRouteBilingual(schedule)} | ${scheduleTransshipmentBilingual(schedule)}`
+              ]})),
+              ...(items.length?[]:[{height:24,style:"none",cells:[{value:"暂无船期 / No schedule available",span:8}]}]),
+              {height:7}
+            ])
+          ]
+        },{
+          name:"中转明细 T-S Details",widths:[19,29,10,10,27,27,24,15,21,22,22,16,44,53],freeze:2,filter:true,
+          rows:[
+            {height:30,style:"title",cells:[{value:"中转航段明细 / Transshipment Leg Details",span:14}]},
+            {height:34,style:"legHeader",cells:legHeaders},
+            ...routes.flatMap(([destination,items])=>items.flatMap((schedule,option)=>(schedule.legs||[]).map((leg,index)=>{
+              const country=countryNames(destination);
+              return {style:"leg",cells:[
+                `${country.zh} / ${country.en}`,withCode(destination),option+1,index+1,withCode(leg.from),withCode(leg.to),
+                leg.vessel,leg.voyage,leg.service,leg.depart,leg.arrive,leg.duration,
+                leg.terminalTo||PORTS[leg.to]?.terminal,scheduleRouteBilingual(schedule)
+              ]};
+            })))
+          ]
+        }]
+      };
     }
-    function exportScheduleExcel(){
-      const xml=buildScheduleExcelXml();
-      const blob=new Blob(["\ufeff",xml],{type:"application/vnd.ms-excel;charset=utf-8"});
-      const url=URL.createObjectURL(blob);
-      const link=document.createElement("a");
-      link.href=url;link.download=`SITC_One_上海_Shanghai_船期表_Schedule_${shanghaiDay()}.xls`;
-      document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-      showToast(t("scheduleExcelDownloaded"));
+    async function exportScheduleExcel(){
+      if(await downloadExcel("SITC_One_上海_Shanghai_船期表_Schedule",scheduleWorkbook()))showToast(t("scheduleExcelDownloaded"));
     }
 
-    function parseEmailList(value){
-      return [...new Set(String(value||"").split(/[\n,;]+/).map(item=>item.trim().toLowerCase()).filter(Boolean))];
-    }
-    function validEmail(value){return /^\S+@\S+\.\S+$/.test(String(value||"").trim())}
-    function validEmailList(items){return items.every(validEmail)}
     // Customers sign in with their SITC ebusiness account and password. The local service signs in on the
     // SITC official site and, once SITC reports that account as signed in, binds it as the customer's only account.
     const sitcAccountPattern=/^[A-Za-z0-9][A-Za-z0-9._@-]{1,63}$/;
@@ -4157,25 +3788,11 @@ ${pricing||t("noRate")}
       if(!$("customerAuthSubmitButton").disabled)$("customerAuthSubmitButton").textContent=t(registering?"registrationSubmit":"login");
       $("customerAuthForget").hidden=!(registering&&$("customerAuthRemember").checked||readRememberedCustomer());
     }
-    function showRegionError(message=""){
-      const error=$("customerRegionError");
-      error.hidden=!message;
-      error.textContent=message;
-      for(const radio of $("customerAuthForm").elements.customerRegion){
-        if(message)radio.setAttribute("aria-invalid","true");
-        else radio.removeAttribute("aria-invalid");
-      }
-    }
-    function setCustomerRegistration(loginId="",region=""){
+    // Registration needs only the SITC sign-in. The booking region is set later under My SITC account,
+    // so regions added later do not change this form.
+    function setCustomerRegistration(loginId=""){
       registeringLogin=loginId;
       editingRegistrationPassword=false;
-      if($("customerAuthForm").elements){
-        for(const radio of $("customerAuthForm").elements.customerRegion){
-          radio.checked=radio.value===region;
-          radio.required=Boolean(loginId);
-        }
-        showRegionError();
-      }
       registrationLabels();
     }
     async function clearRegistrationDraft(){
@@ -4188,7 +3805,7 @@ ${pricing||t("noRate")}
       if(!password)return clearRegistrationDraft();
       const revision=++registrationRevision;
       try{
-        await window.SitcRegistration.save({loginId:registeringLogin,password,region:$("customerAuthForm").elements.customerRegion.value});
+        await window.SitcRegistration.save({loginId:registeringLogin,password});
       }catch{
         if(revision===registrationRevision)setCustomerMessage("customerAuthMessage",t("registrationUnavailable"));
       }
@@ -4202,7 +3819,7 @@ ${pricing||t("noRate")}
       $("customerAuthPassword").value=draft.password;
       setPasswordVisible(false);
       $("customerAuthRemember").checked=true;
-      setCustomerRegistration(draft.loginId,draft.region);
+      setCustomerRegistration(draft.loginId);
     }
     function openCustomerAccount(){
       customerAccountOpener=document.activeElement;
@@ -4315,7 +3932,12 @@ ${pricing||t("noRate")}
           headers:body?{"content-type":"application/json"}:undefined,body:body?JSON.stringify(body):undefined});
       }catch{throw new Error(t("signInUnavailable"))}
       const payload=await response.json().catch(()=>null);
-      if(response.status===404||!payload||payload.code==="ebooking-unavailable")throw new Error(t("signInUnavailable"));
+      // Only the local preview signs in to SITC and books so far. Other servers answer 404.
+      if(response.status===404||payload?.code==="ebooking-unavailable"){
+        document.documentElement.dataset.booking="none";
+        throw new Error(t("signInUnavailable"));
+      }
+      if(!payload)throw new Error(t("signInUnavailable"));
       if(!response.ok)throw Object.assign(new Error(payload.message||t("signInUnavailable")),{errors:payload.errors,code:payload.code});
       return payload;
     }
@@ -4340,26 +3962,20 @@ ${pricing||t("noRate")}
       if(issues.loginId||issues.password){$(issues.loginId?"customerAuthAccount":"customerAuthPassword").focus();return}
       const loginId=$("customerAuthAccount").value.trim().toUpperCase();
       const registering=Boolean(registeringLogin)&&registeringLogin===loginId;
-      const region=registering?$("customerAuthForm").elements.customerRegion.value:"";
-      if(registering&&!region){
-        showRegionError(t("registrationRegionRequired"));
-        $("customerAuthForm").elements.customerRegion[0].focus();
-        return;
-      }
       const preference=$("customerAuthRemember"),forget=$("customerAuthForget");
       const remember=preference.checked;
       const revision=++registrationRevision;
+      let confirmRegistration=false;
       customerSessionRevision+=1;
       button.disabled=preference.disabled=forget.disabled=true;
       $("customerRegistrationBack").disabled=true;
-      if(registering)for(const radio of $("customerAuthForm").elements.customerRegion)radio.disabled=true;
       $("customerAuthAccount").readOnly=$("customerAuthPassword").readOnly=true;
       button.textContent=t("signingIn");
       setCustomerMessage("customerAuthMessage","");
       try{
         const result=await customerRequest("POST",{
           loginId,password:$("customerAuthPassword").value,remember,
-          ...(registering?{intent:"register",region}:{intent:"login"})
+          intent:registering?"register":"login"
         });
         if(result.registrationRequired===true){
           if(revision!==registrationRevision||registering||result.loginId!==loginId)return;
@@ -4368,7 +3984,8 @@ ${pricing||t("noRate")}
           setCustomerRegistration(loginId);
           if(remember)await saveRegistrationDraft();
           else await clearRegistrationDraft();
-          if(registeringLogin===loginId)$("customerAuthForm").elements.customerRegion[0].focus();
+          // The next step is to confirm the registration, so the button takes focus once it is enabled again.
+          confirmRegistration=registeringLogin===loginId;
           return;
         }
         clearCustomerPassword();
@@ -4394,14 +4011,13 @@ ${pricing||t("noRate")}
         if(next)next();
       }catch(error){
         for(const [key,message] of Object.entries(error.errors||{}))if(key==="loginId"||key==="password")showCustomerFieldError(key,message);
-        if(error.errors?.region)showRegionError(error.errors.region);
         setCustomerMessage("customerAuthMessage",error.message||String(error));
       }finally{
         button.disabled=preference.disabled=forget.disabled=false;
         $("customerRegistrationBack").disabled=false;
-        if(registering)for(const radio of $("customerAuthForm").elements.customerRegion)radio.disabled=false;
         $("customerAuthAccount").readOnly=$("customerAuthPassword").readOnly=false;
         button.textContent=t(registeringLogin?"registrationSubmit":"login");
+        if(confirmRegistration)button.focus();
       }
     }
     async function signOutCustomer(){
@@ -4430,21 +4046,41 @@ ${pricing||t("noRate")}
       const schedule=state.selectedSchedule;
       openEstimate(rateContext(schedule?.destination||state.selectedPriceOnly||$("destinationSelect").value,schedule),!schedule);
     }
-    async function backgroundCloudSync(){
-      if(state.cloudMode!=="online")return;
-      const previousVersion=state.datasetMeta&&state.datasetMeta.version;
+    async function showNewData(message){
       const scheduleId=state.selectedSchedule&&state.selectedSchedule.id;
-      const ok=await loadCloudDataset();
-      const nextVersion=state.datasetMeta&&state.datasetMeta.version;
-      if(!ok||nextVersion===previousVersion)return;
       populatePortSelects();
       renderAllPortMarkers();
       renderSchedules();
-      if(state.view!=="schedule"){liveUi?.translate();return}
-      if(scheduleId&&findSchedule(scheduleId))selectSchedule(scheduleId,false);
+      if(state.view!=="schedule")liveUi?.translate();
+      else if(scheduleId&&findSchedule(scheduleId))selectSchedule(scheduleId,false);
       else await searchSchedules();
-      showToast(t("cloudOnline"));
+      showToast(message);
     }
+    async function backgroundCloudSync(){
+      if(state.cloudMode!=="online")return;
+      const previousVersion=state.datasetMeta&&state.datasetMeta.version;
+      const ok=await loadCloudDataset();
+      const nextVersion=state.datasetMeta&&state.datasetMeta.version;
+      if(ok&&nextVersion!==previousVersion)await showNewData(t("cloudOnline"));
+    }
+    $("clearTestDataButton").addEventListener("click",async()=>{
+      if(!await loadBundledDataset())return showToast(t("officialDataMissing"));
+      SitcTestData.clear();
+      $("agreementInput").value="";
+      await loadCloudDataset();
+      await resolveAgreementCode(true);
+      state.selectedSchedule=null;
+      await showNewData(t("testDataCleared"));
+    });
+    // Later sailings than the published sheet has: one click opens the live search for the same route and date.
+    $("scheduleList").addEventListener("click",event=>{
+      if(!event.target.closest("#searchLiveButton"))return;
+      const query={origin:PORTS[SHANGHAI_ORIGIN],destination:PORTS[$("destinationSelect").value],
+        date:$("departureDate").value,agreement:$("agreementInput").value};
+      switchView("live");
+      $("scheduleSources").querySelector('[value="live"]').focus();
+      liveUi.search(query);
+    });
     window.setInterval(backgroundCloudSync,60000);
     document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")backgroundCloudSync()});
 
@@ -4452,14 +4088,20 @@ ${pricing||t("noRate")}
     $("customerAccountButton").addEventListener("click",openCustomerAccount);
     // iLog write-back: the admin write-back workspace in a dialog like online booking; it keeps its own admin sign-in.
     (()=>{
-      const dialog=$("ilogWritebackDialog"),frame=$("ilogWritebackFrame"),button=$("ilogWritebackButton");
+      const dialog=$("ilogWritebackDialog"),frame=$("ilogWritebackFrame"),button=$("ilogWritebackButton"),regionMissing=$("ilogRegionMissing");
+      // iLog connections follow the account's booking region. Without one the service refuses the account, so the workspace waits.
+      function showWorkspace(){
+        const account=localPreviewHost&&window.SitcEbooking?.selectedAccount?.();
+        frame.hidden=Boolean(account&&!account.region);
+        regionMissing.hidden=!frame.hidden;
+        if(frame.hidden||frame.hasAttribute("src"))return;
+        const url=new URL(frame.dataset.src,document.baseURI);
+        if(!localPreviewHost)url.searchParams.set("mode","cloud");
+        frame.src=url.href;
+      }
       function openWriteback(){
         if(dialog.open)return;
-        if(!frame.hasAttribute("src")){
-          const url=new URL(frame.dataset.src,document.baseURI);
-          if(!localPreviewHost)url.searchParams.set("mode","cloud");
-          frame.src=url.href;
-        }
+        showWorkspace();
         frame.title=t("ilogWriteback");
         $("closeIlogWriteback").setAttribute("aria-label",state.lang==="en"?"Close":"关闭");
         dialog.showModal();
@@ -4470,11 +4112,15 @@ ${pricing||t("noRate")}
         else openWriteback();
       });
       $("closeIlogWriteback").addEventListener("click",()=>dialog.close());
+      $("ilogChooseRegion").addEventListener("click",async()=>{
+        await window.SitcEbooking.chooseRegion();
+        if(dialog.open&&regionMissing.hidden)$("ilogWritebackTitle").focus();
+      });
+      document.addEventListener("sitc-ebooking-account",()=>{if(dialog.open)showWorkspace()});
       // The embedded page takes the front page's light or dark theme, also when it is switched later.
       const syncTheme=()=>{try{const root=frame.contentDocument?.documentElement;if(root?.classList.contains("writeback-embed"))root.dataset.theme=document.documentElement.dataset.theme==="dark"?"dark":"light"}catch{}};
       frame.addEventListener("load",syncTheme);
-      // The dialog is as tall as the workspace, up to its maximum height; past that the workspace scrolls.
-      frame.addEventListener("load",()=>{try{const view=frame.contentWindow,body=frame.contentDocument.body;const fit=()=>{if(body.scrollHeight)frame.style.height=`${Math.ceil(body.scrollHeight)+2}px`};new view.ResizeObserver(fit).observe(body);new view.MutationObserver(fit).observe(body,{subtree:true,childList:true,attributes:true,characterData:true});view.addEventListener("resize",fit);fit()}catch{}});
+      // The dialog has a fixed height (ebooking.css), so the iLog tab buttons stay in place when switching; a longer tab scrolls inside.
       new MutationObserver(syncTheme).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
       dialog.addEventListener("click",event=>{if(event.target===dialog)dialog.close()});
       dialog.addEventListener("close",()=>button.focus());
@@ -4482,7 +4128,6 @@ ${pricing||t("noRate")}
         if(!localPreviewHost)return;
         if(dialog.open)dialog.close();
         frame.removeAttribute("src");
-        frame.style.removeProperty("height");
       });
       const landing=new URL(location.href);
       if(landing.searchParams.get("signin")==="ilog"){
@@ -4504,10 +4149,6 @@ ${pricing||t("noRate")}
       clearRegistrationDraft();
       setCustomerMessage("customerAuthMessage","");
       $("customerAuthAccount").focus();
-    });
-    $("customerRegistration").addEventListener("change",()=>{
-      showRegionError();
-      saveRegistrationDraft();
     });
     $("customerAuthPassword").addEventListener("change",()=>{
       if(!editingRegistrationPassword)return;
@@ -4673,15 +4314,6 @@ ${pricing||t("noRate")}
       try{ window.location.href=new URL(target,base).href; }
       catch{ window.location.href="./admin.html"; }
     });
-    $("closeAdminButton").addEventListener("click",()=>$("adminModal").classList.remove("show"));
-    $("adminModal").addEventListener("click",e=>{if(e.target===$("adminModal"))$("adminModal").classList.remove("show")});
-    $("addAgreementButton").addEventListener("click",()=>{
-      const rates={};destinationKeys().forEach(destination=>{const base=state.baseRates[destination]||{};rates[destination]={rate20:base.rate20??"",rate40:base.rate40??""};});
-      state.agreements.push({code:"NEW-CUSTOMER",customer:"New Customer",rates});renderAdminRows();
-    });
-    $("resetAgreementsButton").addEventListener("click",resetAgreements);
-    $("saveAgreementsButton").addEventListener("click",saveAgreements);
-    $("exportAgreementsButton").addEventListener("click",exportAgreements);
     let mapWasVisible=desktopMapEnabled();
     window.addEventListener("resize",()=>{
       const visible=desktopMapEnabled();
@@ -4691,6 +4323,7 @@ ${pricing||t("noRate")}
         setTiles();
         clearMapRoute();
         clearPermanentPortMarkers();
+        if(state.view==="live"||state.view==="vessel")liveUi?.redraw();
         return;
       }
       map.invalidateSize({pan:false});
@@ -4704,12 +4337,6 @@ ${pricing||t("noRate")}
       setTiles();
     });
 
-    const shanghaiDay=()=>{
-      const parts=new Intl.DateTimeFormat("en",{timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit",day:"2-digit"})
-        .formatToParts(new Date());
-      const date=Object.fromEntries(parts.map(part=>[part.type,part.value]));
-      return `${date.year}-${date.month}-${date.day}`;
-    };
     onlineBooking=window.SitcOnlineBooking?.mount({
       estimateBooking,
       async getAccessToken(){
@@ -4722,10 +4349,10 @@ ${pricing||t("noRate")}
         return {active:state.view==="schedule",locale:state.lang};
       }
     });
-    $("departureDate").value=shanghaiDay();
-    const liveReady=import("./assets/live-ui.js?v=1").then(({mount})=>{
+    $("departureDate").value=SitcRates.chinaDay();
+    const liveReady=hasService&&import("./assets/live-ui.js?v=3").then(({mount})=>{
       liveUi=mount({
-        map, state, getDataset:()=>rateDataset, openEstimate, today:shanghaiDay,
+        map, state, getDataset:()=>rateDataset, openEstimate, today:SitcRates.chinaDay,
         desktopMapEnabled, clearMapRoute, updateRoutePath, updateRouteShip, fitRoute, setStatus,
         clearPermanentPortMarkers, renderAllPortMarkers, animateShip
       });
@@ -4750,6 +4377,6 @@ ${pricing||t("noRate")}
   })();
   </script>
   <script src="./assets/homepage-ports.js?v=1"></script>
-  <script src="./assets/mobile-v2.js?v=18.14"></script>
+  <script src="./assets/mobile-v2.js?v=18.16"></script>
 </body>
 </html>

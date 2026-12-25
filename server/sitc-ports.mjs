@@ -11,12 +11,31 @@ function text(value) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+// SITC's port list hardly changes, so an answer serves everyone for twelve hours.
+const keepFor = 12 * 3600000;
+const answered = new WeakMap();
+
 export async function searchSitcPorts(term, { requestProvider = fetch } = {}) {
   const keyword = text(term).normalize('NFKC').replace(/\s+/gu, ' ');
   if (!keyword || keyword.length > 64 || !termPattern.test(keyword)) {
     throw requestError(400, '请输入有效的港口名称或港口代码。');
   }
+  if (!answered.has(requestProvider)) answered.set(requestProvider, new Map());
+  const answers = answered.get(requestProvider), key = keyword.toUpperCase();
+  const ready = answers.get(key);
+  if (ready && Date.now() - ready.at < keepFor) return ready.result;
+  const answer = { at: Date.now(), result: requestPorts(keyword, requestProvider) };
+  answers.set(key, answer);
+  if (answers.size > 500) answers.delete(answers.keys().next().value);
+  try {
+    return await answer.result;
+  } catch (error) {
+    if (answers.get(key) === answer) answers.delete(key);
+    throw error;
+  }
+}
 
+async function requestPorts(keyword, requestProvider) {
   const url = new URL(endpoint);
   url.searchParams.set('currentPage', '1');
   url.searchParams.set('pageSize', String(pageSize));

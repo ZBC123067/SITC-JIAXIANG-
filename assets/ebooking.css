@@ -20,16 +20,24 @@
   display: inline;
 }
 
-/* iLog write-back: the write-back workspace page shown inside the dialog. */
+/* iLog write-back: the write-back workspace page shown inside the dialog. The dialog keeps one height
+   for all four iLog tabs, so the tab buttons stay in place when switching; a longer tab scrolls inside. */
 .ilog-writeback-dialog {
   width: min(1280px, calc(100% - 32px));
+  height: min(900px, calc(100dvh - 48px));
+}
+
+.ilog-writeback-dialog .ebooking-body {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
 }
 
 .ilog-writeback-frame {
   display: block;
+  flex: 1 1 0;
   width: 100%;
-  height: 280px;
-  max-height: min(76vh, 900px);
+  min-height: 240px;
   border: 0;
   background: var(--surface);
   color-scheme: normal;
@@ -38,10 +46,7 @@
 @media (max-width: 760px) {
   .ilog-writeback-dialog {
     width: calc(100% - 20px);
-  }
-
-  .ilog-writeback-frame {
-    max-height: 72vh;
+    height: calc(100dvh - 24px);
   }
 }
 
@@ -55,6 +60,10 @@
   background: color-mix(in srgb, var(--blue) 6%, var(--surface));
   font-size: var(--text-label);
   line-height: var(--leading-body);
+}
+
+.ebooking-notice p {
+  margin: 0 0 10px;
 }
 
 .ebooking-signin:empty {
@@ -234,6 +243,17 @@
   display: flex;
   gap: 8px;
   padding-top: 25px;
+}
+
+/* A new page of bookings starts below the sticky dialog header. The pager waits while a page is being read. */
+#ebookingListStatus,
+#ebookingTableWrap {
+  scroll-margin-top: 53px;
+}
+
+#ebookingBookings[aria-busy="true"] .ebooking-pager {
+  opacity: .55;
+  pointer-events: none;
 }
 
 .ebooking-table-wrap {

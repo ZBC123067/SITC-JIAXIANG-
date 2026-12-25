@@ -1,11 +1,11 @@
 import { addCalendarDays } from "../../assets/intent-search.js";
 
-import { searchSitcSchedules } from "../sitc-schedules.mjs";
+import { sitcSchedulePage } from "../sitc-schedules.mjs";
+import { chinaDay } from "./china-day.mjs";
 import { applyBookingCutoffFilter } from "./schedule-enrichment.mjs";
-import { agreementPorts } from "./agreement-engine.mjs";
+import { pricePorts } from "./port-names.mjs";
 
 const portPattern = /^[A-Z]{2}[A-Z0-9]{3}$/;
-const businessDay = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" }).format(new Date());
 function validDate(day) {
   const ms = Date.parse(day + "T00:00:00Z");
   return /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(ms) && new Date(ms).toISOString().startsWith(day);
@@ -19,7 +19,7 @@ function computeReachablePortsFromSnapshot(snapshot, originCode) {
   const voyages = Array.isArray(snapshot?.voyages) ? snapshot.voyages : [];
   if (!pol || !voyages.length) return [];
 
-  const nowDate = businessDay();
+  const nowDate = chinaDay();
   const directByDest = new Map();
   const originLegsByHub = new Map(); // hubCode -> [{ etdMs, arrivalMs, voyageKey }]
   const hubLegsByDest = new Map();   // hubCode -> Map<destCode, [{ depMs, voyageKey }]>
@@ -152,54 +152,44 @@ function attachRoutes(result, seaRouter, registry) {
   return { ...result, direct, transshipment1, transshipment2, transshipment: [...transshipment1, ...transshipment2] };
 }
 
-// Website searches cover 15 calendar days per request. The public response
-// establishes a port pair, never a complete audited rotation or available space.
+// The public response establishes a port pair, never a complete audited rotation or available space.
 async function publicSchedules(ctx, res, query) {
   const { origin, destination, dateFrom, dateTo, maxTransfers, limit, todayIso, includeCutoff } = query;
   if (!validPeriod(dateFrom, dateTo, 34)) return ctx.sendJson(res, 400, { message: "官网船期最多查询 5 周。" });
-  const controller = new AbortController();
-  res.once("close", () => { if (!res.writableEnded) controller.abort(); });
-  const groups = [[], [], []], seen = new Set();
   const modes = maxTransfers ? ["direct", "transfer"] : ["direct"];
-  let problem, completed = 0;
-  windows: for (let startDate = dateFrom; startDate <= dateTo; startDate = addCalendarDays(startDate, 15)) {
-    for (const mode of modes) {
-      if (controller.signal.aborted) return;
-      let result;
-      try {
-        result = await searchSitcSchedules({ origin, destination, startDate, mode },
-          { requestProvider: ctx.requestProvider, signal: controller.signal });
-        completed++;
-      } catch (error) {
-        problem = error;
-        if (error.status === 429 || error.status === 400 || controller.signal.aborted) break windows;
-        continue;
-      }
-      for (const row of result.sailings) {
-        const transfers = row.viaCodes.length;
-        if (row.etd.slice(0, 10) > dateTo || seen.has(row.id) || transfers > maxTransfers) continue;
-        if (row.legs.length !== transfers + 1) { problem ||= new Error("Incomplete transfer"); continue; }
-        seen.add(row.id);
-        const ports = [origin, ...row.viaCodes, destination];
-        const services = row.service.split(" → ");
-        const legs = row.legs.map((leg, i) => ({
-          ...leg, from: ports[i], to: ports[i + 1], service_line_code: services[i] || "",
-          depart: i === 0 ? row.etd : null, arrive: i === transfers ? row.eta : null,
-          from_terminal_name: i === 0 ? row.terminal : null, sea_points: [], sea_path_status: "blocked_incomplete_rotation"
-        }));
-        groups[transfers].push({ ...row, legs, transfers, via: row.viaCodes,
-          map_full_route_allowed: false, sea_route_status: "blocked_incomplete_rotation" });
-      }
-    }
+  const answers = await Promise.all(modes.map(mode =>
+    ctx.siteSchedules.search({ origin, destination, mode, from: dateFrom, to: dateTo })));
+  if (res.destroyed) return;
+  const groups = [[], [], []];
+  const problems = answers.map(answer => answer.problem).filter(Boolean);
+  // A pause that SITC asked for says more than a request that merely failed.
+  let problem = problems.find(error => error.retryAfterMs) || problems[0];
+  for (const row of answers.flatMap(answer => answer.sailings)) {
+    const transfers = row.viaCodes.length;
+    if (transfers > maxTransfers) continue;
+    if (row.legs.length !== transfers + 1) { problem ||= new Error("Incomplete transfer"); continue; }
+    const ports = [origin, ...row.viaCodes, destination];
+    const services = row.service.split(" → ");
+    const legs = row.legs.map((leg, i) => ({
+      ...leg, from: ports[i], to: ports[i + 1], service_line_code: services[i] || "",
+      depart: i === 0 ? row.etd : null, arrive: i === transfers ? row.eta : null,
+      from_terminal_name: i === 0 ? row.terminal : null, sea_points: [], sea_path_status: "blocked_incomplete_rotation"
+    }));
+    groups[transfers].push({ ...row, legs, transfers, via: row.viaCodes,
+      map_full_route_allowed: false, sea_route_status: "blocked_incomplete_rotation" });
   }
-  if (controller.signal.aborted) return;
-  if (problem && (!completed || !seen.size)) {
+  const official_url = sitcSchedulePage({ origin, destination, startDate: dateFrom, endDate: dateTo });
+  if (problem && !groups.some(rows => rows.length)) {
+    const { retryAfterMs } = problem;
+    if (retryAfterMs) res.setHeader("retry-after", Math.ceil(retryAfterMs / 1000));
     return ctx.sendJson(res, problem.status || 502, { ok: false, code: problem.code || "WEBSITE_ERROR",
-      message: problem.status ? problem.message : "官网中转航段不完整，请在 SITC 官网核对。" });
+      message: problem.status ? problem.message : "官网中转航段不完整，请在 SITC 官网核对。", retryAfterMs, official_url });
   }
   const [direct, transshipment1, transshipment2] = groups.map(rows =>
     applyBookingCutoffFilter(rows, { todayIso, dateFrom, includeCutoff }).kept.slice(0, limit));
-  ctx.sendJson(res, 200, { ok: true, source: "website", origin, destination, dateFrom, dateTo,
+  const queried = answers.map(answer => answer.queriedAt).filter(Boolean);
+  ctx.sendJson(res, 200, { ok: true, source: "website", origin, destination, dateFrom, dateTo, official_url,
+    queried_at: new Date(Math.min(...queried)).toISOString(),
     query_window: { partial_failure: Boolean(problem) }, direct, transshipment1, transshipment2 });
 }
 
@@ -208,7 +198,7 @@ export async function serveSchedules(ctx, req, res, url) {
   const params = url.searchParams;
   const origin = (params.get("origin") || "").trim().toUpperCase();
   const destination = (params.get("destination") || "").trim().toUpperCase();
-  const todayIso = businessDay();
+  const todayIso = chinaDay();
   const dateFrom = params.get("dateFrom") || params.get("date") || todayIso;
   const dateTo = params.get("dateTo") || (validDate(dateFrom) && addCalendarDays(dateFrom, 45));
   const maxTransfers = Number(params.get("maxTransfers") ?? 2);
@@ -308,14 +298,14 @@ export async function serveNavigation(ctx, req, res, url) {
       live_available: configured(), preview: ctx.preview, window: snapshot?.window, stats: snapshot?.stats,
       capabilities: snapshot?.capabilities || { planned_schedules: false, ais_realtime_position: false },
       ports: { ...snapshot?.ports, ...await getCoordRegistry() },
-      rate_ports: compact ? agreementPorts() : undefined,
+      rate_ports: compact ? pricePorts() : undefined,
       vessels: compact ? undefined : snapshot?.vessels || [], voyages: compact ? undefined : snapshot?.voyages || []
     });
   }
   if (pathname.endsWith("/ports/reachable")) {
     const origin = (params.get("origin") || "").trim().toUpperCase();
     if (!portPattern.test(origin)) return sendJson(res, 400, { ok: false, message: "请提供起运港代码。" });
-    const key = [snapshot?.fetched_at, origin, businessDay()].join("|");
+    const key = [snapshot?.fetched_at, origin, chinaDay()].join("|");
     if (!reachableCache.has(key)) {
       if (reachableCache.size >= 120) reachableCache.clear();
       reachableCache.set(key, computeReachablePortsFromSnapshot(snapshot, origin));

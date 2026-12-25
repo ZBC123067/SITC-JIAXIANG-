@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createAssistantBrowser } from '../server/assistant-browser.mjs';
+import vm from 'node:vm';
+import { browserOperation, createAssistantBrowser } from '../server/assistant-browser.mjs';
 import runtime from '../server/vendor/sitc-materials/runtime.cjs';
 import xlsx from '../server/vendor/sitc-materials/vendor/xlsx.full.min.cjs';
 
@@ -26,9 +27,10 @@ function capturedRow(row, query) {
 }
 
 function fixture({ loggedOut = false, differentOnRequery = false, documentFields = {}, ledgerDir,
-  pending = [], submission, importDocument = {}, captureRecord, candidates, lookup, saveDraft, upload, source, incomplete = false, onFill } = {}) {
+  pending = [], submission, importDocument = {}, captureRecord, candidates, lookup, upload, source, incomplete = false, onFill,
+  searchRows, firstLegForm } = {}) {
   const pages = [], calls = [], filled = [];
-  let searchCount = 0;
+  let searchCount = 0, connected;
   const context = {
     on() {},
     pages: () => pages,
@@ -48,7 +50,7 @@ function fixture({ loggedOut = false, differentOnRequery = false, documentFields
         assert.equal(input.executionContextId, 7);
         const [action, payload] = input.arguments.map(argument => argument.value);
         calls.push(action);
-        const booking = { kind: 'NEW_BOOKING', newBooking: true, pol: 'THLCH', pod: 'CNSHA', del: 'CNSHA',
+        const booking = connected || { kind: 'NEW_BOOKING', newBooking: true, pol: 'THLCH', pod: 'CNSHA', del: 'CNSHA',
           vessel: 'SITC SHUNDE 2701N', etd: '2027-01-01', eta: '2027-01-08', identifiers: {}, transfer: candidates?.[0]?.mode === 'TRANSFER' };
         if (action === 'inspect') return { result: { value: loggedOut ? { kind: 'LOGIN_REQUIRED' }
           : page.location === formURL ? booking : { kind: 'SCHEDULE_SEARCH' } } };
@@ -58,13 +60,22 @@ function fixture({ loggedOut = false, differentOnRequery = false, documentFields
         if (action === 'search') {
           searchCount++;
           const candidate = differentOnRequery && searchCount > 1 ? { ...sailing, bookable: false } : sailing;
-          const list = (candidates || [candidate]).map(item => capturedRow(item, payload.query));
+          const list = (searchRows?.(payload, searchCount) || candidates || [candidate]).map(item => capturedRow(item, payload.query));
           return { result: { value: { ok: true, candidates: list, incompleteVesselSearch: incomplete, summary: { rows: list.length } } } };
         }
         if (action === 'select') {
           assert.equal(payload.route.id, sailing.id);
           page.location = formURL;
+          if (payload.firstLegOnly) {
+            assert.equal(payload.route.delCode, 'CNSHA');
+            return { result: { value: { ok: true, context: { ...booking, pol: 'IDJKT', openedTaskId: payload.taskId } } } };
+          }
           return { result: { value: { ok: true, context: booking } } };
+        }
+        if (action === 'prepare-connection') {
+          const reply = firstLegForm(payload);
+          if (reply.ok) connected = reply.context;
+          return { result: { value: reply } };
         }
         if (action === 'fill') {
           onFill?.(payload);
@@ -81,8 +92,8 @@ function fixture({ loggedOut = false, differentOnRequery = false, documentFields
           assert.equal(page.location, site + '/#/bookingSpace/bookingSpaceMy');
           return { result: { value: await lookup(payload) } };
         }
-        if (action === 'draft') return { result: { value: saveDraft(payload) } };
-        if (action === 'review') return { result: { value: { ok: true, canSaveDraft: Boolean(saveDraft), readyToSubmit: pending.length === 0,
+        if (action === 'same-cargo') return { result: { value: { ok: true, bookings: [], unread: 0 } } };
+        if (action === 'review') return { result: { value: { ok: true, readyToSubmit: pending.length === 0,
           beforeSave: true, pending, context: booking } } };
         if (action === 'submit') {
           assert.equal(payload.route.id, sailing.id);
@@ -185,10 +196,9 @@ test('conflicting source files are reviewed before the first fill and only their
   source.conflicts.push({ path, previous: 'GLASS', next: 'PAPER', source: 'other.xlsx' });
   source.evidence[path] = [{ raw: 'PRIVATE LINE', source: 'customer.xlsx', locator: 'Sheet A!B13' },
     { raw: 'PRIVATE LINE', source: 'other.xlsx', locator: 'Sheet B!D21' }];
-  const f = fixture({ source, saveDraft: () => assert.fail('Draft must not be attempted') });
+  const f = fixture({ source });
   const prepared = await select(f);
   assert.equal(f.filled.length, 0);
-  assert.equal(prepared.canSaveDraft, false);
   assert.equal(prepared.readyToSubmit, false);
   assert.equal(prepared.refill, true);
   assert.equal(prepared.sources[path][1].locator, 'Sheet B!D21');
@@ -226,7 +236,6 @@ test('declaration Excel conflicts require an explicit field decision before refi
   const path = 'cargo.dg.0.imoClass';
   assert.equal(output.declarationCount, 1);
   assert.equal(output.readyToSubmit, false);
-  assert.equal(output.canSaveDraft, false);
   assert.ok(output.issues.some(issue => issue.code === 'conflict' && issue.path === path));
   assert.equal(filled.length, 1);
   const result = await browser.editDocument({ id, cargo: output.document.cargo, resolved: [path] });
@@ -245,7 +254,8 @@ test('stops before opening a sailing when a new query shows it is no longer book
   assert.equal(calls.includes('fill'), false);
 });
 
-test('uses the requested departure separately from the inferred query start day', async () => {
+test('uses the requested departure separately from the inferred query start day', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-24T03:00:00Z') });
   const { browser } = fixture({ documentFields: { etd: '2027-01-01' } });
   await browser.open();
   const { startDate, endDate, sailings, autoPickId } = await browser.search({ ...criteria, startDate: '', customerText: 'ETD: 2027-01-01' });
@@ -299,6 +309,124 @@ test('incomplete pages or a second newly available sailing prevent automatic ent
   candidates.push({ ...sailing, evidence: { ...sailing.evidence, rowSignature: 'added' } });
   await assert.rejects(f.browser.prepare({ id }), { code: 'assistant-refresh-required' });
   assert.equal(f.calls.includes('select'), false);
+});
+
+function indonesiaConnection({ rows, form, noDate = false } = {}) {
+  const source = runtime.core.emptyDocument('ID');
+  Object.assign(source.fields, { pol: 'IDJKT', pod: 'CNFOC', vessel: sailing.vessel, etd: noDate ? '' : sailing.etd });
+  source.routing.providedPOT = 'CNSHA / CNXMN';
+  const direct = { ...sailing, polCode: 'IDJKT', eta: '2027-01-08' };
+  const transferLegs = [
+    { from: 'IDJKT', to: 'CNSHA', vessel: sailing.vessel, etd: '2027-01-01', eta: '2027-01-08' },
+    { from: 'CNSHA', to: 'CNXMN', vessel: 'DEMO EAST 123E', etd: '2027-01-10', eta: '2027-01-13' },
+    { from: 'CNXMN', to: 'CNFOC', vessel: 'DEMO NORTH 456N', etd: '2027-01-14', eta: '2027-01-15' },
+  ];
+  let request;
+  const inputs = { region: 'ID', origin: 'IDJKT', destination: 'CNFOC', mode: 'transfer', customerText: 'sample',
+    startDate: criteria.startDate, rangeWeeks: 4 };
+  const f = fixture({
+    source,
+    searchRows: ({ query, document }, count) => {
+      if (query.mode === 'TRANSFER') {
+        assert.equal(document.fields.pod, 'CNFOC');
+        assert.equal(query.pot, '');
+        return [];
+      }
+      assert.equal(document.fields.pod, 'CNSHA');
+      assert.equal(query.vessel, sailing.vessel);
+      return rows ? rows(direct, count) : [direct];
+    },
+    firstLegForm: (payload) => {
+      assert.equal(payload.delCode, 'CNFOC');
+      assert.equal(payload.route.delCode, 'CNSHA');
+      const context = { kind: 'NEW_BOOKING', newBooking: true, identifiers: {}, transfer: true,
+        openedTaskId: payload.taskId, pol: 'IDJKT', por: 'IDJKT', pod: 'CNXMN', del: 'CNFOC',
+        vessel: sailing.vessel, etd: sailing.etd, eta: '2027-01-15', podEta: '2027-01-13', transferLegs };
+      return form ? form(context, payload) : { ok: true, context };
+    },
+    onFill: (payload) => { request = payload; },
+  });
+  return { ...f, inputs, filledRequest: () => request };
+}
+
+test('Indonesian multi-port letter falls back only to a rechecked unique first voyage and retains the final port', async () => {
+  for (const noDate of [false, true]) {
+    const f = indonesiaConnection({ noDate });
+    await f.browser.open();
+    const result = await f.browser.search(f.inputs);
+    assert.ok(result.autoPickId);
+    assert.equal(result.destination, 'CNFOC');
+    assert.deepEqual(result.sailings[0].viaCodes, ['CNSHA', 'CNXMN']);
+    assert.equal(result.sailings[0].destination, 'CNFOC');
+    assert.equal(result.sailings[0].firstLegOnly, true);
+    assert.equal(result.sailings[0].eta, '');
+    const prepared = await f.browser.prepare({ id: result.autoPickId });
+    assert.equal(prepared.booking.del, 'CNFOC');
+    assert.equal(prepared.booking.pod, 'CNXMN');
+    assert.equal(prepared.booking.eta, '2027-01-15');
+    assert.equal(f.filledRequest().route.legs.length, 3);
+    assert.equal(f.filledRequest().route.evidence.firstLeg.delCode, 'CNSHA');
+    assert.equal(f.filledRequest().document.fields.pod, 'CNFOC');
+    assert.equal(f.calls.filter(name => name === 'search').length, 3);
+    assert.equal(f.calls.includes('submit'), false);
+  }
+});
+
+test('browser rechecks the live connection before review, and blocks a changed leg before any write', async () => {
+  const f = indonesiaConnection();
+  await f.browser.open();
+  const result = await f.browser.search(f.inputs);
+  await f.browser.prepare({ id: result.autoPickId });
+  const request = f.filledRequest();
+  const live = { kind: 'NEW_BOOKING', newBooking: true, transfer: true, openedTaskId: request.taskId,
+    pol: 'IDJKT', por: 'IDJKT', pod: 'CNXMN', del: 'CNFOC', vessel: sailing.vessel, etd: sailing.etd,
+    podEta: '2027-01-13', eta: '2027-01-15', transferLegs: structuredClone(request.route.legs) };
+  const invoke = vm.runInNewContext(`(${browserOperation.toString()})`, {
+    location: new URL(formURL), ShipmentCore: runtime.core, ShipmentWorkflow: runtime.workflow,
+    SitcPortal: { inspectPage: () => live, reviewPrepared: verified => verified.route.delCode,
+      submitPrepared() { assert.fail('A changed leg must never reach submission'); } },
+  });
+  assert.equal(await invoke('review', request), 'CNFOC');
+  live.transferLegs[1].vessel = 'SITC REPLACEMENT 123E';
+  await assert.rejects(invoke('submit', request), /中转航段发生变化/);
+});
+
+test('a second first-leg candidate, a changed departure or reversed onward ports prevent prefill', async () => {
+  for (const rows of [
+    (r) => [r, { ...r, id: 'other' }],
+    (r) => [{ ...r, etd: '2027-01-03' }],
+    (r) => [{ ...r, bookable: false }],
+  ]) {
+    const f = indonesiaConnection({ rows });
+    await f.browser.open();
+    const result = await f.browser.search(f.inputs);
+    assert.equal(result.autoPickId, undefined);
+    assert.deepEqual(result.sailings, []);
+  }
+  for (const config of [
+    { rows: (r, n) => n === 3 ? [r, { ...r, id: 'new' }] : [r] },
+    { form: context => ({ ok: true, context: { ...context, transferLegs: context.transferLegs.slice().reverse() } }) },
+  ]) {
+    const f = indonesiaConnection(config);
+    await f.browser.open();
+    const result = await f.browser.search(f.inputs);
+    assert.ok(result.autoPickId);
+    await assert.rejects(f.browser.prepare({ id: result.autoPickId }));
+    assert.equal(f.calls.includes('fill'), false);
+  }
+});
+
+test('when a transfer header needs checking, a second review keeps the same form without opening another booking', async () => {
+  const f = indonesiaConnection({
+    form: (context, payload) => payload.review === 'header' ? { ok: true, context } :
+      { ok: false, context: { ...context, pendingHeaderId: payload.route.id }, error: '复核表头日期' },
+  });
+  await f.browser.open();
+  const { autoPickId: id } = await f.browser.search(f.inputs);
+  await assert.rejects(f.browser.prepare({ id }), { code: 'assistant-check-transfer' });
+  assert.equal(f.calls.includes('fill'), false);
+  assert.equal((await f.browser.prepare({ id })).booking.del, 'CNFOC');
+  assert.equal(f.calls.filter(a => a === 'select').length, 1);
 });
 
 async function select(f) {
@@ -488,6 +616,45 @@ test('pauses automatic checks, reconciles an uncertain save with a unique marker
   assert.equal(f.calls.filter(name => name === 'submit').length, 1);
 });
 
+test('a website B/L can arrive before BKSIT without confirming, locking or repeating a booking', async t => {
+  const ledgerDir = await tempLedger(t);
+  const f = fixture({ ledgerDir, lookup: ({ taskId }) => {
+    const record = trackingRecord(taskId, 'WAITING', { siteBookingNo: 'EGBK-EXAMPLE-1',
+      applicationNo: 'EGBK-EXAMPLE-1', carrierBookingNo: '' });
+    record.source.recordIdentity = { siteBookingNo: record.siteBookingNo, billOfLadingNo: record.billOfLadingNo };
+    return { ok: true, record };
+  } });
+  const { id } = await select(f);
+  await f.browser.submit({ id, confirmed: true });
+  const result = await f.browser.receipt({ id, refresh: true });
+  assert.equal(result.receipt.billOfLadingNo, 'SITC123456');
+  assert.ok(!result.receipt.carrierBookingNo);
+  assert.equal(result.tracking, true);
+  assert.equal(result.carrierConfirmed, false);
+  assert.deepEqual(result.receipts, []);
+  assert.deepEqual(await f.browser.lockedQueue(), []);
+  assert.equal(f.calls.filter(name => name === 'submit').length, 1);
+});
+
+test('manual receipt confirmation records four independent identifiers and the verification time without a file name', async t => {
+  const ledgerDir = await tempLedger(t);
+  const f = fixture({ ledgerDir });
+  const { id } = await select(f);
+  const initial = await f.browser.submit({ id, confirmed: true });
+  const manual = { verified: true, applicationNo: 'EGBK-EXAMPLE-1', carrierBookingNo: 'BKSIT4321',
+    siteBookingNo: 'SITE-TEST-809', billOfLadingNo: 'SITC123456' };
+  for (const siteBookingNo of ['NULL', manual.billOfLadingNo, 'BKSIT9876', 'EGBKOTHER']) {
+    await assert.rejects(f.browser.receipt({ id, manual: { ...manual, siteBookingNo } }), { code: 'assistant-receipt-invalid' });
+  }
+  const result = await f.browser.receipt({ id, manual });
+  assert.deepEqual(result.receipt, initial.receipt);
+  assert.equal(result.manual.siteBookingNo, manual.siteBookingNo);
+  assert.ok(Number.isFinite(Date.parse(result.manual.observedAt)));
+  for (const value of Object.values(manual).filter(item => typeof item === 'string'))
+    assert.ok(result.manual.reference.includes(value));
+  assert.deepEqual(await f.browser.lockedQueue(), []);
+});
+
 test('operator receipts have a separate source, history and confirmation and cannot create locked iLog work', async t => {
   const ledgerDir = await tempLedger(t);
   const f = fixture({ ledgerDir });
@@ -551,21 +718,20 @@ test('a number entered for an uncertain save is a query hint only and never subs
   assert.equal(f.calls.filter(name => name === 'submit').length, 1);
 });
 
-test('a verified official draft has no booking receipt and prevents a second write after restart', async t => {
-  const ledgerDir = await tempLedger(t);
-  const draftId = '12345678901234567';
-  const f = fixture({ ledgerDir, pending: ['未填写重量'], saveDraft: () => ({ ok: true, draftConfirmed: true, beforeSave: false,
-    record: { status: 'DRAFT', draftId, vessel: sailing.vessel, etd: sailing.etd, source: { kind: 'sitc-visible', verified: true,
-      recordIdentity: draftId, url: formURL + '?id=' + draftId, observedAt: new Date().toISOString() } } }) });
-  const { id } = await select(f);
-  await assert.rejects(f.browser.saveDraft({ id }), { code: 'assistant-confirm-required' });
-  const result = await f.browser.saveDraft({ id, confirmed: true });
-  assert.equal(result.status, 'draft');
-  assert.equal(result.receipt.draftId, draftId);
-  assert.deepEqual(result.receipts, []);
-  assert.deepEqual(await fixture({ ledgerDir }).browser.submit({ id, confirmed: true }), result);
-  assert.equal(f.calls.filter(name => name === 'draft').length, 1);
-  assert.ok(!f.calls.includes('submit'));
+test('a draft saved by an earlier version stays readable and never stands in the way of the booking', async t => {
+  const ledgerDir = await tempLedger(t), first = fixture({ ledgerDir });
+  const { id } = await select(first);
+  await first.browser.submit({ id, confirmed: true });
+  const path = join(ledgerDir, id + '.json'), { receipt, ...saved } = JSON.parse(await readFile(path, 'utf8'));
+  const draft = { draftId: '12345678901234567', status: 'DRAFT' };
+  // What an earlier version left: a draft on SITC, one whose saving was never confirmed, and one submitted on SITC's site since.
+  for (const [status, kept, duplicate] of [['draft', draft], ['pending-verification'], ['submitted', receipt, id]]) {
+    await writeFile(path, JSON.stringify({ ...saved, status, receipt: kept, proof: { ...saved.proof, operation: 'draft' } }));
+    const next = fixture({ ledgerDir }), record = await next.browser.receipt({ id });
+    assert.deepEqual([record.operation, record.status, record.receipt], ['draft', status, kept]);
+    const prepared = await select(next);
+    assert.deepEqual([prepared.duplicate?.id, prepared.readyToSubmit], [duplicate, !duplicate]);
+  }
 });
 
 test('reimporting the same payload requires separate consent bound to the prior booking even after restart', async t => {

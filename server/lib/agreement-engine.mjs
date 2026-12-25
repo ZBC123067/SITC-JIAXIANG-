@@ -14,106 +14,30 @@ import { fileURLToPath } from "node:url";
 import { zipSync } from "fflate";
 import { parseCsvText, parseXlsxBuffer } from "./intake/xlsx-safe-reader.mjs";
 import { sanitizeSpreadsheetText } from "./tracking/xlsx-tracking-export.mjs";
-import { expandPodCell, normalizeOriginCode, tariffPorts } from "./rate-engine.mjs";
+import { findPort, portCode, samePort } from "./port-names.mjs";
+import { laneProblem, rowProblem } from "./sheet-problems.mjs";
+import { expandPodCell } from "./rate-engine.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_AGREEMENTS_FILE = path.resolve(__dirname, "../data/agreements-table.json");
-
-const EXTRA_ORIGIN_ALIASES = {
-  "文莱": "BNMUA",
-  "摩拉": "BNMUA",
-  "文莱摩拉港": "BNMUA",
-  BRUNEI: "BNMUA",
-  MUARA: "BNMUA",
-  BNMUA: "BNMUA"
-};
-
-const EXTRA_POD_CATALOG = {
-  INCHON: { code: "KRINC", nameEn: "INCHEON", nameCn: "仁川" },
-  "INCHEON NEW PORT": { code: "KRINC", nameEn: "INCHEON NEW PORT", nameCn: "仁川新港" },
-  "INCHEON OLD PORT": { code: "KRINC", nameEn: "INCHEON OLD PORT", nameCn: "仁川旧港" },
-  "BUSAN NEW PORT": { code: "KRPUS", nameEn: "BUSAN NEW PORT", nameCn: "釜山新港" },
-  "BUSAN OLD PORT": { code: "KRPUS", nameEn: "BUSAN OLD PORT", nameCn: "釜山旧港" },
-  "BANGKOK PAT": { code: "THBKK", nameEn: "BANGKOK PAT", nameCn: "曼谷 PAT" },
-  "MANILA (NORTH PORT)": { code: "PHMNN", nameEn: "MANILA NORTH", nameCn: "马尼拉北港" },
-  "MANILA (SOUTH PORT)": { code: "PHMNS", nameEn: "MANILA SOUTH", nameCn: "马尼拉南港" },
-  HUANGPU: { code: "CNHUA", nameEn: "HUANGPU", nameCn: "黄埔" },
-  FANGCHENGANG: { code: "CNFAN", nameEn: "FANGCHENGGANG", nameCn: "防城港" },
-  FANGCHENGGANG: { code: "CNFAN", nameEn: "FANGCHENGGANG", nameCn: "防城港" },
-  NANJING: { code: "CNNKG", nameEn: "NANJING", nameCn: "南京" },
-  SUBIC: { code: "PHSFS", nameEn: "SUBIC", nameCn: "苏比克湾" },
-  MAWEI: { code: "CNFOC", nameEn: "FUZHOU (MAWEI)", nameCn: "福州马尾" },
-  CHITTAGONG: { code: "BDCGP", nameEn: "CHATTOGRAM", nameCn: "吉大港" },
-  CALCUTTA: { code: "INCCU", nameEn: "KOLKATA", nameCn: "加尔各答" },
-  ZHENJIANG: { code: "CNZHE", nameEn: "ZHENJIANG", nameCn: "镇江" },
-  TAOYUAN: { code: "TWTAO", nameEn: "TAOYUAN", nameCn: "桃园" },
-  SANSHUI: { code: "CNSSU", nameEn: "SANSHUI", nameCn: "三水" },
-  SANSHAN: { code: "CNSSH", nameEn: "SANSHAN", nameCn: "三山" },
-  BEIJIAO: { code: "CNBJO", nameEn: "BEIJIAO", nameCn: "北滘" },
-  SUNDE: { code: "CNSUD", nameEn: "SHUNDE", nameCn: "顺德" },
-  SHUNDE: { code: "CNSUD", nameEn: "SHUNDE", nameCn: "顺德" },
-  "CHONG QING": { code: "CNCKG", nameEn: "CHONGQING", nameCn: "重庆" },
-  CHONGQING: { code: "CNCKG", nameEn: "CHONGQING", nameCn: "重庆" },
-  GAOMING: { code: "CNGOM", nameEn: "GAOMING", nameCn: "高明" },
-  TONGLING: { code: "CNTOL", nameEn: "TONGLING", nameCn: "铜陵" },
-  "HO CHI MINH": { code: "VNSGN", nameEn: "HO CHI MINH", nameCn: "胡志明市" }
-};
-
-const AGREEMENT_POD_ALIASES = {
-  CNTSN: "CNTXG",
-  CNSHG: "CNSHA",
-  IDBTH: "IDBAT",
-  THBMT: "THBKK",
-  KHSIH: "KHSHV",
-  KHPNH: "KHPPH",
-  PHCGY: "PHCDO",
-  PHMNL: "PHMNS"
-};
-
-// A source workbook may use a name instead of a verified port code.
-// Keep that key for exact rate lookups only. Do not infer a V21 port.
-export function agreementPorts() {
-  const catalog = [...Object.values(EXTRA_POD_CATALOG), ...tariffPorts(),
-    { code: "LIANYUGANG", nameEn: "LIANYUGANG", nameCn: "LIANYUGANG" }];
-  return [...new Map(catalog.map(port => [port.code, port])).values()];
-}
-
-export function normalizeAgreementOrigin(raw) {
-  const clean = String(raw || "").trim();
-  if (!clean) return "";
-  const upper = clean.toUpperCase().replace(/\s+/g, " ");
-  if (EXTRA_ORIGIN_ALIASES[clean]) return EXTRA_ORIGIN_ALIASES[clean];
-  if (EXTRA_ORIGIN_ALIASES[upper]) return EXTRA_ORIGIN_ALIASES[upper];
-  return normalizeOriginCode(upper);
-}
 
 export function normalizeAgreementCode(raw) {
   const code = String(raw ?? "").trim().toUpperCase();
   return /^[A-Z0-9_-]{1,64}$/.test(code) ? code : "";
 }
 
-function parseNullableUsd(val) {
+function parseNullableUsd(val, at) {
   const s = String(val ?? "").trim().replace(/^USD\s*/i, "").replace(/^\$\s*/, "").replace(/,/g, "");
   if (!s || s === "-" || s === "—" || s === "/") return null;
-  if (!/^\d+(?:\.\d{1,2})?$/.test(s) || !Number.isFinite(Number(s))) throw new Error("请核对协议价金额。");
+  if (!/^\d+(?:\.\d{1,2})?$/.test(s) || !Number.isFinite(Number(s))) throw rowProblem(at, "协议价金额无效，请核对。");
   return Number(s);
 }
 
+// A price for one terminal of a port keeps the terminal's name.
 function resolveAgreementPods(rawPod) {
-  const clean = String(rawPod || "").trim().replace(/\s+/g, " ");
-  if (!clean) return [];
-  const upper = clean.toUpperCase();
-  if (EXTRA_POD_CATALOG[upper]) {
-    return [{ ...EXTRA_POD_CATALOG[upper], terminalTag: /NEW PORT|OLD PORT|PAT/i.test(clean) ? clean : "" }];
-  }
-  const expanded = expandPodCell(clean);
-  if (expanded.ports.length) {
-    return expanded.ports.map((p) => {
-      const extra = EXTRA_POD_CATALOG[String(p.nameEn || "").toUpperCase()] || EXTRA_POD_CATALOG[String(p.code || "").toUpperCase()];
-      return extra ? { ...extra, terminalTag: "" } : { ...p, terminalTag: "" };
-    });
-  }
-  return [];
+  const { ports, unknown } = expandPodCell(rawPod);
+  const terminal = ({ nameEn }) => /(?:NEW PORT|OLD PORT|PAT)$/.test(nameEn) ? nameEn : "";
+  return { pods: ports.map((port) => ({ ...port, terminalTag: terminal(port) })), unknown };
 }
 
 function isAgreementHeaderRow(row = []) {
@@ -207,9 +131,12 @@ function detectAgreementSectionColumns(headerRow = [], nextRow = []) {
 
 /**
  * Parses stacked or single-table agreement rows (handles all 5 real SITC agreement sheet layouts).
+ * Destinations that no port list has come back in `skipped` with the position of their cell.
  */
-export function parseAgreementRows(rows = [], { defaultLabel = "协议价", nowIso = new Date().toISOString() } = {}) {
-  if (!Array.isArray(rows) || !rows.length) return { items: [], warnings: [] };
+export function parseAgreementRows(rows = [], { defaultLabel = "协议价", nowIso = new Date().toISOString(),
+  rowNumbers = [], sheet = "" } = {}) {
+  const skipped = [];
+  if (!Array.isArray(rows) || !rows.length) return { items: [], warnings: [], skipped };
 
   let cols = null;
   let currentLabel = defaultLabel;
@@ -219,6 +146,7 @@ export function parseAgreementRows(rows = [], { defaultLabel = "协议价", nowI
 
   for (let i = 0; i < rows.length; i++) {
     const row = Array.isArray(rows[i]) ? rows[i] : [];
+    const at = { sheet, row: rowNumbers[i] ?? i + 1 };
     const nonEmpty = row.map((c) => String(c ?? "").trim()).filter(Boolean);
     if (!nonEmpty.length) continue;
 
@@ -243,24 +171,25 @@ export function parseAgreementRows(rows = [], { defaultLabel = "协议价", nowI
     const rawCode = String(row[cols.codeIdx] ?? "").trim();
     if (rawCode) {
       currentCode = normalizeAgreementCode(rawCode);
-      if (!currentCode) throw new Error("协议号格式无效。");
+      if (!currentCode) throw rowProblem(at, "协议号格式无效。");
     }
     const rawOrigin = String(row[cols.originIdx] ?? "").trim();
     if (rawOrigin) {
-      currentOrigin = normalizeAgreementOrigin(rawOrigin);
-      if (!/^[A-Z]{2}[A-Z0-9]{3}$/.test(currentOrigin)) throw new Error("无法识别协议起运港。");
+      currentOrigin = findPort(rawOrigin)?.code || "";
+      if (!/^[A-Z]{2}[A-Z0-9]{3}$/.test(currentOrigin)) throw rowProblem(at, "起运港未识别，请核对。");
     }
 
     const rawPod = String(row[cols.podIdx] ?? "").trim();
     if (!rawPod) continue;
-    if (!currentCode || !currentOrigin) throw new Error("缺少协议号或起运港。");
+    if (!currentCode || !currentOrigin) throw rowProblem(at, "缺少协议号或起运港。");
 
-    const rate20 = cols.rate20Idx >= 0 ? parseNullableUsd(row[cols.rate20Idx]) : null;
-    const rate40 = cols.rate40Idx >= 0 ? parseNullableUsd(row[cols.rate40Idx]) : null;
+    const usd = (index) => index >= 0 ? parseNullableUsd(row[index], at) : null;
+    const rate20 = usd(cols.rate20Idx);
+    const rate40 = usd(cols.rate40Idx);
     if (rate20 === null && rate40 === null) continue;
 
-    const cost20 = cols.cost20Idx >= 0 ? parseNullableUsd(row[cols.cost20Idx]) : null;
-    const cost40 = cols.cost40Idx >= 0 ? parseNullableUsd(row[cols.cost40Idx]) : null;
+    const cost20 = usd(cols.cost20Idx);
+    const cost40 = usd(cols.cost40Idx);
     const country = cols.countryIdx >= 0 ? String(row[cols.countryIdx] ?? "").trim().toUpperCase() : "";
     const via = cols.viaIdx >= 0 ? String(row[cols.viaIdx] ?? "").trim().toUpperCase() : "";
     const originDd = cols.originDdIdx >= 0 ? String(row[cols.originDdIdx] ?? "").trim() : "";
@@ -279,13 +208,14 @@ export function parseAgreementRows(rows = [], { defaultLabel = "协议价", nowI
     }
 
     const read = idx => String(row[idx] ?? "").trim();
-    const sourceCode = read(cols.codePodIdx).toUpperCase();
-    const pods = sourceCode ? [{ code: sourceCode, nameEn: rawPod, nameCn: read(cols.nameCnIdx) }] : resolveAgreementPods(rawPod);
-    if (!pods.length) continue;
+    const sourceCode = samePort(read(cols.codePodIdx).toUpperCase());
+    const { pods, unknown } = sourceCode ? { pods: [{ code: sourceCode, nameEn: rawPod, nameCn: read(cols.nameCnIdx) }], unknown: [] }
+      : resolveAgreementPods(rawPod);
+    for (const name of unknown) skipped.push({ ...at, name });
 
     for (const pod of pods) {
       if (!/^(?:[A-Z]{2}[A-Z0-9]{3}|LIANYUGANG)$/.test(pod.code) || pod.code === currentOrigin) {
-        throw new Error("请核对协议目的港。");
+        throw rowProblem(at, "目的港无效或与起运港相同，请核对。");
       }
       rawItems.push({
         agreementCode: currentCode,
@@ -311,10 +241,12 @@ export function parseAgreementRows(rows = [], { defaultLabel = "协议价", nowI
     }
   }
 
-  return auditAndDedupeAgreements(rawItems);
+  return { ...auditAndDedupeAgreements(rawItems), skipped };
 }
 
-export function auditAndDedupeAgreements(items = []) {
+export function auditAndDedupeAgreements(source = []) {
+  // Tables saved by an earlier version can hold another code for the same port.
+  const items = source.map((item) => ({ ...item, originCode: samePort(item?.originCode), podCode: samePort(item?.podCode) }));
   // Deduplicate by (agreementCode, originCode, podCode), merging terminalNote when e.g. Busan New Port & Busan Old Port share the same rate
   const map = new Map();
   for (const raw of items) {
@@ -322,7 +254,7 @@ export function auditAndDedupeAgreements(items = []) {
     const key = `${raw.agreementCode}|${raw.originCode}|${raw.podCode}`;
     const existing = map.get(key);
     if (existing && ["rate20", "rate40", "cost20", "cost40", "via", "includes", "originDd", "destDd", "remarks", "currency"]
-      .some(k => existing[k] !== raw[k])) throw new Error("同一协议航线出现不同价格或条款，请核对重复行。");
+      .some(k => existing[k] !== raw[k])) throw laneProblem(raw, "出现不同价格或条款，请核对重复行。");
     if (existing && raw.terminalNote && existing.terminalNote && !existing.terminalNote.includes(raw.terminalNote)) {
       existing.terminalNote = `${existing.terminalNote} / ${raw.terminalNote}`;
       if (existing.podNameEn !== raw.podNameEn && /NEW PORT|OLD PORT/i.test(existing.podNameEn)) {
@@ -359,19 +291,20 @@ export function auditAndDedupeAgreements(items = []) {
 }
 
 export function parseAgreementsFromCsvText(csvText, opts = {}) {
-  const parsed = parseCsvText(csvText);
-  const rows = parsed.tables?.[0]?.rows || [];
-  return parseAgreementRows(rows, opts);
+  const { rows, rowNumbers } = parseCsvText(csvText).tables[0] || {};
+  return parseAgreementRows(rows, { ...opts, rowNumbers });
 }
 
 export function parseAgreementsFromXlsxBuffer(buffer, opts = {}) {
-  const parsed = parseXlsxBuffer(buffer);
-  const all = [];
-  for (const tbl of parsed.tables || []) {
-    const res = parseAgreementRows(tbl.rows || [], { ...opts, defaultLabel: tbl.sheetName || opts.defaultLabel || "协议价" });
+  const { tables } = parseXlsxBuffer(buffer);
+  const all = [], skipped = [];
+  for (const { sheetName, rows, rowNumbers } of tables) {
+    const res = parseAgreementRows(rows, { ...opts, rowNumbers, sheet: tables.length > 1 ? sheetName : "",
+      defaultLabel: sheetName || opts.defaultLabel || "协议价" });
     all.push(...res.items);
+    skipped.push(...res.skipped);
   }
-  return auditAndDedupeAgreements(all);
+  return { ...auditAndDedupeAgreements(all), skipped };
 }
 
 export function loadAgreementsStore(filePath = DEFAULT_AGREEMENTS_FILE) {
@@ -426,9 +359,8 @@ export function summarizeAgreements(items = []) {
  */
 export function lookupAgreementRate(store, agreementCodeRaw, originCodeRaw, podCodeRaw) {
   const code = String(agreementCodeRaw || "").trim().toUpperCase();
-  const pol = normalizeAgreementOrigin(originCodeRaw);
+  const pol = portCode(originCodeRaw);
   const rawPod = String(podCodeRaw || "").trim().toUpperCase();
-  const pod = AGREEMENT_POD_ALIASES[rawPod] || rawPod;
 
   if (!/^[A-Z0-9_-]{1,64}$/.test(code)) {
     return { valid: false, matched: false, reason: "EMPTY_CODE" };
@@ -440,7 +372,7 @@ export function lookupAgreementRate(store, agreementCodeRaw, originCodeRaw, podC
   }
 
   const found = pol && rawPod
-    ? allForCode.find((it) => it.originCode === pol && (it.podCode === pod || it.podCode === rawPod))
+    ? allForCode.find((it) => it.originCode === pol && samePort(it.podCode) === samePort(rawPod))
     : null;
 
   if (!found) {
