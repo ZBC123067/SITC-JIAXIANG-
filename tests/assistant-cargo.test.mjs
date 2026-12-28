@@ -42,6 +42,37 @@ test('editing multiple reefer rows, special, SOC and hanging details preserves v
   assert.throws(() => editCargo(doc, cargo, readText), /50/);
 });
 
+test('open questions follow their row when a row above it is removed, and leave with their own', () => {
+  const ask = (path, raw) => ({ path, previous: '1', next: '2', source: 'number-format', raw });
+  const left = doc => doc.conflicts.map(item => [item.path, item.raw]);
+  const dg = () => {
+    const doc = runtime.core.emptyDocument('TH');
+    Object.assign(doc.cargo, { type: 'DG', dg: [{ unNo: '1263', imoClass: '3', grossWeight: '17500' }, { unNo: '1866', imoClass: '3', grossWeight: '1200' }] });
+    doc.conflicts = [ask('cargo.dg.0.grossWeight', '17.500 KGS'), ask('cargo.dg.1.grossWeight', '1.200 KGS'), ask('fields.grossWeight', '18.700 KGS')];
+    return doc;
+  };
+  for (const [removed, expected] of [[0, '1.200 KGS'], [1, '17.500 KGS']]) {
+    const doc = dg(), cargo = reviewCargo(doc);
+    cargo.groups.dg.rows.splice(removed, 1);
+    editCargo(doc, cargo, readText);
+    assert.deepEqual(left(doc), [['fields.grossWeight', '18.700 KGS'], ['cargo.dg.0.grossWeight', expected]]);
+  }
+  // Nothing moves while every row is still there.
+  const same = dg(), before = structuredClone(same.conflicts);
+  editCargo(same, reviewCargo(same), readText);
+  assert.deepEqual(same.conflicts, before);
+  // The first reefer stands apart from the others.
+  const cold = runtime.core.emptyDocument('ID');
+  cold.cargo.type = 'REEFER';
+  cold.cargo.reefer = { temperature: '-18', temperatureDegree: 'C', ventilation: 'CLOSED' };
+  cold.cargo.extraReefers = [{ temperature: '5', temperatureDegree: 'C', ventilation: '20%' }];
+  cold.conflicts = [ask('cargo.extraReefers.0.temperature', '5 / 15')];
+  const cargo = reviewCargo(cold);
+  cargo.groups.reefer.rows.shift();
+  editCargo(cold, cargo, readText);
+  assert.deepEqual(left(cold), [['cargo.reefer.temperature', '5 / 15']]);
+});
+
 test('strict UN parsing, conflict resolution, MSDS coverage and declaration changes', () => {
   assert.deepEqual(normalizeUNs('UN 0123,0124、UN0123'), ['0123', '0124']);
   for (const invalid of ['UN123', '00001', '12345678', '2222' + ' '.repeat(465) + 'ABC', 'UN', '１２３４']) {

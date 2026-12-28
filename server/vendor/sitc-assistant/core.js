@@ -2,6 +2,7 @@
   'use strict';
   const bookingOptions=typeof module==='object'&&module.exports?require('./booking-options.js'):root.SitcBookingOptions;
   const thaiDG=typeof module==='object'&&module.exports?require('./thai-dg.js'):root.SitcThaiDG;
+  const letterText=typeof module==='object'&&module.exports?require('./letter-text.js'):root.SitcLetterText;
   const VERSION = '0.8.47';
   const SCHEDULE_RANGE_WEEKS=Object.freeze([1,2,3,4]),DEFAULT_SCHEDULE_RANGE_WEEKS=2,DEFAULT_WORKBENCH_RANGE_WEEKS=4;
   const REGIONS = Object.freeze({
@@ -242,22 +243,30 @@
     return value;
   }
   function fieldFor(label) {return aliasMap.get(norm(label));}
+  const looseMap=new Map(Object.entries(letterText.looseNames).flatMap(([path,names])=>names.map(name=>[norm(name),path])));
+  // The field of a label with its value. "Volume: 2x40HC" names containers, "FREIGHT: USD 500" is no payment term.
+  function labelledField(label,value){
+    const known=fieldFor(label),loose=looseMap.get(norm(label));
+    if(['fields.volume','@quantity','dg.quantity'].includes(known)&&letterText.fits('@container',value))return '@container';
+    return known||(loose&&letterText.fits(loose,value)?loose:undefined);
+  }
+  const amountUnit=/^(?:KGS?|CMS?|CBM|M3|DEGREES?|°?[CF]|PALLETS?|BAGS?|BOX(?:ES)?|CARTONS?|PKGS?|PACKAGES?)?$/i;
   function numeric(value) {
-    const cleaned=string(value).replace(/,/g,'');
-    const match=cleaned.match(/^(-?\d+(?:\.\d+)?)(?:\s*(?:KGS?|CBM|M3|DEGREES?|°?[CF]|PALLETS?|BAGS?|BOX(?:ES)?|CARTONS?|PKGS?|PACKAGES?))?\s*$/i);
-    return match?String(Number(Number(match[1]).toPrecision(14))):cleaned;
+    const reading=letterText.readNumber(value);
+    return reading&&amountUnit.test(reading.unit)?String(Number(Number(reading.value).toPrecision(14))):string(value);
   }
   const cargoNumberUnits={
     grossWeight:/^(?:KGS?\.?|KILOGRAMS?|公斤|千克)$/i,
     netWeight:/^(?:KGS?\.?|KILOGRAMS?|公斤|千克)$/i,
     volume:/^(?:CBM\.?|M\^?3|CU\.?\s*M\.?|立方米)$/i
   };
-  const cargoNumberParts=/^([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(.*)$/;
   function packageUnit(value) {
     const unit=string(value).toUpperCase().replace(/\.$/,'');
     const shorthand={CTN:'CTNS',CARTON:'CTNS',CARTONS:'CTNS',BAG:'BAGS',BOXES:'BOX',PALLET:'PALT',PALLETS:'PALT',
-      PKG:'PKGS',PACKAGE:'PKGS',PACKAGES:'PKGS',PCS:'PIECE',PIECES:'PIECE'};
-    return bookingOptions.resolve('fields.packageType',Object.hasOwn(shorthand,unit)?shorthand[unit]:unit);
+      PLT:'PALT',PLTS:'PALT',PKG:'PKGS',PACKAGE:'PKGS',PACKAGES:'PKGS',PCS:'PIECE',PIECES:'PIECE'};
+    // SITC lists DRUM and CASE(S). A letter says 100 DRUMS and 20 CASES.
+    const names=[Object.hasOwn(shorthand,unit)?shorthand[unit]:unit,unit.replace(/S$/,''),unit.replace(/S$/,'(S)')];
+    return names.map(name=>bookingOptions.resolve('fields.packageType',name)).find(Boolean)||null;
   }
   function normalizeHsCode(raw) {
     const value=string(raw).normalize('NFKC');
@@ -271,11 +280,11 @@
     if(key!=='hsCode'&&key!=='packages'&&!Object.hasOwn(cargoNumberUnits,key))return raw;
     const value=string(raw).normalize('NFKC');
     if(key==='hsCode')return normalizeHsCode(value)||value;
-    const match=value.match(cargoNumberParts);
-    if(!match)return value;
-    const [,number,unit]=match;
+    const reading=letterText.readNumber(value,key==='packages');
+    if(!reading)return value;
+    const {unit}=reading;
     if(unit&&(key==='packages'?!(unit==='件'||packageUnit(unit)):!cargoNumberUnits[key].test(unit)))return value;
-    const plainNumber=number.replaceAll(',','').replace(/^\+/,'');
+    const plainNumber=reading.value.replace(/^\+/,'');
     if(key!=='packages')return numeric(plainNumber);
     const [integer,decimal='']=plainNumber.split('.');
     const whole=integer.replace(/^(-?)0+(?=\d)/,'$1'),fraction=decimal.replace(/0+$/,'');
@@ -296,9 +305,12 @@
       if(choice)return choice.value;
       if(key==='unNo')return value.replace(/^UN\s*(?=\d{4}$)/i,'');
       if(key==='size')return numeric(value);
+      if(key==='quantity')return normalizeBookingCargoField('packages',value);
+      if(key==='grossWeight'||key==='netWeight')return normalizeBookingCargoField(key,value);
     }
+    if(specialNumber.test(path))return numeric(value);
     if(['grossWeight','netWeight','volume','packages','quantity','temperature','humidity'].includes(key))return numeric(value);
-    if(key==='payType')return ({COLLECT:'CC',PREPAID:'PP',PPD:'PP',PP:'PP',CC:'CC',到付:'CC',预付:'PP'})[value.toUpperCase()]||value.toUpperCase();
+    if(key==='payType')return letterText.payTerm(value)||value.toUpperCase();
     if(key==='transportTerms')return value.toUpperCase().replace(/\s*\/\s*/g,'-');
     if(path==='fields.packageType')return bookingOptions.resolve(path,value)?.value||value.toUpperCase();
     if(key==='billType')return ({'ORIGINAL BL':'ORIGINAL B/L','ORIGINAL B/L':'ORIGINAL B/L'})[value.toUpperCase()]||value.toUpperCase();
@@ -309,14 +321,83 @@
   function addEvidence(doc,path,raw,{source='message',locator=''}={}) {
     (doc.evidence[path]||=[]).push({raw:sanitizeText(raw),source:sanitizeText(source),locator:string(locator)});
   }
+  // Figures of which a letter can leave open whether 18.000 means eighteen thousand. Nobody but a person can tell.
+  const specialNumber=/^cargo\.special\.\d+\.(?:grossWeight|totalWeight|cargoWeight|length|width|height|over(?:LengthFront|LengthBack|WidthLeft|WidthRight|Height))$/;
+  const askedNumber=path=>/^fields\.(?:grossWeight|netWeight|packages)$|^cargo\.dg\.\d+\.(?:grossWeight|netWeight|quantity)$/.test(path)||specialNumber.test(path);
+  const numberQuestion=(doc,path)=>doc.conflicts.find(item=>item.path===path&&item.source==='number-format');
+  function otherReading(path,value,next){
+    if(!askedNumber(path)||!/^[+-]?\d+(?:\.\d+)?$/.test(next))return '';
+    return letterText.readNumber(value,/(?:packages|quantity)$/.test(path))?.other.replace(/^\+/,'')||'';
+  }
   function add(doc,path,value,meta={}) {
     addEvidence(doc,path,meta.raw??value,meta);
     const literalGroup=/^cargo\.dg\.\d+\.packageGroup$/.test(path)&&string(value)==='-';
     if(!nonempty(value)||(!literalGroup&&/^(?:N\/?A|NOT APPLICABLE|-)$/i.test(string(value))))return;
     const next=canonical(path,sanitizeText(value));if(!next)return;
-    const previous=getPath(doc,path);
-    if(nonempty(previous)&&previous!==next)doc.conflicts.push({path,previous,next,source:sanitizeText(meta.source||'message')});
-    else setPath(doc,path,next);
+    const previous=getPath(doc,path),asked=numberQuestion(doc,path),raw=sanitizeText(value);
+    const other=meta.exact?'':otherReading(path,raw,next);
+    if(!nonempty(previous)){
+      setPath(doc,path,next);
+      if(other)doc.conflicts.push({path,previous:next,next:other,source:'number-format',raw});
+      return;
+    }
+    const known=asked?[asked.previous,asked.next]:[previous],agreed=(other?[next,other]:[next]).filter(item=>known.includes(item));
+    // A figure that is clear in one place answers the question about the same figure in another.
+    if(agreed.length===1){
+      setPath(doc,path,agreed[0]);
+      doc.conflicts=doc.conflicts.filter(item=>item!==asked);
+    }else if(!agreed.length)doc.conflicts.push({path,previous:asked?.raw||previous,next:other?raw:next,source:sanitizeText(meta.source||'message')});
+  }
+  // The same question for a figure that was typed into a form or taken from a longer quote: value is what was taken.
+  function askNumber(doc,path,figure,value=figure){
+    const next=canonical(path,figure),other=otherReading(path,figure,next),taken=canonical(path,value);
+    if(!other||numberQuestion(doc,path)||![next,other].includes(taken))return;
+    setPath(doc,path,taken);
+    doc.conflicts.push({path,previous:taken,next:taken===next?other:next,source:'number-format',raw:sanitizeText(figure)});
+  }
+  function settleNumbers(left,right){
+    for(const [doc,other] of [[left,right],[right,left]])doc.conflicts=doc.conflicts.filter(item=>{
+      const value=item.source==='number-format'&&!specialNumber.test(item.path)&&getPath(other,item.path);
+      if(!value||![item.previous,item.next].includes(value)||doc===left&&numberQuestion(other,item.path))return true;
+      setPath(doc,item.path,value);
+      return false;
+    });
+  }
+  // A full container carries between 100 kg and 35 t, a flat rack up to 50 t.
+  function boxLoad(doc){
+    let count=0,limit=0;
+    for(const {type,quantity} of doc.containers){
+      if(!/^[1-9]\d*$/.test(string(quantity)))return null;
+      count+=Number(quantity);
+      limit+=Number(quantity)*(/FR$/.test(containerType(type))?50000:35000);
+    }
+    return count?{count,limit}:null;
+  }
+  // Fills in the likelier of two readings until a person has answered.
+  function chooseReadings(doc){
+    const open=doc.conflicts.filter(item=>item.source==='number-format'),{count,limit}=boxLoad(doc)||{count:1,limit:35000};
+    const readings=({previous,next})=>[previous,next].map(Number).sort((a,b)=>a-b),likely=([low,high],from,to)=>low<from&&high<=to;
+    const gross=open.find(item=>item.path==='fields.grossWeight'),heavy=!!gross&&likely(readings(gross),100*count,limit);
+    for(const item of [...(gross?[gross]:[]),...open.filter(item=>item!==gross)]){
+      const key=item.path.split('.').at(-1),values=readings(item),total=Number(doc.fields.grossWeight);
+      const thousands=item===gross||key==='packages'||key==='quantity'?heavy
+        :specialNumber.test(item.path)?(/Weight$/.test(key)?likely(values,100,50000):likely(values,10,2000))
+          :total>0?values[1]<=total:likely(values,100*count,limit);
+      const chosen=String(values[thousands?1:0]);
+      if([item.previous,item.next].includes(getPath(doc,item.path)))setPath(doc,item.path,chosen);
+      Object.assign(item,{previous:chosen,next:String(values[thousands?0:1])});
+    }
+  }
+  // Asks about a gross weight that these containers cannot have: a wrong unit, a lost digit or a decimal point too many.
+  // Once a person has confirmed the weight, only a new edit of it or of the containers asks again.
+  function checkBoxWeight(doc,edited=false){
+    const path='fields.grossWeight',weight=Number(doc.fields.grossWeight),load=boxLoad(doc);
+    const open=doc.conflicts.some(item=>item.source==='weight-per-box');
+    doc.conflicts=doc.conflicts.filter(item=>item.source!=='weight-per-box');
+    const confirmed=!edited&&!open&&['operator-edit','operator-conflict-choice'].includes(doc.evidence[path]?.at(-1)?.source);
+    if(!(weight>0)||!load||confirmed||doc.conflicts.some(item=>item.path===path)||weight>=100*load.count&&weight<=load.limit)return doc;
+    doc.conflicts.push({path,previous:doc.fields.grossWeight,next:String(Math.round(weight/load.count*10)/10),count:load.count,source:'weight-per-box'});
+    return doc;
   }
   const equipmentSections={
     soc:{prefix:'SOC',fields:socFields},hanging:{prefix:'挂衣箱|Hanging(?: Garment)?(?: Container)?|GOH',fields:hangingFields},
@@ -365,8 +446,9 @@
         if(/^(?:双杠|双挂衣|PARALLEL BARS|TWO BARS)$/i.test(value))value='1';
       }
       if(section==='reefer'&&key==='temperature'){
-        const temp=string(value).match(/^([+-]?\d+(?:\.\d+)?)\s*°?\s*([CF])$/i);
-        if(temp){add(doc,path+'temperatureDegree',temp[2],meta);value=temp[1];}
+        const temp=letterText.readTemperature(value);
+        if(temp?.unit)add(doc,path+'temperatureDegree',temp.unit,meta);
+        if(temp)value=temp.degrees;
       }
       add(doc,path+key,value,meta);
       return true;
@@ -435,35 +517,7 @@
     append(source.length);
     return names;
   }
-  function dateValue(value,order='AUTO',today=new Date()) {
-    value=string(value).normalize('NFKC');
-    if(validDate(value))return value;
-    const named=value.match(/^(\d{1,2})[\s\-/]+([a-z]{3,9})(?:[\s\-/]+(\d{4}))?$/i);
-    const chinese=value.match(/^(\d{1,2})月\s*(\d{1,2})日?$/);
-    if(named||chinese){
-      const months=['January','February','March','April','May','June','July','August','September','October','November','December'];
-      const month=named?months.findIndex(name=>[name,name.slice(0,3),...(name==='September'?['Sept']:[])].some(label=>label.toLowerCase()===named[2].toLowerCase()))+1:Number(chinese[1]);
-      const day=Number(named?named[1]:chinese[2]);
-      const local=validDate(today)?String(today):[today.getFullYear(),String(today.getMonth()+1).padStart(2,'0'),String(today.getDate()).padStart(2,'0')].join('-');
-      const year=Number(local.slice(0,4)),iso=y=>String(y)+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0');
-      if(named?.[3])return validDate(iso(named[3]))?iso(named[3]):'';
-      // Near New Year, allow an adjacent-year date within 60 calendar days.
-      for(const adjacent of [year+1,year-1]){
-        const candidate=iso(adjacent);
-        if(validDate(candidate)&&Math.abs(Date.parse(candidate)-Date.parse(local))<=60*86400000)return candidate;
-      }
-      return validDate(iso(year))?iso(year):'';
-    }
-    let match=value.match(/^(\d{4})[/.](\d{1,2})[/.](\d{1,2})$/);
-    if(match){const iso=`${match[1]}-${match[2].padStart(2,'0')}-${match[3].padStart(2,'0')}`;return validDate(iso)?iso:'';}
-    match=value.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/);
-    if(!match)return '';
-    let [,a,b,year]=match;order=string(order).toUpperCase();
-    if(order==='AUTO')order=Number(a)>12?'DMY':Number(b)>12?'MDY':a===b?'DMY':'';
-    if(!order)return '';
-    const iso=`${year}-${(order==='DMY'?b:a).padStart(2,'0')}-${(order==='DMY'?a:b).padStart(2,'0')}`;
-    return validDate(iso)?iso:'';
-  }
+  const dateValue=letterText.readDate;
   function cargoCategory(value,choice=resolveContainerCargoType(value)) {
     if(choice?.category)return choice.category;
     const raw=string(value).normalize('NFKC').toUpperCase();
@@ -473,7 +527,7 @@
     const label=raw.replace(/\s+/g,'');
     if(Object.hasOwn(bilingual,label))return bilingual[label];
     if(/^(?:普柜|普通货物)$/.test(raw))return 'DRY';
-    if(/^(?:DG|DNGR|SDGR|EMDG|HAZ|HAZMAT|HAZARDOUS(?: GOODS| CARGO)?|DANGEROUS GOODS|HAZARDOUS\s*\/\s*SEMI-HAZ|危险品|危险货物|危品|危化品|空箱半危|EMPTY&DG)$/.test(raw))return 'DG';
+    if(/^(?:DG(?: GOODS| CARGO)?|DNGR|SDGR|EMDG|HAZ|HAZMAT|HAZARDOUS(?: GOODS| CARGO)?|DANGEROUS (?:GOODS|CARGO)|HAZARDOUS\s*\/\s*SEMI-HAZ|危险品|危险货物|危品|危化品|空箱半危|EMPTY&DG)$/.test(raw))return 'DG';
     if(/^(?:REFRIGERATED(?: CARGO)?|冷藏柜|冷冻柜|冷藏货|冷冻货|冻柜)$/.test(raw))return 'REEFER';
     return '';
   }
@@ -681,6 +735,8 @@
   }
   function applyCargoClassification(doc,{checkExplicit=false}={}) {
     const {cargo,containers}=doc;
+    const settleWords=()=>{doc.conflicts=doc.conflicts.filter(issue=>issue.source!=='cargo-words'||cargo.type!=='DG'&&cargo.sections?.dg!==true);};
+    settleWords();
     doc.conflicts=doc.conflicts.filter(issue=>issue.source!=='cargo-classification'||cargo.sections?.[issue.next.toLowerCase()]!==true);
     if(cargo.type&&!cargo.typeOrigin&&!checkExplicit)return applyContainerDefaults(doc);
     const declares=type=>cargoCategory(cargo.subtype)===type||containers.some((row,i)=>
@@ -697,6 +753,7 @@
       cargo.type=detected[0]||'DRY';
       cargo.typeOrigin=detected.length?'detected':'default';
     }
+    settleWords();
     doc.conflicts=doc.conflicts.filter(item=>item.source!=='cargo-classification');
     for(const type of detected){
       if(type!==cargo.type&&cargo.sections?.[type.toLowerCase()]!==true&&!doc.conflicts.some(item=>item.path==='cargo.type'&&item.next===type)){
@@ -724,18 +781,36 @@
   }
   function containerType(value) {
     const code=string(value).normalize('NFKC').toUpperCase();
-    return Object.hasOwn(SITC_EQUIPMENT_ALIASES,code)?SITC_EQUIPMENT_ALIASES[code]:code;
+    return Object.hasOwn(SITC_EQUIPMENT_ALIASES,code)?SITC_EQUIPMENT_ALIASES[code]:letterText.boxType(code)||code;
   }
+  const boxUnit=/^(?:UNITS?|CONTAINERS?|CNTRS?|SETS?|BOX(?:ES)?|个|只|台)\.?$/i;
   function addContainer(doc,type,quantity,meta={}) {
-    const item={type:containerType(type),quantity:numeric(quantity),cargoType:''};
+    const count=letterText.readNumber(quantity);
+    const item={type:containerType(type),quantity:count&&boxUnit.test(count.unit)?count.value:numeric(quantity),cargoType:''};
     if(!item.type&&!item.quantity)return;
     const index=doc.containers.length;doc.containers.push(item);
     addEvidence(doc,`containers.${index}.type`,meta.raw??type,meta);addEvidence(doc,`containers.${index}.quantity`,meta.raw??quantity,meta);
   }
-  function parseContainer(doc,value,meta) {
-    let found=false;
-    for(const m of value.matchAll(/(-?\d+(?:\.\d+)?)\s*[x×*]\s*(\d{2}[A-Z0-9]{2,3})\b/gi)){addContainer(doc,m[2],m[1],meta);found=true;}
-    return found;
+  // Adds the containers of a text and returns what else it says, or null when it names none. Lines under the same label, or
+  // under none, add up. A second label names the containers again: the same ones book nothing more, others need a person.
+  function parseContainer(doc,value,meta,state,labelled=false) {
+    const {rows,rest}=letterText.readBoxes(value,labelled),label=labelled?meta.label||'@':'';
+    if(labelled)state.containerGroupStart=doc.containers.length;
+    if(!rows.length)return labelled?rest:null;
+    if(doc.containers.length&&label!==(state.boxLabel||'')&&(label||rows.length===doc.containers.length)){
+      const list=items=>items.map(item=>item.quantity+'×'+item.type).sort().join(', ');
+      const known=list(doc.containers),named=list(rows.map(row=>({...row,type:containerType(row.type)})));
+      if(label||named===known){
+        if(named!==known)doc.conflicts.push({path:'containers',previous:known,next:named,source:sanitizeText(meta.source||'message')});
+        state.containerGroupStart=0;
+        addEvidence(doc,'containers.0.type',meta.raw,meta);
+        return rest;
+      }
+    }
+    state.boxLabel||=label;
+    state.containerGroupStart=doc.containers.length;
+    for(const row of rows)addContainer(doc,row.type,row.quantity,meta);
+    return rest;
   }
   function ensureDg(doc,index=0) {while(doc.cargo.dg.length<=index)doc.cargo.dg.push(emptyStrings(dgLabels));return index;}
   function dgPath(doc,key,state) {
@@ -744,10 +819,19 @@
     if(key==='imoClass'&&getPath(doc,`cargo.dg.${index}.imoClass`)&&getPath(doc,`cargo.dg.${index}.unNo`))index++;
     state.dgIndex=ensureDg(doc,index);return `cargo.dg.${index}.${key}`;
   }
+  const notApplicable=/^(?:N\/?A|N\.A\.?|NOT APPLICABLE|NIL|NONE|-*|\/|无|没有|不适用)$/i;
+  const countsPackages=value=>{
+    const unit=letterText.readNumber(value,true)?.unit;
+    return !!unit&&!boxUnit.test(unit)&&(unit==='件'||!!packageUnit(unit));
+  };
+  // Returns the part of a container value that it could not read.
   function applyField(doc,path,value,meta,state,options) {
     if(path==='@vent')path=state.inDg?'dg.vent':'cargo.reefer.ventilation';
     if(path==='@quantity'&&state.inDg)path='dg.quantity';
-    else if(path==='dg.quantity'&&!state.inDg&&state.containerType)path='@quantity';
+    // Without dangerous goods in the letter, a quantity counts containers or packages.
+    else if(path==='dg.quantity'&&!state.inDg&&(state.containerType||!state.dgLetter))path='@quantity';
+    // A form for any cargo has these labels too. Blank or N/A, they do not start a dangerous goods row.
+    if(path.startsWith('dg.')&&!state.inDg&&notApplicable.test(string(value)))return;
     if(path==='fields.etd') {add(doc,'fields.etdRaw',value,meta);const iso=dateValue(string(value),options.dateOrder||'AUTO',options.today);if(iso)add(doc,path,iso,meta);return;}
     if(path==='@cargo'){
       if(meta.boxCargo&&string(value)){
@@ -764,9 +848,25 @@
       return;
     }
     if(path==='@reefer'){if(/^(?:Y(?:ES)?|是)$/i.test(string(value)))add(doc,'cargo.type','REEFER',meta);return;}
-    if(path==='@container'){state.containerGroupStart=doc.containers.length;parseContainer(doc,value,meta);return;}
-    if(path==='@containerType') {state.containerGroupStart=doc.containers.length;state.containerType=value;state.containerMeta=meta;if(state.quantity){addContainer(doc,value,state.quantity,meta);state.containerType='';state.quantity='';}return;}
-    if(path==='@quantity'){state.quantity=value;if(state.containerType){addContainer(doc,state.containerType,value,state.containerMeta||meta);state.containerType='';state.quantity='';}return;}
+    if(path==='@container')return parseContainer(doc,value,meta,state,true);
+    if(path==='@containerType'){
+      state.fullBoxes=letterText.fits('@container',value);
+      if(state.fullBoxes)return parseContainer(doc,value,meta,state,true);
+      state.boxLabel||=meta.label||'@';
+      state.containerGroupStart=doc.containers.length;state.containerType=value;state.containerMeta=meta;if(state.quantity){addContainer(doc,value,state.quantity,meta);state.containerType='';state.quantity='';}return;
+    }
+    if(path==='@quantity'){
+      if(countsPackages(value)){state.counts.push({value,meta});return;}
+      if(state.containerType){addContainer(doc,state.containerType,value,state.containerMeta||meta);state.containerType='';state.quantity='';return;}
+      if(state.fullBoxes){
+        // The type cell already said 1x40HC. A quantity beside it repeats the number or contradicts it.
+        const rows=doc.containers.slice(state.containerGroupStart);
+        if(rows.length===1)add(doc,`containers.${state.containerGroupStart}.quantity`,value,meta);
+        else if(rows.reduce((sum,row)=>sum+Number(row.quantity),0)!==Number(value))return string(value);
+        return;
+      }
+      state.quantity=value;state.quantityMeta=meta;return;
+    }
     if(path==='@equalWeight'){addEvidence(doc,'fields.netWeightEqualsGross',value,meta);return;}
     if(path==='routing.hint'){
       const mode=/TRANSIT|TRANSFER|TRANSSHIP/i.test(value)||value==='中转'?'TRANSFER':/DIRECT/i.test(value)||value==='直达'?'DIRECT':value;
@@ -786,13 +886,18 @@
     else if(state.inDg&&['fields.packageType','fields.packageDesc','fields.grossWeight','fields.netWeight','fields.volume','fields.packages'].includes(path)) {
       const key=({'fields.volume':'size','fields.packages':'quantity'})[path]||path.split('.').at(-1);path=dgPath(doc,key,state);
     }
-    if(path==='cargo.reefer.temperature'&&/°?\s*[CF]\s*$/i.test(value)) {
-      const m=value.match(/^\s*(-?\d+(?:\.\d+)?)\s*°?\s*([CF])\s*$/i);
-      if(m){add(doc,path,m[1],meta);add(doc,'cargo.reefer.temperatureDegree',m[2],meta);return;}
+    if(path==='cargo.reefer.temperature'){
+      const reading=letterText.readTemperature(value);
+      if(reading){add(doc,path,reading.degrees,meta);if(reading.unit)add(doc,'cargo.reefer.temperatureDegree',reading.unit,meta);return;}
     }
     if((path==='cargo.reefer.ventilation'||path==='cargo.reefer.ventilationUnit')&&/^CLOSED$/i.test(value)) {add(doc,'cargo.reefer.ventilationMode','CLOSED',meta);if(path.endsWith('Unit'))add(doc,path,'CLOSED',meta);return;}
     add(doc,path,value,meta);
     if(path==='fields.remark'&&/DRAIN\s+HOLE\s+CLOSED/i.test(value)&&!doc.cargo.reefer.drainHole)add(doc,'cargo.reefer.drainHole','CLOSED',meta);
+  }
+  // The material speaks of dangerous goods and the cargo is set to something else: a person decides.
+  function askDangerous(doc,raw){
+    if(doc.cargo.type==='DG'||doc.cargo.sections.dg===true||doc.conflicts.some(item=>item.path==='cargo.type'&&item.next==='DG'))return;
+    doc.conflicts.push({path:'cargo.type',previous:doc.cargo.type,next:'DG',source:'cargo-words',raw});
   }
   function finish(doc,state,options) {
     if(state.containerType||state.quantity)addContainer(doc,state.containerType||'',state.quantity||'',state.containerMeta||{});
@@ -804,12 +909,112 @@
       if(state.defaultBoxCargoFields)
         for(const field of state.defaultBoxCargoFields)add(doc,`containers.${i}.cargoType`,field.value,field.meta);
     }
-    return applyFieldDefaults(applyCargoClassification(doc,options));
+    applyFieldDefaults(applyCargoClassification(doc,options));
+    if(state.danger)askDangerous(doc,state.danger);
+    chooseReadings(doc);
+    return checkBoxWeight(doc);
   }
+  // Everything in the evidence except the plain copy of the letter, its unused lines and the words to remind of.
+  const isFieldEvidence=path=>path!=='raw'&&path!=='unused'&&!path.startsWith('words.');
+  const partyFields=new Set(['actualShipper','bookingParty','shipper','consignee','notify','shippingMark'].map(key=>'fields.'+key));
+  const cargoTextFields=new Set(['fields.commodity','fields.commodityName','fields.packageDesc','fields.remark','fields.priceRemark','cargo.reefer.equipmentRequirements','@cargo','@container','@containerType']);
+  // One record per line of a letter: the text in which cargo words are looked for, and whether the form took all of it.
+  function letterRow(raw,meta,path,value,rest){
+    const boxes=path==='@container'||path==='@containerType',names=partyFields.has(path);
+    return {raw,meta,boxes,names,text:!path||names||cargoTextFields.has(path)?value:'',rest,unused:letterText.says(rest||'')};
+  }
+  function addDangerousGoods(doc,{unNo,imoClass,packageGroup},meta){
+    const rows=doc.cargo.dg;
+    let index=rows.findIndex(row=>unNo&&row.unNo===unNo);
+    if(index<0)index=rows.findIndex(row=>!row.unNo&&(!row.imoClass||!imoClass||row.imoClass===imoClass));
+    if(index<0)index=rows.length;
+    ensureDg(doc,index);
+    for(const [key,value] of Object.entries({unNo,imoClass,packageGroup}))if(value&&!rows[index][key])add(doc,`cargo.dg.${index}.${key}`,value,meta);
+  }
+  // What the letter says about its cargo outside the fields for it: PAINT UN1263 as goods description, SOC beside the container,
+  // FROZEN in a remark. A UN number makes a dangerous goods row. Mere words put a question to the person who books.
+  function readCargoWords(doc,rows,state){
+    let sure='',hint='',denied=false;
+    for(const {text,meta,boxes,names} of rows)for(const line of string(text).split('\n')){
+      if(!line.trim())continue;
+      const danger=letterText.readDangerous(line),quote=found=>letterText.excerpt(line,found);
+      const mentions=part=>{const words=letterText.readDangerous(part);return !!(words.uns.length||words.imoClass||words.mentioned);};
+      if(names){if(danger.uns.length)sure||=quote(mentions);continue;}
+      denied||=danger.denied;
+      if(danger.uns.length&&danger.denied)sure||=quote(mentions);
+      else for(const goods of danger.uns)addDangerousGoods(doc,goods,meta);
+      if(boxes&&danger.mentioned){
+        add(doc,'cargo.type','DG',meta);
+        if(danger.imoClass&&!danger.uns.length)addDangerousGoods(doc,danger,meta);
+      }else if(danger.declared)sure||=quote(mentions);
+      else if(!danger.uns.length&&(danger.mentioned||danger.imoClass))hint||=quote(mentions);
+      const equipment=letterText.readEquipment(line,boxes);
+      for(const key of ['soc','hanging'])if(equipment[key]&&typeof doc.cargo.sections[key]!=='boolean'){
+        doc.cargo.sections[key]=true;addEvidence(doc,'cargo.sections.'+key,meta.raw,meta);
+      }
+      for(const key of ['oversize','cold'])if(equipment[key])
+        addEvidence(doc,'words.'+key,quote(part=>letterText.readEquipment(part)[key]),meta);
+    }
+    state.danger=sure||(denied?'':hint);
+  }
+  const measuredField=unit=>/^(?:M?TS?|TONS?|TONNES?|吨)$/i.test(unit)||cargoNumberUnits.grossWeight.test(unit)?'fields.grossWeight'
+    :cargoNumberUnits.volume.test(unit)?'fields.volume':unit==='件'||packageUnit(unit)?'fields.packages':'';
+  // The figure and the unit of a line such as "Package Count: 500 CTNS".
+  function packageCount(raw){
+    const text=string(raw).normalize('NFKC'),pair=text.match(/^([^:=]+)[:=]\s*(.*)$/);
+    return letterText.readNumber(pair&&['fields.packages','@quantity','dg.quantity'].includes(labelledField(pair[1],pair[2]))?pair[2]:text,true);
+  }
+  // rows: {raw, meta} and, where only a part of the line was not understood, that part as rest
+  function noteUnused(doc,rows){
+    for(const {raw,meta} of letterText.unusedLines(rows))addEvidence(doc,'unused',raw,meta);
+    return doc;
+  }
+  // Reads what needs the whole letter, then lists what no field took.
+  function finishLetter(doc,rows,state,options){
+    const unread=meta=>{for(const row of rows)if(row.meta===meta)Object.assign(row,{unused:true,rest:row.raw});};
+    // Several lines of packages and weights are a packing list. Only its total counts.
+    const totals=state.measures.filter(row=>row.total),[line]=totals.length?totals:state.measures;
+    const single=(totals.length||state.measures.length)===1&&line.parts.every(part=>measuredField(part.unit));
+    for(const row of state.measures)if(!row.kept&&(row!==line||!single))unread(row.meta);
+    if(single)for(const {text,unit} of line.parts)add(doc,measuredField(unit),text,{...line.meta,raw:text});
+    // "Quantity" can count the containers, the packages or the pieces in them. A figure under a clearer label comes first.
+    if(state.quantity&&!state.containerType&&doc.containers.length){
+      if(Number(state.quantity)!==doc.containers.reduce((sum,row)=>sum+Number(row.quantity),0))state.counts.push({value:state.quantity,meta:state.quantityMeta});
+      state.quantity='';
+    }
+    for(const {value,meta} of state.counts){
+      if(!nonempty(doc.fields.packages))add(doc,'fields.packages',value,meta);
+      else if(canonical('fields.packages',value)!==doc.fields.packages)unread(meta);
+    }
+    // 500 CTNS names the packaging as well, unless the letter names it itself.
+    if(!nonempty(doc.fields.packageType))for(const {raw,source,locator} of doc.evidence['fields.packages']||[]){
+      const unit=packageCount(raw)?.unit,packaging=unit&&packageUnit(unit);
+      if(packaging)add(doc,'fields.packageType',packaging.value,{raw,source,locator});
+    }
+    readCargoWords(doc,rows,state);
+    return noteUnused(finish(doc,state,options),rows);
+  }
+  // The fields of one line. A row copied from a sheet holds several, with tabs between the labels and the values.
+  function lineParts(line){
+    const cells=line.split(/\t| {3,}/).map(string).filter(Boolean),parts=[];
+    const isLabel=(text,next)=>{
+      const [name,...value]=text.split(/[:：=＝]/);
+      return !!labelledField(name,value.join(' ').trim()||next||'');
+    };
+    for(const [i,cell] of cells.entries()){
+      const plain=cell.replace(/^(?:\d{1,2}[.)、]|[-*•·●◆▪►>]+)\s*/,''),text=!isLabel(cell,cells[i+1])&&isLabel(plain,cells[i+1])?plain:cell;
+      if(!parts.length||isLabel(text,cells[i+1])){parts.push(text);continue;}
+      const last=parts.pop(),value=text.replace(/^[:：=＝]\s*/,'');
+      parts.push(last+(/[:：=＝]$/.test(last)?' ':value!==text||labelledField(last,value)?': ':' ')+value);
+    }
+    return parts.length?parts:[''];
+  }
+  const newState=dgLetter=>({dgLetter,counts:[],measures:[]});
   function parseText(text,options={}) {
-    const doc=emptyDocument(options.region||'TH'),state={};doc.raw=sanitizeText(text);
+    const doc=emptyDocument(options.region||'TH');doc.raw=sanitizeText(text);
     const source=options.source||'message';let block=null,equipmentScope=null;
-    const lines=doc.raw.split('\n');
+    const lines=doc.raw.split('\n'),read=[];
+    const state=newState(lines.some(line=>['dg.unNo','dg.imoClass'].includes(fieldFor(line.split(/[:：=＝]/,1)[0]))||/\bUN\s*\d{4}\b/i.test(line)));
     const norLine=lines.findIndex(line=>norDeclaration(line));
     if(norLine>=0){
       add(doc,'cargo.reeferMode','NOR',{raw:lines[norLine],source,locator:`line ${norLine+1}`});
@@ -817,20 +1022,21 @@
         line.replace(/\bnon[\s-]+operating[\s-]+reefer\b/gi,'')));
       if(operatingLine>=0)add(doc,'cargo.reeferMode','OPERATING',{raw:lines[operatingLine],source,locator:`line ${operatingLine+1}`});
     }
-    for(let i=0;i<lines.length;i++) {
-      const raw=lines[i].trim();if(!raw){block=null;equipmentScope=null;continue;}
-      const meta={raw,source,locator:`line ${i+1}`},firstBox=doc.containers.length;
+    for(let i=0;i<lines.length;i++)for(const raw of lineParts(lines[i])) {
+      if(!raw){block=null;equipmentScope=null;continue;}
+      const meta={raw,source,locator:`line ${i+1}`,exact:options.exact?.[i]};
+      const note=(path,value='',rest='')=>{read.push(letterRow(raw,meta,path,value,rest));};
       const header=equipmentHeading(raw);
       if(header){
         equipmentScope=header;state.inDg=false;block=null;
         doc.cargo.sections[header.name]=true;
         if(!doc.cargo.type&&['reefer','special'].includes(header.name))setCargo(doc,header.name,meta);
-        continue;
+        note('heading');continue;
       }
       if(/^(?:危险品(?:信息|明细|资料)|DG\s+Details?|Dangerous Goods (?:Info(?:rmation)?|Details?))\s*[:：]?(?:\s*)$/i.test(raw)){
-        state.inDg=true;block=null;continue;
+        state.inDg=true;block=null;note('heading');continue;
       }
-      if(/^(?:[\d.\s]+)?(?:Transshipment|Transhipment|Transit)(?:\s+(?:case|booking|shipment))?\s*[:：]?$/i.test(raw)) {add(doc,'routing.hint','TRANSFER',meta);block=null;continue;}
+      if(/^(?:[\d.\s]+)?(?:Transshipment|Transhipment|Transit)(?:\s+(?:case|booking|shipment))?\s*[:：]?$/i.test(raw)) {add(doc,'routing.hint','TRANSFER',meta);block=null;note('heading');continue;}
       const declaration=raw.split(/[,，。；;]/,1)[0].replace(/^(?:这是|(?:本票|这票|这批)(?:货物|货)?\s*(?:是|为|用)?)\s*/,'').trim();
       const declaredType=cargoCategory(declaration);
       if(!/[?？]/.test(raw)&&(declaredType||/^UN\s*\d{4}(?!\d)/i.test(raw))){
@@ -840,28 +1046,44 @@
         const imo=raw.match(/(?:^|[\s,，;；])([1-9](?:\.\d)?[A-Z]?)\s*类(?:$|[\s,，。;；])/i)||
           raw.match(/(?:^|[\s,，;；])(?:IMO\s*|IMDG\s*)?CLASS\s*[:=：＝]?\s*([1-9](?:\.\d)?[A-Z]?)(?=$|[\s,，。;；])/i);
         if(imo)applyField(doc,'dg.imoClass',imo[1],meta,state,options);
-        if(declaredType||un||imo){parseContainer(doc,raw,meta);block=null;continue;}
+        if(declaredType||un||imo){
+          const rest=declaredType?raw.slice(raw.indexOf(declaration)+declaration.length):raw;
+          const boxes=parseContainer(doc,raw,meta,state);
+          note(boxes===null?'':'@container',raw,letterText.readBoxes(rest).rest);
+          block=null;continue;
+        }
       }
       const pair=raw.match(/^([^:：]{1,120})\s*[:：]\s*(.*)$/)||raw.match(/^([^=＝]{1,120})\s*[=＝]\s*(.*)$/)||
-        raw.match(/^(CLASS|IMO CLASS|IMDG CLASS)\s+([1-9](?:\.\d)?[A-Z]?)$/i),path=pair&&fieldFor(pair[1]);
-      if(pair&&equipmentLine(doc,pair[1].trim(),pair[2].trim(),meta,state)){block=null;equipmentScope=null;continue;}
+        raw.match(/^(CLASS|IMO CLASS|IMDG CLASS)\s+([1-9](?:\.\d)?[A-Z]?)$/i),path=pair&&labelledField(pair[1],pair[2]);
+      if(pair&&equipmentLine(doc,pair[1].trim(),pair[2].trim(),meta,state)){block=null;equipmentScope=null;note('equipment');continue;}
       if(pair&&equipmentScope){
         const prefix={soc:'SOC',hanging:'挂衣箱',special:'特种箱',reefer:'冷箱'}[equipmentScope.name];
-        if(equipmentLine(doc,prefix+' '+equipmentScope.index+' '+pair[1].trim(),pair[2].trim(),meta,state)){block=null;continue;}
+        if(equipmentLine(doc,prefix+' '+equipmentScope.index+' '+pair[1].trim(),pair[2].trim(),meta,state)){block=null;note('equipment');continue;}
         equipmentScope=null;
       }
+      const party=block&&partyFields.has(block),measures=!path&&letterText.readMeasures(raw);
       if(path) {
-        if(path==='@cargo'&&norm(pair[1])==='货类')meta.boxCargo=true;
-        applyField(doc,path,pair[2],meta,state,options);
+        meta.label=norm(pair[1]);
+        if(path==='@cargo'&&meta.label==='货类')meta.boxCargo=true;
+        note(path,pair[2],applyField(doc,path,pair[2],meta,state,options));
         block=['fields.shipper','fields.consignee','fields.notify','fields.remark','fields.priceRemark','cargo.reefer.equipmentRequirements'].includes(path)?path:null;
-      } else if(parseContainer(doc,raw,meta)){state.containerGroupStart=firstBox;block=null;}
-      else if(block) {
-        // Unknown address/ATTN labels belong to the party block, not to a new role.
-        if(/^[A-Z][A-Z\s]*CASE\b|^(?:DRY|REEFER|TRANSSHIPMENT|DG)\s*$/i.test(raw)){block=null;continue;}
-        const prev=getPath(doc,block)||'';setPath(doc,block,prev+(prev?'\n':'')+raw);addEvidence(doc,block,raw,meta);
+        continue;
       }
+      const boxes=parseContainer(doc,raw,meta,state);
+      if(boxes!==null){note('@container',raw,boxes);block=null;continue;}
+      // The freight term, or packages with weight and volume, on a line of their own. In a remark the line stays there too.
+      const freight=!/^[A-Z]{2}$/i.test(raw)&&letterText.payTerm(raw),remark=block&&!party;
+      if(freight)add(doc,'fields.payType',raw,meta);
+      if(measures)state.measures.push({...measures,meta,kept:remark});
+      if((freight||measures)&&!remark){block=null;note('totals');continue;}
+      if(block) {
+        // Unknown address/ATTN labels belong to the party block, not to a new role.
+        if(/^[A-Z][A-Z\s]*CASE\b|^(?:DRY|REEFER|TRANSSHIPMENT|DG)\s*$/i.test(raw)){block=null;note('',raw,raw);continue;}
+        const prev=getPath(doc,block)||'';setPath(doc,block,prev+(prev?'\n':'')+raw);addEvidence(doc,block,raw,meta);
+        note(block,raw);
+      }else note('',raw,raw);
     }
-    finish(doc,state,{checkExplicit:true});
+    finishLetter(doc,read,state,{checkExplicit:true});
     if(norLine>=0&&doc.containers.length>1){
       const scopedRows=doc.containers.map((_,index)=>doc.evidence[`containers.${index}.type`]?.some(item=>norDeclaration(item.raw)));
       if(scopedRows.some(Boolean)&&scopedRows.some(scoped=>!scoped)&&!doc.conflicts.some(item=>item.path==='cargo.reeferMode')){
@@ -954,14 +1176,16 @@
     const etd=advance(1),eta=advance(3);
     return validDate(etd)&&validDate(eta)?{etd,eta}:null;
   }
-  function importVesselCell(doc,cell,at,rightOf,source){
+  function importVesselCell(doc,cell,at,rightOf,source,used){
     const inline=/^([^:：=＝]+)\s*[:：=＝]\s*(.+)$/.exec(cell.value);
     if(inline&&fieldFor(inline[1])==='fields.vessel'){
       const name=vesselCellText(inline[2]);
+      used.add(cell);
       if(name)add(doc,'fields.vessel',completeVesselVoyage(name)||name,{raw:inline[2],source,locator:cell.locator||cell.ref});
       return true;
     }
     if(fieldFor(cell.value)!=='fields.vessel')return false;
+    used.add(cell);
     const {row,col}=cell,nextCol=rightOf(cell),right=at(row,nextCol),below=at(row+1,col),afterRight=at(row,nextCol+1);
     const valueAfter=label=>label&&at(label.row,rightOf(label));
     // Only adjoining header columns or explicitly labelled pairs in the same or next row.
@@ -971,6 +1195,7 @@
       if(!voyageLabels.has(norm(header?.value)))continue;
       const name=vesselCellText(nameCell?.value),voyage=string(voyageCell?.value).normalize('NFKC');
       if(!name||!isVoyageNumber(voyage))continue;
+      for(const taken of [header,nameCell,voyageCell])used.add(taken);
       const complete=completeVesselVoyage(name),embedded=complete.split(' ').at(-1);
       const sameVoyage=embedded.toUpperCase()===voyage.toUpperCase();
       const otherVoyage=!sameVoyage&&embedded&&(/\d{3,}[A-Z]$/i.test(embedded)||/\/\s*\S+$/.test(name));
@@ -986,11 +1211,30 @@
     if(name||vertical){
       const found=name?nameCell:below,value=name?completeVesselVoyage(name)||name:vertical;
       add(doc,'fields.vessel',value,{raw:found.value,source,locator:found.locator||found.ref});
+      used.add(found);
     }
     return true;
   }
+  // The cells that no field took, a label together with the text beside it.
+  function unusedCells(positioned,used,source){
+    const template=positioned.some(cell=>/^[IVX]+\.\s/.test(cell.value)),dgForm=positioned.some(cell=>['dg.unNo','dg.imoClass'].includes(fieldFor(cell.value)));
+    const groups=[];
+    for(const [i,cell] of positioned.entries()){
+      if(used.has(cell)||template&&(instruction(cell.value)||/^[IVX]+\.\s/.test(cell.value)))continue;
+      const previous=positioned[i-1],group=groups.at(-1);
+      if(group?.at(-1)===previous&&previous?.row===cell.row)group.push(cell);
+      else groups.push([cell]);
+    }
+    return groups.map(group=>{
+      const place=group.length===2?group[1]:group[0],[label,...values]=group.map(cell=>cell.value);
+      const raw=[values.length===1?label.replace(/\s*[:：]$/,'')+': '+values[0]:label,...(values.length>1?values:[])].join(' | ');
+      const row=letterRow(raw,{raw,source:place.source||source,locator:place.locator||place.ref},'',raw,raw);
+      // Beside the blank fields of a dangerous goods form, DANGEROUS GOODS is a heading.
+      return {...row,alone:!values.length,text:!values.length&&dgForm&&label.length<40?'':raw};
+    });
+  }
   function parseCells(cells,options={}) {
-    const doc=emptyDocument(options.region||'TH'),state={};
+    const doc=emptyDocument(options.region||'TH');
     const positioned=cells.map(c=>({...c,value:sanitizeText(c.value),...position(c.ref)})).filter(c=>c.value).sort((a,b)=>a.row-b.row||a.col-b.col);
     doc.raw=sanitizeText(positioned.map(c=>`${c.ref}: ${c.value}`).join('\n'));
     const byPosition=new Map(positioned.map(c=>[`${c.row}:${c.col}`,c]));
@@ -1004,11 +1248,12 @@
     const rightOf=cell=>mergedRight.get(cell.ref)||cell.col+1;
     const dgSection=positioned.find(c=>/^[IVX]+\.\s*Dangerous Goods Info/i.test(c.value));
     let dgStarted=false,containerHeader=null;
+    const used=new Set(),read=[],state=newState(positioned.some(cell=>['dg.unNo','dg.imoClass'].includes(fieldFor(cell.value))));
     for(const cell of positioned) {
       const meta={raw:cell.value,source:cell.source||options.source||'excel',locator:cell.locator||cell.ref};
-      if(importVesselCell(doc,cell,at,rightOf,meta.source))continue;
+      if(importVesselCell(doc,cell,at,rightOf,meta.source,used))continue;
       const adjacent=byPosition.get(`${cell.row}:${cell.col+1}`);
-      if(adjacent&&!fieldFor(adjacent.value)&&equipmentLine(doc,cell.value,adjacent.value,{...meta,raw:adjacent.value,locator:adjacent.ref},state))continue;
+      if(adjacent&&!fieldFor(adjacent.value)&&equipmentLine(doc,cell.value,adjacent.value,{...meta,raw:adjacent.value,locator:adjacent.ref,exact:adjacent.exact},state)){used.add(cell);used.add(adjacent);continue;}
       if(dgSection&&cell.row>=dgSection.row){state.inDg=true;dgStarted=true;}
       if(dgStarted&&/^[IVX]+\.\s*(?:Price )?Remarks/i.test(cell.value))state.inDg=false;
       if(/PP collect/i.test(cell.value)&&/PPD prepaid/i.test(cell.value))doc.notes.push('template-payment: PPD prepaid / PP collect 说明相互冲突，按实际付款字典核对。');
@@ -1016,21 +1261,29 @@
       if(section) {
         const target=/Shipper/i.test(section[1])?'shipper':/Consignee/i.test(section[1])?'consignee':/Notify/i.test(section[1])?'notify':/Price/i.test(section[1])?'priceRemark':'remark';
         const after=positioned.find(c=>c.col===cell.col&&c.row>cell.row&&c.row<=cell.row+4&&!instruction(c.value)&&norm(c.value)!=='SAMEASCONSIGNEE'&&!fieldFor(c.value));
-        if(after)add(doc,'fields.'+target,after.value,{...meta,raw:after.value,locator:after.ref});
+        if(after){
+          const place={...meta,raw:after.value,locator:after.ref};
+          add(doc,'fields.'+target,after.value,place);
+          used.add(after);read.push(letterRow(after.value,place,'fields.'+target,after.value));
+        }
         continue;
       }
       if(norm(cell.value)==='SAMEASCONSIGNEE') {
-        const val=byPosition.get(`${cell.row}:${cell.col+1}`);if(val&&/^Y(?:ES)?$/i.test(val.value))add(doc,'fields.notify',doc.fields.consignee,{...meta,raw:'Same as Consignee: '+val.value});continue;
+        const val=byPosition.get(`${cell.row}:${cell.col+1}`);used.add(cell);if(val)used.add(val);if(val&&/^Y(?:ES)?$/i.test(val.value))add(doc,'fields.notify',doc.fields.consignee,{...meta,raw:'Same as Consignee: '+val.value});continue;
       }
-      let field=fieldFor(cell.value);if(!field)continue;
+      const beside=column=>at(cell.row,column)?.value;
+      const field=labelledField(cell.value,beside(cell.col+1)||'');
+      if(!field||used.has(cell))continue;
+      used.add(cell);
       const next=at(cell.row,['fields.pol','fields.pod','routing.providedPOT'].includes(field)?rightOf(cell):cell.col+1);
       // The DG template has headers and one or more value rows rather than adjacent pairs.
       if(field==='@containerType'&&(!next||fieldFor(next.value))) {
         const headers=positioned.filter(c=>c.row===cell.row),qty=headers.find(c=>fieldFor(c.value)==='@quantity'),cargo=headers.find(c=>fieldFor(c.value)==='@cargo');
         if(qty) {
           containerHeader={row:cell.row,typeCol:cell.col,quantityCol:qty.col,cargoCol:cargo&&cargo.col};
-          for(const value of positioned.filter(c=>c.col===cell.col&&c.row>cell.row&&c.row<=cell.row+5&&/^\d{2}[A-Z0-9]{2,3}$/i.test(c.value))) {
+          for(const value of positioned.filter(c=>c.col===cell.col&&c.row>cell.row&&c.row<=cell.row+5&&(letterText.boxType(c.value)||/^\d{2}[A-Z0-9]{2,3}$/i.test(c.value)))) {
             const quantity=byPosition.get(`${value.row}:${qty.col}`),cargoValue=cargo&&byPosition.get(`${value.row}:${cargo.col}`);
+            for(const taken of [value,quantity,cargoValue])if(taken)used.add(taken);
             addContainer(doc,value.value,quantity?quantity.value:'',{...meta,raw:value.value,locator:value.ref});
             if(cargoValue){
               const cargoType=resolveContainerCargoType(cargoValue.value)?.value||
@@ -1043,9 +1296,11 @@
       }
       if(containerHeader&&cell.row===containerHeader.row&&['@quantity','@cargo'].includes(field))continue;
       const value=next&&!fieldFor(next.value)&&!instruction(next.value)?next.value:'';
-      applyField(doc,field,value,{...meta,raw:value,boxCargo:norm(cell.value)==='货类',locator:next?`${cell.ref} → ${next.ref}`:cell.ref},state,options);
+      if(value)used.add(next);
+      const label=norm(cell.value),place={...meta,raw:value,exact:next?.exact,label,boxCargo:label==='货类',locator:next?`${cell.ref} → ${next.ref}`:cell.ref};
+      read.push(letterRow(cell.value.replace(/\s*[:：]$/,'')+': '+value,place,field,value,applyField(doc,field,value,place,state,options)));
     }
-    return finish(doc,state,{checkExplicit:true});
+    return finishLetter(doc,[...read,...unusedCells(positioned,used,options.source||'excel')],state,{checkExplicit:true});
   }
   function mergeDocument(oldDoc,newDoc,{overwriteFields=[]}={}) {
     const result=cleanObject(clone(oldDoc)),incoming=cleanObject(newDoc),overwrites=new Set(overwriteFields);
@@ -1056,6 +1311,7 @@
       else if(!nonempty(previous))setPath(result,path,value);
       else if(previous!==value)result.conflicts.push({path,previous,next:value,source:incoming.evidence?.[path]?.[0]?.source||'supplement'});
     };
+    settleNumbers(result,incoming);
     for(const [key,value] of Object.entries(incoming.fields||{})){
       if(incoming.defaultedFields?.[key]||!nonempty(value))continue;
       const derivedName=['commodityName','packageDesc'].includes(key)&&result.defaultedFields?.[key];
@@ -1148,7 +1404,8 @@
         for(const value of evidence)if(!entries.some(x=>JSON.stringify(x)===JSON.stringify(value)))entries.push(value);
       }else entries.push(...evidence);
     }
-    result.conflicts.push(...(incoming.conflicts||[]).map(conflict=>({...conflict,path:mappedPath(conflict.path)})).filter(x=>!overwrites.has(x.path)));
+    result.conflicts.push(...(incoming.conflicts||[]).map(conflict=>({...conflict,path:mappedPath(conflict.path)})).filter(x=>!overwrites.has(x.path)&&
+      !(['number-format','cargo-words'].includes(x.source)&&result.conflicts.some(item=>item.path===x.path&&item.source===x.source&&item.raw===x.raw))));
     result.notes=[...new Set([...(result.notes||[]),...(incoming.notes||[])])];
     result.raw=[result.raw,incoming.raw].filter(Boolean).join('\n');
     return finish(result,{},{checkExplicit:!!incomingType&&incoming.cargo.typeOrigin!=='default'});
@@ -1238,6 +1495,39 @@
     if(hasIndex&&Number(attachment.dgIndex)!==index)return false;
     return hasUN||unNos.length>0||hasIndex||doc.cargo.dg.length===1;
   }
+  const numberNames={grossWeight:'Gross weight (kg)',netWeight:'Net weight (kg)',volume:'Volume (m³)',packages:'Package count',quantity:'Package count'};
+  const typeNames={DRY:['普货','general cargo'],REEFER:['冷柜','reefer cargo'],SPECIAL:['特种箱','special equipment']};
+  // What a question calls its field, in Chinese and English.
+  function fieldName(path){
+    const [,table,row,key]=path.split('.'),line=Number(row)+1;
+    if(table==='dg'&&key)return [`危险品第 ${line} 行 · ${dgLabels[key]||key}`,`Dangerous goods row ${line} · ${numberNames[key]||key}`];
+    if(table==='special'&&specialFields[key])return [`特种箱第 ${line} 行 · ${specialFields[key][0]}`,`Special container row ${line} · ${specialFields[key][1]}`];
+    return [path==='containers'?'箱型箱量':FIELD_DEFS.find(item=>item.path===path)?.label,numberNames[table]];
+  }
+  // One side of a conflict. Two sides of any length fit into the message, and containers read as a person writes them.
+  function sideText(path,value){
+    let text=string(value).replace(/\s+/g,' ');
+    if(path==='containers')try{
+      text=JSON.parse(text).map(row=>[row.quantity+'×'+row.type,row.cargoType,row.unNos?.length&&'UN '+row.unNos.join(', ')].filter(Boolean).join(' ')).join(' + ');
+    }catch{ /* It is written out already. */ }
+    return text.length>140?text.slice(0,139)+'…':text;
+  }
+  // The questions that a letter itself raises, in Chinese and English. Other conflicts name their two values.
+  function questionText(doc,{path,previous,next,count,source,raw}){
+    if(source==='number-format'){
+      const [zh,en]=fieldName(path);
+      return [`${zh}：原文「${raw}」可能是 ${previous}，也可能是 ${next}。现按 ${previous} 填写，请对照原件核对。`,
+        `${en}: “${raw}” can mean ${previous} or ${next}. ${previous} is filled in. Check the original.`];
+    }
+    if(source==='weight-per-box')return [`毛重 ${previous} kg 分到 ${count} 个箱，平均每箱 ${next} kg，不在常见范围内。请核对毛重、单位和箱量。`,
+      `${previous} kg in ${count} container${count===1?'':'s'} is ${next} kg each, which is unusual. Check the weight, its unit and the containers.`];
+    if(source==='cargo-words'){
+      const [zh,en]=typeNames[doc.cargo.type]||typeNames.DRY;
+      return [`原文「${raw}」提到危险品，货物属性现为${zh}。是危险品请改为「危险品」并填写明细，不是请确认保留当前值。`,
+        `“${raw}” speaks of dangerous goods, and the cargo is set to ${en}. Change it to dangerous goods and enter the details, or confirm that it is not.`];
+    }
+    return null;
+  }
   function validate(doc,{route=null,context=null,attachments=[]}={}) {
     const issues=[],f=doc.fields;
     const thai=thaiDG.evaluate(doc);
@@ -1260,7 +1550,7 @@
     if(!f.etd) {
       if(!f.etdRaw&&!route?.etd)add('required','fields.etd','请先查询并选择真实船期，确定本票实际开航日期。','error','route');
       else if(f.etdRaw) {
-        if(/^\d{1,2}[/.\-]\d{1,2}[/.\-]\d{4}$/.test(f.etdRaw)&&f.etdRaw.split(/[/.\-]/).slice(0,2).every(x=>Number(x)<=12))add('ambiguous-date','fields.etd','原始日期存在日月歧义：'+f.etdRaw+'；请明确 DMY/MDY 并核对真实船期。');
+        if(/^\d{1,2}[/.\-]\d{1,2}(?:[/.\-](?:\d{4}|\d{2}))?$/.test(f.etdRaw)&&f.etdRaw.split(/[/.\-]/).slice(0,2).every(x=>Number(x)<=12))add('ambiguous-date','fields.etd','原始日期存在日月歧义：'+f.etdRaw+'；请明确 DMY/MDY 并核对真实船期。');
         else add(/^\d{4}|\d{4}$/.test(f.etdRaw)?'invalid-date':'incomplete-date','fields.etd','日期已提供但年份或日期有效性需要核对：'+f.etdRaw);
       }
     } else if(!validDate(f.etd))add('invalid-date','fields.etd','开航日期不是有效的 YYYY-MM-DD。');
@@ -1273,8 +1563,13 @@
       if(!value)continue;
       const integer=key==='packages',decimal=integer?/^\d+$/:/^\d+(?:\.\d+)?$/;
       const net=key==='netWeight',number=Number(value);
-      if(!decimal.test(value)||!Number.isFinite(number)||(!net&&number===0))
-        add('number','fields.'+key,fieldLabels[key]+(net?'可留空，填写时须为 0 或正数。':'必须为有效正'+(integer?'整数':'数')+'。'));
+      if(decimal.test(value)&&Number.isFinite(number)&&(net||number!==0))continue;
+      // A figure with another unit, such as 18 T, is left as the customer wrote it.
+      const written=/^\d/.test(value)&&!decimal.test(value)&&(integer?['请只填整数','Enter the whole number only']
+        :key==='volume'?['请换算成立方米，只填数字','Enter the cubic metres as a plain number']:['请换算成公斤，只填数字','Enter the kilograms as a plain number']);
+      add('number','fields.'+key,fieldLabels[key]+(written?`：现为「${value.slice(0,40)}」，${written[0]}。`
+        :net?'可留空，填写时须为 0 或正数。':'必须为有效正'+(integer?'整数':'数')+'。'));
+      if(written)issues.at(-1).english=`${fieldName('fields.'+key)[1]}: “${value.slice(0,40)}” is filled in. ${written[1]}.`;
     }
     if(f.hsCode&&!normalizeHsCode(f.hsCode))add('format','fields.hsCode','请核对 HS CODE，只填写一个明确的商品编码。');
     for(let i=0;i<doc.containers.length;i++) {
@@ -1312,15 +1607,11 @@
       const entries=doc.evidence['fields.packages']||[];
       const lastEdit=entries.findLastIndex(entry=>['operator-edit','operator-conflict-choice'].includes(entry.source));
       const expectedUnit=(packaging||packageUnit(f.packageType))?.value;
-      const mismatch=entries.slice(Math.max(lastEdit,0)).map(entry=>{
-        const raw=string(entry.raw).normalize('NFKC'),pair=raw.match(/^([^:=]+)[:=]\s*(.*)$/);
-        return (pair&&fieldFor(pair[1])==='fields.packages'?pair[2]:raw).match(cargoNumberParts);
-      }).find(parts=>{
-        if(!parts)return false;
-        const unit=packageUnit(parts[2]);
-        return unit&&unit.value!==expectedUnit&&normalizeBookingCargoField('packages',parts[0])===f.packages;
+      const mismatch=entries.slice(Math.max(lastEdit,0)).map(entry=>packageCount(entry.raw)).find(reading=>{
+        const unit=reading&&packageUnit(reading.unit);
+        return unit&&unit.value!==expectedUnit&&[reading.value,reading.other].some(value=>value&&Number(value)===Number(f.packages));
       });
-      if(mismatch)add('package-conflict','fields.packageType',`件数原文单位 ${mismatch[2]} 与包装类型 ${f.packageType} 冲突。`);
+      if(mismatch)add('package-conflict','fields.packageType',`件数原文单位 ${mismatch.unit} 与包装类型 ${f.packageType} 冲突。`);
     }
     if(doc.cargo.reeferMode==='NOR'&&(doc.cargo.type!=='REEFER'||nonempty(doc.cargo.reefer.temperature)||doc.cargo.dg.some(row=>row.unNo||row.imoClass)))
       add('nor-conflict','cargo.reeferMode','冻代干与危险品或制冷要求冲突，请核对对应箱行。');
@@ -1354,9 +1645,24 @@
       }
     }
     if((doc.evidence['fields.netWeightEqualsGross']||[]).some(x=>/^Y(?:ES)?$/i.test(x.raw))&&positive(f.netWeight)&&f.grossWeight&&Number(f.netWeight)!==Number(f.grossWeight))add('weight-equality-conflict','fields.netWeight','模板声明净重等于毛重，但提供数值不同；不得推测吨或千克转换。');
+    const cargoWords=key=>doc.evidence['words.'+key]?.[0]?.raw,boxTypes=doc.containers.map(row=>containerType(row.type));
+    const oversize=cargoWords('oversize'),cold=cargoWords('cold');
+    if(oversize&&!sectionEnabled(doc,'special')&&!doc.containers.some(row=>/^(?:FR|OT超高)/.test(resolveContainerCargoType(row.cargoType)?.value||''))){
+      add('oversize-words','containers',`原文「${oversize}」提到超限，但箱型和货类都不是超限选项，请核对。`,'warning');
+      issues.at(-1).english=`“${oversize}” speaks of oversize cargo, but neither the container nor its cargo type is an oversize one.`;
+    }
+    if(cold&&doc.cargo.reeferMode!=='NOR'&&!operatingReefer(doc)&&!boxTypes.some(type=>/(?:RF|HR|RH)$/.test(type))){
+      add('reefer-words','cargo.type',`原文「${cold}」提到冷冻或冷藏，但本票不是冷柜，请核对。`,'warning');
+      issues.at(-1).english=`“${cold}” speaks of chilled or frozen cargo, but this booking has no reefer container.`;
+    }
     for(const conflict of doc.conflicts||[]){
+      const question=questionText(doc,conflict);
+      if(question){add('conflict',conflict.path,question[0]);issues.at(-1).english=question[1];continue;}
       const scoped=conflict.path==='cargo.reeferMode'&&String(conflict.source).startsWith('仅部分箱行注明冻代干');
-      add('conflict',conflict.path,scoped?conflict.source+'，请核对整票冷柜运行方式。':'来源冲突：'+conflict.previous+' / '+conflict.next);
+      if(scoped){add('conflict',conflict.path,conflict.source+'，请核对整票冷柜运行方式。');continue;}
+      const [name]=fieldName(conflict.path),sides=[conflict.previous,conflict.next].map(value=>sideText(conflict.path,value)).join(' / ');
+      add('conflict',conflict.path,(name?name+' · ':'')+'来源冲突：'+sides);
+      issues.at(-1).english='Sources differ: '+sides;
     }
     for(const note of doc.notes||[])add(note.startsWith('template-payment:')?'template-payment':'source-note','fields.payType',note,'warning');
     const visiblePOR=context?.defaults?.por||context?.defaults?.['routing.providedPOR']||context?.por||'';
@@ -1421,6 +1727,7 @@
   api.specialRequired=Object.freeze([...specialRequired]);
   api.completeVesselVoyage=completeVesselVoyage;
   api.packageUnit=packageUnit;
+  Object.assign(api,{add,askNumber,askDangerous,labelledField,isFieldEvidence,noteUnused,chooseReadings,checkBoxWeight});
   api.hasTransferPlaceholder=hasTransferPlaceholder;
   api.isTransferSailing=isTransferSailing;
   api.isDomesticFeederRow=isDomesticFeederRow;

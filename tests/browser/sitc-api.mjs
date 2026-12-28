@@ -116,6 +116,7 @@ try {
   await choose('SITC SHUNDE 2701N');
   assert.deepEqual([await get('Review-shipper').inputValue(), await get('Review-grossWeight').inputValue()], ['ACME EXPORT CO LTD', '12000']);
   assert.equal(await get('AssistantSubmit').isDisabled(), true);
+  assert.equal(await page.locator('.assistant-question, .assistant-unused').count(), 0);
   await capture('sitc-api-review');
   assert.equal(site.sent('saveWithChild').length, 0);
   await get('AssistantConfirm').check();
@@ -203,6 +204,40 @@ try {
   await get('AssistantReceipt').getByText('EGBK2701004').first().waitFor();
   const { status, eta, webBkRoutingComs: legs } = site.sent('saveWithChild')[3].body;
   assert.deepEqual([status, eta.slice(0, 10), ...legs.map(leg => leg.eta.slice(0, 10))], [11, day(18), day(15), day(20)]);
+
+  // The letter can be read in two ways, contradicts itself and says more than the form holds. A person settles each point where it
+  // stands, in the field or in the list above, before anything is sent.
+  await search(letter({ Commodity: 'TEAK CHAIRS', 'Gross Weight': '18.000 KGS' }) + '\nGross Weight: 20000\n\nVolume: 2x40HC\nContract No: TS-DEMO-1\nTELEX RELEASE');
+  await choose('SITC SHUNDE 2703N');
+  const notes = page.locator('.assistant-question'), listed = get('AssistantPending').locator('.assistant-choice');
+  assert.deepEqual([await notes.count(), await listed.count()], [2, 2]);
+  const doubts = /总毛重 KG：原文「18\.000 KGS」可能是 18000，也可能是 18。.*来源冲突：18\.000 KGS \/ 20000/;
+  assert.match(await notes.first().innerText(), doubts);
+  assert.match(await get('AssistantPending').innerText(), doubts);
+  assert.ok((await get('Review-grossWeight').getAttribute('aria-describedby')).split(' ').includes(await notes.first().getAttribute('id')));
+  assert.deepEqual(await page.locator('.assistant-unused li span').allTextContents(), ['Contract No: TS-DEMO-1', 'TELEX RELEASE']);
+  await notes.first().scrollIntoViewIfNeeded();
+  await capture('sitc-api-questions');
+  await page.setViewportSize({ width: 390, height: 920 });
+  await capture('sitc-api-questions-390');
+  assert.deepEqual(await page.locator('#officialAssistantForm, .assistant-question, .assistant-unused, .official-review-section')
+    .evaluateAll(boxes => boxes.filter(box => box.scrollWidth > box.clientWidth + 1).map(box => box.className)), []);
+  await page.setViewportSize({ width: 1360, height: 920 });
+  // The right number of containers answers the question about them. The weight is right as it stands.
+  await page.locator('[data-container-field=quantity]').fill('2');
+  assert.deepEqual([await notes.count(), await listed.count()], [1, 1]);
+  await notes.getByRole('button', { name: '已核对，保留当前值' }).click();
+  assert.deepEqual([await notes.count(), await listed.count()], [0, 0]);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.path), 'fields.grossWeight');
+  assert.equal(await get('AssistantConfirm').isDisabled(), true);
+  await get('AssistantSave').click();
+  await get('AssistantSave').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('.assistant-unused li').count(), 2);
+  await get('AssistantConfirm').check();
+  await get('AssistantSubmit').click();
+  await get('AssistantReceipt').getByText('EGBK2701005').first().waitFor();
+  const { cargoGrossWeight, webBkPreContainerComs: boxes } = site.sent('saveWithChild')[4].body;
+  assert.deepEqual([cargoGrossWeight, boxes.map(box => [box.containerType, box.quantity])], [18000, [['40HC', 2]]]);
   assert.deepEqual(errors, []);
   console.log('Booking over SITC endpoints passed.');
 } catch (error) {

@@ -8,6 +8,7 @@
   const MAX_PDF_PAGES = 150;
   const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
   const issue = (code, message, level = 'warning') => ({code, path: 'source', level, phase: 'data', message});
+  const cellText = require('./cell-text.cjs');
   const thaiMaterials = () => typeof module === 'object' && module.exports ? require('./thai-materials.cjs') : root.ThaiMaterials;
   const getCore = () => {
     const core = typeof module === 'object' && module.exports ? require('./runtime.cjs').core : root.ShipmentCore;
@@ -195,23 +196,28 @@
     return /^(?:DRY|REEFER|DG|DANGEROUS\s+GOODS|TRANSSHIPMENT|TRANSIT|SPECIAL|NOR|NON[\s-]+OPERATING[\s-]+REEFER|冻代干(?:订舱)?|特种箱|普柜|冷柜|危险品|中转)$/i.test(value) ? value : '';
   };
 
-  function safeParagraphs(items) {
-    const result = []; let credentialBlock = false;
+  function noteCredentials(places, warnings) {
+    if (places.length) warnings.push(issue('CREDENTIALS_SKIPPED', `${places.slice(0, 3).join('、')}${places.length > 3 ? ' 等处' : ''} 提到账号、密码或登录，这些内容和紧接的几行没有读取，请对照原件核对。`));
+  }
+
+  function safeParagraphs(items, warnings) {
+    const result = [], places = []; let credentialBlock = false;
     for (const item of items) {
-      if (credential.test(item.text)) { credentialBlock = true; continue; }
+      if (credential.test(item.text)) { credentialBlock = true; places.push(item.locator); continue; }
       if (credentialBlock) {
         if (!headingType(item.text) && !isBusinessStart(item.text)) continue;
         credentialBlock = false;
       }
       result.push(item);
     }
+    noteCredentials(places, warnings);
     return result;
   }
 
   function splitShipments(items) {
     const groups = [];
     let current = [], hasPol = false, hasPod = false, pendingHeading = -1;
-    for (const item of safeParagraphs(items)) {
+    for (const item of items) {
       if (headingType(item.text)) {
         if ((hasPol || hasPod) && pendingHeading < 0) pendingHeading = current.length;
         current.push(item);
@@ -242,13 +248,13 @@
   function attachEvidence(document, rows, source) {
     document.evidence ||= {};
     const normalized = value => String(value).replace(/\s+/g, ' ').trim().toLowerCase();
+    const rowWith = raw => raw && rows.find(row => normalized(row.text).includes(raw));
     for (const records of Object.values(document.evidence)) if (Array.isArray(records)) {
       for (const record of records) {
-        const raw = normalized(record.raw);
         const line = /^line (\d+)$/.exec(record.locator);
         const found = (line && rows[Number(line[1])-1]) ||
           rows.find(row => row.ref && (record.locator === row.ref || record.locator?.endsWith('!' + row.ref))) ||
-          rows.find(row => raw && normalized(row.text).includes(raw));
+          rowWith(normalized(record.raw));
         record.source = source; if (found) record.locator = found.locator;
       }
     }
@@ -256,11 +262,52 @@
     return document;
   }
 
+  // The number format of every cell style in a workbook.
+  async function cellFormats(zip, relations) {
+    const part = descendants(relations, 'Relationship').find(node => /\/styles$/.test(node.attrs.Type));
+    const sheet = children(part && await zip.xml(resolvePart('xl/workbook.xml', part.attrs.Target)) || {}, 'styleSheet')[0] || {};
+    const list = (name, item) => children(children(sheet, name)[0] || {}, item);
+    const own = new Map(list('numFmts', 'numFmt').map(node => [node.attrs.numFmtId, node.attrs.formatCode]));
+    return list('cellXfs', 'xf').map(node => own.get(node.attrs.numFmtId) ?? cellText.builtIn(node.attrs.numFmtId));
+  }
+
+  // A cell as the sheet shows it. An error such as #N/A says nothing.
+  function cellValue(kind, raw, format, date1904) {
+    if (!raw.trim() || kind === 'e') return '';
+    if (kind === 'b') return raw === '1' ? 'TRUE' : 'FALSE';
+    return kind === 'n' ? cellText.numberText(raw, format, date1904) : raw;
+  }
+
+  const referenceSheet = /^(?:code\s*reference|字典|reference)$/i;
+  // Names the visible sheets that were not read, each by its first cells.
+  function noteSheets(documents, sheets, options) {
+    const others = sheets.filter(({name, cells}) => cells.length && !referenceSheet.test(name.trim()));
+    const rows = others.map(({name, cells}) => ({unused: true,
+      raw: cells.slice(0, 8).map(cell => cell.value.trim()).join(' | ') + (cells.length > 8 ? ' …' : ''), meta: {source: options.name, locator: name}}));
+    const declared = others.map(sheet => declaredGoods(sheet, options)).find(Boolean);
+    for (const document of documents) {
+      getCore().noteUnused(document, rows);
+      if (declared) getCore().askDangerous(document, declared);
+    }
+    return documents;
+  }
+  // The dangerous goods that a sheet beside the booking lists. A blank form lists none.
+  function declaredGoods({name, cells}, options) {
+    let row;
+    try { row = readDgSheet(cells, name, options)?.cargo.dg[0]; }
+    catch (_) { return cells.some(cell => /^(?:UN\s*)?\d{4}$/i.test(cell.value.trim())) ? name : ''; }
+    const number = row && declarationKey(row);
+    return row ? [name, number && 'UN ' + number, row.imoClass && 'CLASS ' + row.imoClass].filter(Boolean).join(' · ') : '';
+  }
+
   async function readXlsx(zip, options, dgOnly=false) {
     const workbook = await zip.xml('xl/workbook.xml', true), relations = await zip.xml('xl/_rels/workbook.xml.rels', true);
     const stringsXml = await zip.xml('xl/sharedStrings.xml'), strings = stringsXml ? descendants(stringsXml, 'si').map(richText) : [];
     const relationships = new Map(descendants(relations, 'Relationship').map(node => [node.attrs.Id, node]));
-    const documents = [], warnings = [], supplements = []; let ignored = 0;
+    const documents = [], warnings = [], supplements = [], unread = [], credentials = []; let ignored = 0, formats = [];
+    const date1904 = /^(?:1|true)$/.test(descendants(workbook, 'workbookPr')[0]?.attrs.date1904);
+    try { formats = await cellFormats(zip, relations); }
+    catch (_) { warnings.push(issue('CELL_FORMATS_NOT_READ', 'Excel 的单元格格式无法读取，日期和编号可能与表格显示的不同，请对照原件核对。')); }
     for (const sheet of descendants(workbook, 'sheet')) {
       const relationship = relationships.get(localAttr(sheet, 'id'));
       if (!relationship || relationship.attrs.TargetMode === 'External') { warnings.push(issue('EXTERNAL_SHEET_IGNORED', '工作表含外部来源或缺少关系，已跳过。')); continue; }
@@ -272,20 +319,23 @@
         if (!/^[A-Z]{1,3}[1-9]\d{0,6}$/.test(ref)) throw Error('Excel 单元格坐标无效。');
         const valueNode = children(cell, 'v')[0], raw = valueNode ? contents(valueNode) : '';
         if (children(cell, 'f').length) { formulas++; if (!valueNode) noCachedValue++; }
-        let value = cell.attrs.t === 'inlineStr' ? richText(cell) : raw;
-        if (cell.attrs.t === 's') {
+        const kind = cell.attrs.t || 'n', locator = `${sheet.attrs.name}!${ref}`;
+        let value = kind === 'inlineStr' ? richText(cell) : cellValue(kind, raw, formats[cell.attrs.s || 0], date1904);
+        if (kind === 's') {
           if (!/^\d+$/.test(raw) || Number(raw) >= strings.length) throw Error('Excel 共享文字索引损坏。');
           value = strings[Number(raw)];
         }
-        if (value.trim() && !credential.test(value)) cells.push({ref, value, source: options.name, locator: `${sheet.attrs.name}!${ref}`});
+        if (credential.test(value)) credentials.push(locator);
+        else if (value.trim()) cells.push({ref, value, exact: kind === 'n', source: options.name, locator});
         if (cells.length > MAX_CELLS) throw Error('单个工作表超过 20000 个非空单元格，请拆分文件。');
       }
-      if (sheet.attrs.state !== 'hidden' && sheet.attrs.state !== 'veryHidden') {
+      const visible = sheet.attrs.state !== 'hidden' && sheet.attrs.state !== 'veryHidden';
+      if (visible) {
         const supplement = thaiMaterials()?.dgSheet(cells,sheet.attrs.name,options,'xlsx');
         if (supplement) {supplements.push(supplement); continue;}
       }
       if (dgOnly) {
-        if (sheet.attrs.state==='hidden'||sheet.attrs.state==='veryHidden') continue;
+        if (!visible) continue;
         const declaration=readDgSheet(cells,sheet.attrs.name,options);
         if(declaration){
           documents.push(declaration);
@@ -295,20 +345,22 @@
       }
       const values = cells.map(cell => cell.value.trim());
       const booking = values.some(value => /^POL\b|^Port of Loading\b/i.test(value)) && values.some(value => /^POD\b|^Port of Discharge\b/i.test(value));
-      if (!booking) { ignored++; continue; }
+      if (!booking) { ignored++; if (visible) unread.push({name: sheet.attrs.name, cells}); continue; }
       if (formulas) warnings.push(issue('FORMULA_CACHE_ONLY', `工作表 ${sheet.attrs.name} 的 ${formulas} 个公式仅读取已有缓存值，不执行公式；${noCachedValue} 个无缓存值。`));
       const worksheetMerges = descendants(xml, 'mergeCell').map(cell => cell.attrs.ref);
       const document = getCore().parseCells(cells, {...options, worksheetMerges});
       documents.push(attachEvidence(document, cells.map(cell => ({...cell, text: cell.value})), options.name));
     }
+    noteCredentials(credentials, warnings);
     if (supplements.length && (!documents.length || supplements.some(form => !form.empty))) {
       if (documents.length) throw Error('同一文件含多份泰国申报材料，无法核实同票归属，请按票拆分文件。');
-      return thaiMaterials().combineDeclarations(supplements);
+      const result = thaiMaterials().combineDeclarations(supplements);
+      return {...result, documents: noteSheets(result.documents, unread, options)};
     }
     if (!documents.length) throw Error(dgOnly?'Excel 中未找到可导入的危险品明细。':'Excel 中未发现包含 POL 和 POD 标签的订舱工作表。');
     if (ignored) warnings.push(issue('REFERENCE_SHEETS_SKIPPED', `已跳过 ${ignored} 个字典或非订舱工作表。`, 'info'));
     if ([...zip.files.keys()].some(name => /(?:externalLinks\/|vbaProject\.bin$)/i.test(name))) warnings.push(issue('ACTIVE_CONTENT_IGNORED', '宏和外部链接均未执行或加载。', 'info'));
-    return {documents, warnings, source: {name: options.name, type: 'xlsx'}};
+    return {documents: noteSheets(documents, unread, options), warnings, source: {name: options.name, type: 'xlsx'}};
   }
 
   const routeKeys=['pol','pod','vessel','shipper','consignee'];
@@ -326,7 +378,7 @@
   const declarationKey=row=>/^(?:UN\s*)?(\d{4})$/i.exec(normalize(row.unNo))?.[1]||'';
 
   function readDgSheet(cells,sheetName,options) {
-    if(/^(?:code\s*reference|字典|reference)$/i.test(sheetName.trim()))return null;
+    if(referenceSheet.test(sheetName.trim()))return null;
     const core=getCore(),source=options.name,byRow=new Map();
     for(const cell of cells){
       if(credential.test(cell.value))continue;
@@ -360,11 +412,17 @@
       return routeKeys.includes(key)?[[column,key]]:[];
     });
     document.cargo.dg=[];
+    const known=new Set([...fields,...scopeFields].map(([column])=>column));
+    core.noteUnused(document,[...lines[headers]].flatMap(([column,cell])=>{
+      const values=known.has(column)?[]:lines.slice(headers+1).map(line=>line.get(column)?.value.trim()).filter(Boolean);
+      if(values.every((value,i)=>value===String(i+1)))return [];
+      return [{unused:true,raw:cell.value.trim().replace(/[:：]$/,'')+': '+values.slice(0,4).join(' / ')+(values.length>4?' …':''),meta:{source,locator:cell.locator}}];
+    }));
     for(const line of lines.slice(headers+1)){
       if(isDgHeader(line))throw Error('同一危险品 Excel 含多个明细区，请按票拆分后导入。');
       const pairs=fields.flatMap(([column,field,label])=>{
         const cell=line.get(column);
-        return cell?.value.trim()?[{text:label.replace(/[:：]\s*$/,'')+': '+cell.value.replace(/\r?\n/g,' '),locator:cell.locator,field,raw:cell.value}]:[];
+        return cell?.value.trim()?[{text:label.replace(/[:：]\s*$/,'')+': '+cell.value.replace(/\r?\n/g,' '),locator:cell.locator,field,raw:cell.value,exact:cell.exact}]:[];
       });
       if(!pairs.length)continue;
       // A footnote in the first column can contain a number without being a declaration.
@@ -378,7 +436,7 @@
           throw Error('同一危险品 Excel 含多票资料，请按票拆分后导入。');
         document.fields[key]=next;
       }
-      const parsed=attachEvidence(core.parseText(pairs.map(pair=>pair.text).join('\n'),options),pairs,source);
+      const parsed=attachEvidence(core.parseText(pairs.map(pair=>pair.text).join('\n'),{...options,exact:pairs.map(pair=>pair.exact)}),pairs,source);
       const index=document.cargo.dg.length,row=parsed.cargo.dg[0];
       if(!detailHasData(row))continue;
       document.cargo.dg.push(row);
@@ -387,6 +445,8 @@
         if(path.startsWith('cargo.dg.0.'))document.evidence[path.replace('cargo.dg.0.','cargo.dg.'+index+'.')]=evidence.map(entry=>
           original.has(entry.locator)?{...entry,raw:core.sanitizeText(original.get(entry.locator))}:entry);
       }
+      for(const conflict of parsed.conflicts)if(conflict.path.startsWith('cargo.dg.0.'))
+        document.conflicts.push({...conflict,path:conflict.path.replace('cargo.dg.0.','cargo.dg.'+index+'.')});
     }
     return document.cargo.dg.length?document:null;
   }
@@ -442,6 +502,7 @@
     for(const [path,entries] of Object.entries(parsed.evidence)){
       if(detailPath(path)&&!mapPath(path).includes('.undefined.'))incoming.evidence[mapPath(path)]=entries;
     }
+    if(parsed.evidence.unused)incoming.evidence.unused=parsed.evidence.unused;
     incoming.conflicts=parsed.conflicts.filter(item=>detailPath(item.path)&&!mapPath(item.path).includes('.undefined.')).map(item=>({...item,path:mapPath(item.path)}));
     const nextDocument=core.mergeDocument(current,incoming);
     nextDocument.cargo.sections ||= {};
@@ -462,15 +523,18 @@
     return node.children.map(paragraphText).join('');
   }
 
-  function documentsFromParagraphs(paragraphs, options) {
-    const groups = splitShipments(paragraphs);
-    if (!groups.length && options.allowSupplement) {
-      const rows = safeParagraphs(paragraphs);
-      const supplement = getCore().parseText(rows.map(row => row.text).join('\n'), options);
-      if (Object.keys(supplement.evidence).length) return [attachEvidence(supplement, rows, options.name)];
+  function documentsFromParagraphs(paragraphs, options, warnings) {
+    const core = getCore(), all = safeParagraphs(paragraphs, warnings), groups = splitShipments(all);
+    const read = rows => attachEvidence(core.parseText(rows.map(row => row.text).join('\n'), options), rows, options.name);
+    // One booking is read whole, because customers often write the shipper and the consignee above the ports.
+    if (groups.length === 1 || !groups.length && options.allowSupplement) {
+      const document = read(all);
+      if (groups.length || Object.keys(document.evidence).some(core.isFieldEvidence)) return [document];
     }
     if (!groups.length) throw Error('未发现可靠的订舱资料分界，请提供含 POL/POD 标签的业务资料。');
-    return groups.map(rows => attachEvidence(getCore().parseText(rows.map(row => row.text).join('\n'), options), rows, options.name));
+    const taken = new Set(groups.flat());
+    const above = all.filter(row => !taken.has(row)).map(({text, locator}) => ({unused: true, raw: text, meta: {source: options.name, locator}}));
+    return groups.map(rows => core.noteUnused(read(rows), above));
   }
 
   function wordBlocks(body, positions) {
@@ -515,7 +579,7 @@
       const supplement = thaiMaterials()?.specialForm(paragraphs.map(row => row.text),tables,options,'docx');
       if (supplement) {supplement.warnings.push(...warnings); return supplement;}
     }
-    return {documents: documentsFromParagraphs(wordBlocks(body, positions), options), warnings, source: {name: options.name, type: 'docx', paragraphCount: paragraphs.length, tableCount, imageCount}};
+    return {documents: documentsFromParagraphs(wordBlocks(body, positions), options, warnings), warnings, source: {name: options.name, type: 'docx', paragraphCount: paragraphs.length, tableCount, imageCount}};
   }
 
   function pdfRows(items, page, transform) {
@@ -530,13 +594,13 @@
       if (last && Math.abs(chunk.y - last.y) <= tolerance) last.chunks.push(chunk);
       else lines.push({y: chunk.y, chunks: [chunk]});
     }
-    const fieldFor = getCore().fieldFor;
+    const {labelledField} = getCore();
     return lines.map(({chunks}, index) => {
       let text = '', end = -Infinity;
       for (const chunk of chunks.sort((left, right) => left.x - right.x)) {
         const gap = chunk.x - end;
         if (!text) text = chunk.text;
-        else if (gap >= 5 && fieldFor(text) && !/[:：=＝]\s*$/.test(text) && !/^[:：=＝]/.test(chunk.text.trimStart())) text = text.trimEnd() + ': ' + chunk.text.trimStart();
+        else if (gap >= 5 && labelledField(text, chunk.text) && !/[:：=＝]\s*$/.test(text) && !/^[:：=＝]/.test(chunk.text.trimStart())) text = text.trimEnd() + ': ' + chunk.text.trimStart();
         else text += (gap > 1.5 && !/\s$/.test(text) && !/^[\s:：,.;)]/.test(chunk.text) ? ' ' : '') + chunk.text;
         end = Math.max(end, chunk.x + chunk.width);
       }
@@ -581,7 +645,7 @@
       }
       if (!paragraphs.length) throw Error('PDF 没有可提取的文字，请先 OCR 或从原文档导出可选中文本的 PDF。');
       const warnings = emptyPages.length ? [issue('PDF_NO_TEXT_PAGES', `PDF 第 ${emptyPages.join('、')} 页无可提取的文字。若为扫描页，请先 OCR 并核对资料。`)] : [];
-      return {documents: documentsFromParagraphs(paragraphs, options), warnings,
+      return {documents: documentsFromParagraphs(paragraphs, options, warnings), warnings,
         source: {name: options.name, type: 'pdf', pageCount: pdf.numPages}};
     } finally {
       await task.destroy();
@@ -598,19 +662,23 @@
     if (type === 'pdf') return readPdf(input, options);
     if (type === 'doc') return thaiMaterials().readLegacy(input, options, type);
     if (type === 'xls') {
-      return thaiMaterials().readLegacy(input, options, type, (cells, sheetName) => {
+      const unread = [];
+      const result = thaiMaterials().readLegacy(input, options, type, (cells, sheetName) => {
         const core = getCore();
         const hasPort = cells.some(cell => ['fields.pol', 'fields.pod'].includes(core.fieldFor(cell.value)));
-        if (!hasPort) return null;
+        if (!hasPort) { unread.push({name: sheetName, cells}); return null; }
         return core.parseCells(cells, { ...options, source: `${name} · ${sheetName}` });
       });
+      noteSheets(result.documents, unread, options);
+      return result;
     }
     if (type === 'txt') {
       const text = decodeBytes(input);
       if (text.includes('\0')) throw Error('文本文件含二进制数据，请检查文件格式。');
       const paragraphs = text.split(/\r?\n/).map((line, i) => ({text: line.trim(), locator: `文本行 ${i + 1}`})).filter(row => row.text);
       if (paragraphs.length > 20000) throw Error('文本超过 20000 行，请拆分文件。');
-      return {documents: documentsFromParagraphs(paragraphs, options), warnings: [], source: {name, type}};
+      const warnings = [];
+      return {documents: documentsFromParagraphs(paragraphs, options, warnings), warnings, source: {name, type}};
     }
     const zip = zipDirectory(input);
     return type === 'xlsx' ? readXlsx(zip, options) : readDocx(zip, options);

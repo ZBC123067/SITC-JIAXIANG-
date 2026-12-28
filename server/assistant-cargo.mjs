@@ -55,19 +55,33 @@ export function saveEvidence(doc, path, value) {
   if (path.startsWith('fields.') && doc.defaultedFields) delete doc.defaultedFields[path.slice(7)];
 }
 
+// Open questions about rows that moved up because a row above them was removed. Those of the removed row end with it.
+function movedQuestions(asked, before, after, at) {
+  return asked.flatMap(item => {
+    const index = before.findIndex((_, i) => item.path.startsWith(at(i)));
+    if (index < 0) return [];
+    const name = item.path.slice(at(index).length), old = before[index];
+    const alike = row => Object.keys(old).filter(key => old[key] === row[key]).length;
+    const [next] = after.map((row, i) => ({ row, i })).filter(({ row, i }) => i <= index && row[name] === old[name])
+      .sort((a, b) => alike(b.row) - alike(a.row));
+    return next ? [{ ...item, path: at(next.i) + name }] : [];
+  });
+}
+
 export function editCargo(doc, input, readText, resolved = []) {
   if (!record(input) || !record(input.groups) || !['DRY', 'REEFER', 'DG', 'SPECIAL'].includes(input.type) ||
       !['OPERATING', 'NOR'].includes(input.reeferMode) || (input.reeferMode === 'NOR' && input.type !== 'REEFER')) {
     invalid('请核对货物属性和冷柜运行方式。');
   }
   const cargo = doc.cargo ||= structuredClone(core.emptyDocument().cargo);
-  const old = reviewCargo(doc);
+  const old = reviewCargo(doc), changed = [];
   for (const name of ['type', 'reeferMode']) {
     if (old[name] !== input[name] || resolved.includes('cargo.' + name)) saveEvidence(doc, 'cargo.' + name, input[name]);
     cargo[name] = input[name];
   }
   delete cargo.typeOrigin;
   cargo.sections ||= {};
+  doc.conflicts ||= [];
   for (const [key, definition] of Object.entries(groups)) {
     const group = input.groups[key];
     if (!record(group) || typeof group.enabled !== 'boolean' || !Array.isArray(group.rows) || group.rows.length > 50) {
@@ -79,18 +93,21 @@ export function editCargo(doc, input, readText, resolved = []) {
     }
     cargo.sections[key] = enabled;
     if (!enabled) continue; // Preserve inactive source rows for deliberate reactivation.
-    const priorRows = key === 'reefer' ? [cargo.reefer, ...(cargo.extraReefers || [])] : cargo[key];
+    const priorRows = (key === 'reefer' ? [cargo.reefer, ...(cargo.extraReefers || [])] : cargo[key]) || [];
+    const at = index => key !== 'reefer' ? `cargo.${key}.${index}.` : index ? `cargo.extraReefers.${index - 1}.` : 'cargo.reefer.';
+    const settle = (path, name, raw) => name === 'equipmentType' || name === 'containerType' ? core.normalizeContainerType(raw)
+      : options.resolve(path, raw)?.value || raw;
+    const asked = doc.conflicts.filter(item => !resolved.includes(item.path));
     const rows = group.rows.map((values, index) => {
       if (!record(values)) invalid('请核对' + definition.name[0] + '明细。');
-      const previous = priorRows?.[index] || {};
+      const previous = priorRows[index] || {};
       const row = {};
-      const prefix = key === 'reefer' ? (index === 0 ? 'cargo.reefer.' : 'cargo.extraReefers.' + (index - 1) + '.') : 'cargo.' + key + '.' + index + '.';
       for (const name of Object.keys(definition.fields)) {
-        const path = prefix + name;
-        const raw = readText(values[name], 2000);
-        row[name] = options.resolve(path, raw)?.value || raw;
-        if (name === 'equipmentType' || name === 'containerType') row[name] = core.normalizeContainerType(raw);
-        if (text(previous[name], 2000) !== row[name] || resolved.includes(path)) saveEvidence(doc, path, row[name]);
+        const path = at(index) + name;
+        row[name] = settle(path, name, readText(values[name], 2000));
+        const edited = text(previous[name], 2000) !== row[name];
+        if (edited || resolved.includes(path)) saveEvidence(doc, path, row[name]);
+        if (edited) changed.push([path, row[name]]);
       }
       // Keep original importer evidence only for the same source row.
       if (key === 'reefer') return { ...previous, ...row, ventilationMode: '', ventilationUnit: '' };
@@ -98,14 +115,20 @@ export function editCargo(doc, input, readText, resolved = []) {
       if (key === 'special' && previous.containerNo && previous.containerNo === row.containerNo) return { ...previous, ...row };
       return row;
     });
+    if (rows.length < priorRows.length) {
+      const before = priorRows.map((row, index) => Object.fromEntries(Object.keys(definition.fields)
+        .map(name => [name, settle(at(index) + name, name, text(row?.[name], 2000))])));
+      doc.conflicts = [...doc.conflicts.filter(item => !before.some((_, index) => item.path.startsWith(at(index)))),
+        ...movedQuestions(asked, before, rows, at)];
+    }
     if (key === 'reefer') {
       cargo.reefer = rows[0] || structuredClone(core.emptyDocument().cargo.reefer);
       cargo.extraReefers = rows.slice(1);
     } else cargo[key] = rows;
   }
-  doc.conflicts ||= [];
   doc.notes ||= [];
   doc.evidence ||= {};
+  for (const [path, value] of changed) core.askNumber(doc, path, value);
   core.applyCargoClassification(doc);
 }
 

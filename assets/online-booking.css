@@ -1191,7 +1191,9 @@
   overflow-wrap: anywhere;
 }
 .assistant-inline:hover, .assistant-inline:focus-visible { text-decoration: underline; }
-.assistant-sources {
+.assistant-sources,
+.assistant-unused {
+  margin-bottom: 12px;
   border: 1px solid var(--line);
   border-radius: 12px;
   padding-inline: 14px;
@@ -1199,7 +1201,24 @@
   line-height: var(--leading-body);
   overflow-wrap: anywhere;
 }
-.assistant-sources summary { padding-block: 12px; cursor: pointer; font-weight: var(--weight-semibold); }
+.assistant-sources summary,
+.assistant-unused summary { padding-block: 12px; cursor: pointer; font-weight: var(--weight-semibold); }
+.assistant-unused { background: var(--surface); }
+.assistant-unused p { margin: 0 0 8px; }
+.assistant-unused ul { margin: 0; padding: 0; list-style: none; }
+.assistant-unused li {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 4px 12px;
+  padding-block: 10px;
+  border-top: 1px solid var(--line);
+}
+.assistant-unused small { color: var(--muted); font-size: var(--text-note); }
+.assistant-unused ul + p { padding-block: 8px; }
+.assistant-question { display: grid; gap: 8px; justify-items: start; margin-top: 6px; }
+.assistant-question p { margin: 0; overflow-wrap: anywhere; }
+.official-review-container .assistant-question { grid-column: 1 / -1; margin-top: 0; }
+@media (max-width: 600px) { .assistant-unused li { grid-template-columns: minmax(0, 1fr); } }
 .assistant-sources > div {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
@@ -1209,7 +1228,8 @@
 }
 .assistant-sources .assistant-inline { min-height: 44px; }
 .assistant-sources span { padding-block: 8px; }
-.assistant-choice { margin-inline-start: 12px; font-weight: var(--weight-semibold); }
+.assistant-choice { font-weight: var(--weight-semibold); }
+.official-assistant-pending .assistant-inline { margin-inline-end: 12px; vertical-align: top; }
 #officialAssistantCopyPending { font-size: var(--text-label); min-height: 40px; font-weight: var(--weight-semibold); }
 #officialAssistantCopyStatus { font-size: var(--text-note); padding-inline: 8px; }
 #officialAssistantCopyStatus textarea { width: 100%; min-height: 86px; }

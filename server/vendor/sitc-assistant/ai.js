@@ -128,9 +128,13 @@
       }
       const previous=Core.getPath(proposal,path);
       if(previous&&previous!==supported.value)proposal.conflicts.push({path,previous,next:supported.value,source:'ai-suggestion'});
-      else Core.setPath(proposal,path,supported.value);
+      else {
+        Core.setPath(proposal,path,supported.value);
+        for(const figure of raw.match(/\d(?:[\d.,]*\d)?/g)||[])Core.askNumber(proposal,path,figure,supported.value);
+      }
       (proposal.evidence[path]||=[]).push({raw,source:'ai-suggestion',locator:`characters ${text.indexOf(raw)}–${text.indexOf(raw)+raw.length}`});
     }
+    Core.chooseReadings(proposal);
     // The website previews supported suggestions against the actual imported material before applying them.
     return {document:Core.mergeDocument(local,proposal),proposal,warnings};
   }

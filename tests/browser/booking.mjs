@@ -29,6 +29,7 @@ const sailing = { vessel: 'SITC SAMPLE', voyage: '2901N', origin: 'THBKK', desti
   etd, eta: '2029-01-15', id: randomUUID(), mode: 'direct', bookable: true, availability: 'space' };
 const snapshot = { prepared: true, booking: { vessel: sailing.vessel, etd, pol: 'THBKK', pod: 'CNXMN' },
   sources: { 'fields.shipper': [{ source: '托书.xlsx', locator: 'B11' }], 'fields.commodity': [{ source: 'cargo.txt', locator: 'line 3' }] },
+  unused: { rows: [{ text: 'TELEX RELEASE', source: 'cargo.txt', locator: 'line 9' }, { text: 'X'.repeat(180), source: '托书.xlsx', locator: 'Sheet1!B40' }], total: 5 },
   document: { region: 'TH', fields: { actualShipper: 'TEST', transportTerms: 'CY-CY', payType: 'PREPAID', freeTime: 'FT',
     shipper: 'DEMO TH', consignee: 'DEMO CN', commodity: 'PAPER BOXES', commodityName: 'PAPER', grossWeight: '1800',
     packageType: 'CTN', packageDesc: 'CARTON' }, containers: [{ type: '20GP', quantity: '2', cargoType: 'DRY' }] },
@@ -353,6 +354,10 @@ try {
   assert.deepEqual([calls[0][1].origin, calls[0][1].destination, calls[0][1].startDate], ['THBKK', 'CNXMN', etd]);
   assert.equal(await get('BookingTitle').textContent(), snapshot.booking.vessel);
   assert.ok(await get('AssistantLegs').isHidden());
+  const unused = get('AssistantForm').locator('.assistant-unused');
+  await unused.getByText('客户资料中没有用到的内容 (5)').waitFor();
+  assert.deepEqual(await unused.locator('li').first().locator('span, small').allTextContents(), ['TELEX RELEASE', 'cargo.txt · 第 9 行']);
+  await unused.getByText('另有 3 行未列出，请对照原件核对。').waitFor();
   const sources = get('AssistantForm').locator('.assistant-sources');
   await sources.locator('summary').click();
   await sources.getByText('cargo.txt · 第 3 行').waitFor();

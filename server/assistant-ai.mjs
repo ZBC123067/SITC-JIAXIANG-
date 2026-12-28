@@ -18,6 +18,11 @@ function proposalFor(document, response, key) {
   const warnings = response.warnings.map(item => String(item.message).slice(0, 300)).slice(0, 20);
   const proposal = response.proposal;
   if (!proposal) return { warnings, suggestions };
+  const drop = path => {
+    core.setPath(proposal, path, '');
+    delete proposal.evidence[path];
+    proposal.conflicts = proposal.conflicts.filter(item => item.path !== path);
+  };
   for (const [path, entries] of Object.entries(proposal.evidence || {})) {
     const value = String(core.getPath(proposal, path) ?? '');
     const prior = String(core.getPath(document, path) ?? '');
@@ -28,15 +33,11 @@ function proposalFor(document, response, key) {
     // Immutable test markers and official identifiers may not be influenced by the model.
     if (path === 'fields.testOnly' || path.endsWith('.approvalKey') || value.length > 2000 || !value ||
         Number(rowIndex) >= 20 || /^\s*(?:BKSIT|EGBK)[A-Z0-9-]+/i.test(value)) {
-      core.setPath(proposal, path, '');
-      delete proposal.evidence[path];
+      drop(path);
       continue;
     }
     if (value === prior) continue;
-    if (conflict) {
-      core.setPath(proposal, path, '');
-      delete proposal.evidence[path];
-    }
+    if (conflict) drop(path);
     suggestions.push({ path, value, previous: businessText(prior, key).slice(0, 2000), conflict, evidence: entries.at(-1).raw.slice(0, 1000) });
   }
   if (!suggestions.some(row => !row.conflict)) return { warnings, suggestions };

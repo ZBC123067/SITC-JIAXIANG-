@@ -246,7 +246,18 @@ function checkRouteConflicts(document) {
     clean(mismatch.next, 70) + '），请核对后只导入同一票的资料。');
 }
 
-// Expose locators for editable fields, never the raw source lines or the whole uploaded document.
+// What the material says and no field took, so that a person can decide about it. No other line of the material is shown.
+function reviewUnused(document) {
+  const safe = (value, limit) => clean(materialRuntime.core.sanitizeText(clean(value, limit + 20)), limit);
+  const rows = new Map();
+  for (const row of Array.isArray(document?.evidence?.unused) ? document.evidence.unused : []) {
+    const item = { text: safe(row?.raw, 200), source: safe(row?.source, 160), locator: safe(row?.locator, 160) };
+    if (item.text) rows.set(JSON.stringify(item), item);
+  }
+  return { rows: [...rows.values()].slice(0, 60), total: rows.size };
+}
+
+// Expose locators for editable fields, never the lines they were read from or the whole uploaded document.
 function reviewSources(document) {
   const safe = value => clean(materialRuntime.core.sanitizeText(clean(value, 180)), 160);
   const entries = [];
@@ -760,15 +771,17 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
     if (pendingUpload) issues.push({ code: 'msds-unverified', level: 'error', path: 'attachment',
       message: '本票 MSDS 结果待核实或危险品明细已改变，请核对官网附件窗口，勿重复上传。',
       messageEn: 'Check the original file on SITC. The upload is unconfirmed or the declaration has changed. Do not upload again.' });
-    for (const item of (Array.isArray(reviewed?.pending) ? reviewed.pending : []).slice(0, 50)) {
+    // Nothing is filled in while a question is open, so what SITC's form misses then says nothing about the letter.
+    const open = Boolean(document.conflicts?.length), missing = !open && Array.isArray(reviewed?.pending) ? reviewed.pending : [];
+    for (const item of missing.slice(0, 50)) {
       if (!item?.path || !item.message) continue;
       issues.push({ code: 'site-required', level: 'error', path: clean(item.path, 120), message: clean(item.message, 160) });
     }
-    const refill = Boolean(document.conflicts?.length || selection.skipped?.length || selection.fillFailed ||
+    const refill = Boolean(open || selection.skipped?.length || selection.fillFailed ||
       /回读不一致/.test(reviewed?.error || ''));
     const readyToSubmit = !refill && reviewed?.ok === true && reviewed.readyToSubmit === true && reviewed.beforeSave === true &&
       !issues.some(issue => issue.level === 'error');
-    const pending = [...new Set([...pendingFrom(reviewed), ...(selection.skipped || [])])];
+    const pending = [...new Set([...pendingFrom({ pending: missing }), ...(selection.skipped || [])])];
     if (!readyToSubmit && !pending.length && reviewed?.error) pending.push(clean(reviewed.error, 360));
     const booking = reviewed?.context?.kind === 'NEW_BOOKING'
       ? checkedBooking(reviewed.context, selection.request.route) : selection.output.booking;
@@ -777,7 +790,7 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
       duplicate, readyForRepeat: readyToSubmit && duplicate?.canRepeat === true, refill, issues, catalog: reviewCatalog,
       attachment: { file: selection.attachment, uploaded, pending: pendingUpload, unNos: requiredNumbers(document),
         time: uploaded ? selection.upload.time : undefined },
-      sources: reviewSources(document), document: reviewDocument(document) };
+      sources: reviewSources(document), unused: reviewUnused(document), document: reviewDocument(document) };
     // What SITC's own page would ask in a dialog before it saves. It is shown beside the form and not kept with it.
     const notices = [await sameCargoNotice(selection, submitting), ...dateWarnings(booking),
       ...(Array.isArray(reviewed?.notices) ? reviewed.notices : []).slice(0, 20).map(item => clean(item, 700))].filter(Boolean);
@@ -921,7 +934,9 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
     checkDeclaration(selection, document);
     const customerSchedule = declarationCount ? request.customerSchedule : { etd: clean(incoming.fields.etd) || request.customerSchedule.etd,
       vessel: clean(incoming.fields.vessel) || request.customerSchedule.vessel };
-    const variations = scheduleWarnings(request, customerSchedule);
+    // Questions about the material are listed one by one on the review page, so the general note about them is left out.
+    const notes = [...scheduleWarnings(request, customerSchedule), ...(warnings || []).filter(item => item?.code !== 'MATERIAL_CONFLICT').slice(0, 30)
+      .map(item => clean(typeof item === 'string' ? item : item?.message, 200)).filter(Boolean)];
     // SITC turns the Remark into capitals, and the assistant reads the Remark back exactly.
     if (typeof document.fields.remark === 'string') document.fields.remark = document.fields.remark.toUpperCase();
     const next = { ...request, document, customerSchedule, fillCustomerText: true };
@@ -930,7 +945,7 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
     // Expose both source values for review. No conflicting material is filled
     // until the operator has selected the correct values and saved the edit.
     if (document.conflicts?.length) {
-      selection.output = { ...output, readyToSubmit: false, warnings: variations };
+      selection.output = { ...output, readyToSubmit: false, warnings: notes };
       return reviewForm(selection);
     }
     const filled = await invoke('fill', next);
@@ -942,8 +957,7 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
     selection.fillFailed = false;
     selection.skipped = pendingFrom({ pending: filled.skipped });
     selection.output = { ...output, booking: checkedBooking(filled.context, selection.request.route), filledCount: filled.filledCount || 0,
-      pending: pendingFrom(filled), readyToSubmit: false, warnings: [...variations, ...(warnings || []).slice(0, 30)
-        .map(item => clean(typeof item === 'string' ? item : item?.message, 200)).filter(Boolean)],
+      pending: pendingFrom(filled), readyToSubmit: false, warnings: notes,
       fileNames: (fileNames || []).slice(0, 10).map(name => clean(name, 160)).filter(Boolean) };
     if (!headless) await page.bringToFront();
     return reviewForm(selection);
@@ -1573,15 +1587,20 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
         throw new AssistantBrowserError(422, 'assistant-edit-invalid', '订舱资料格式有误，请检查后重试。');
       }
       const document = structuredClone(selection.request.document);
+      document.conflicts ||= [];
+      document.containers ||= [];
+      const boxes = () => JSON.stringify(document.containers.map(row => [sitcEquipmentType(row.type), String(row.quantity ?? '')]));
+      const boxesBefore = boxes(), weightBefore = document.fields.grossWeight;
       if (!Array.isArray(resolved) || resolved.length > 100) throw new AssistantBrowserError(422, 'assistant-edit-invalid', '请逐项核对冲突资料。');
       for (const key of reviewFieldKeys) {
         if (!(key in fields)) continue;
         const value = editedText(fields[key], 4000);
         const next = key === 'packageType' ? sitcPackageCode(value)
           : key === 'remark' ? value.toUpperCase() : editGeneralField(key, value);
-        const path = 'fields.' + key;
-        if (String(document.fields[key] ?? '') !== next || resolved.includes(path)) saveEvidence(document, path, next);
+        const path = 'fields.' + key, edited = String(document.fields[key] ?? '') !== next;
+        if (edited || resolved.includes(path)) saveEvidence(document, path, next);
         document.fields[key] = next;
+        if (edited) materialRuntime.core.askNumber(document, path, value);
       }
       if (containers !== undefined) {
         if (!Array.isArray(containers) || containers.length > 20) {
@@ -1608,9 +1627,15 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
           }
           return next;
         });
-        if (resolved.includes('containers')) saveEvidence(document, 'containers', JSON.stringify(containers));
+        // Corrected containers answer the question about them as well.
+        if (resolved.includes('containers') || boxes() !== boxesBefore && document.conflicts.some(item => item.path === 'containers')) {
+          saveEvidence(document, 'containers', JSON.stringify(containers));
+        }
       }
       if (cargo !== undefined) editCargo(document, cargo, editedText, resolved);
+      materialRuntime.core.chooseReadings(document);
+      const loadChanged = boxes() !== boxesBefore || document.fields.grossWeight !== weightBefore;
+      materialRuntime.core.checkBoxWeight(document, loadChanged && !resolved.includes('fields.grossWeight'));
       checkDeclaration(selection, document);
       const next = { ...selection.request, document, fillCustomerText: true };
       selection.fillFailed = true;
