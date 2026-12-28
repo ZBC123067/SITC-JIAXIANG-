@@ -1,4 +1,4 @@
-const CACHE_NAME = "sitc-jiaxiang-18.2.0-shell-v51";
+const CACHE_NAME = "sitc-jiaxiang-18.2.0-shell-v52";
 const homePath = new URL("./", self.location.href).pathname;
 const LEAFLET_PATH = "./assets/vendor/leaflet-1.9.4/";
 const leafletAssetPrefix = new URL(LEAFLET_PATH, self.location.href).pathname;
@@ -28,7 +28,7 @@ const CORE_ASSETS = [
   "./assets/config/quick-ports.json",
   "./assets/map-place-labels.js?v=2",
   "./assets/homepage-ports.js?v=1",
-  "./assets/online-booking.css?v=29",
+  "./assets/online-booking.css?v=30",
   "./assets/ebooking.css?v=10",
   "./assets/ebooking-registration.js?v=2",
   "./assets/ebooking.js?v=19",
@@ -49,11 +49,11 @@ const CORE_ASSETS = [
   "./assets/assistant-tasks.js?v=2",
   "./assets/assistant-manual-receipt.js?v=3",
   "./assets/assistant-receipts.js?v=3",
-  "./assets/assistant-fields.js?v=2",
+  "./assets/assistant-fields.js?v=3",
   "./assets/vendor/sitc-thai-dg.js?v=1",
   "./assets/assistant-cargo.js?v=1",
   "./assets/assistant-attachments.js?v=1",
-  "./assets/assistant-review.js?v=14",
+  "./assets/assistant-review.js?v=15",
   "./assets/vendor/sitc-booking-ports/sitc-ports-data.js",
   "./assets/vendor/sitc-booking-ports/sitc-ports.js",
   "./assets/booking.css",

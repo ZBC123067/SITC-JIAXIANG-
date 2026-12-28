@@ -4,6 +4,7 @@
   const commonJS = typeof module === 'object' && module.exports;
   const core = () => commonJS ? require('./runtime.cjs').core : root.ShipmentCore;
   const sheetJS = () => commonJS ? require('./vendor/xlsx.full.min.cjs') : root.XLSX;
+  const cellText = require('./cell-text.cjs');
   const warning = (code, message) => ({code, message, path:'source', level:'warning', phase:'data'});
   const unsupported = '旧版 Office 格式仅支持泰国危险品申报表和特种箱保函，请核对文件或另存为新版格式。';
   const ambiguousForms = '同一文件含多份泰国申报材料，无法核实同票归属，请按票拆分文件。';
@@ -32,6 +33,8 @@
       else core().setPath(doc, path, safe);
       (doc.evidence[path] ||= []).push({raw:core().sanitizeText(clean(original)), source:options.name, locator});
     };
+    // The core asks a person whether 18.000 means eighteen or eighteen thousand. In a number cell that is clear.
+    const putNumber = (path, value, locator, exact, original = value) => core().add(doc, path, value, {raw:original, source:options.name, locator, exact});
     const finish = (template, type) => {
       const evidence = Object.entries(doc.evidence);
       if (!evidence.length) throw Error(template === 'thai-dg' ? '危险品申报表未填写业务资料，请提供客户已填写的表格。' : '特种箱保函未填写箱货数据，请提供客户已填写的表格。');
@@ -39,17 +42,17 @@
       doc.evidence.raw = evidence.flatMap(([,entries]) => entries);
       return {documents:[doc], warnings, source:{name:options.name, type, role:'supplement', template}};
     };
-    return {doc, warnings, put, finish};
+    return {doc, warnings, put, putNumber, finish};
   }
 
   function dgSheet(cells, sheetName, options, type) {
     // Only operate inside the declared Thai form. Never ingest the preprinted carrier or certification.
     if (!cells.some(cell => header(cell.value) === 'SITCTHAILANDDANGEROUSGOODSFORM')) return null;
-    const grid = new Map(cells.map(cell => [cell.ref, clean(cell.value)]));
+    const grid = new Map(cells.map(cell => [cell.ref, clean(cell.value)])), exact = new Set(cells.filter(cell => cell.exact).map(cell => cell.ref));
     const locate = pattern => cells.find(cell => pattern.test(clean(cell.value)));
     const dgHead = locate(/^DG Details\s*$/i), boxes = locate(/^Container No\.?\s*$/i);
     if (!dgHead || !boxes) throw Error('危险品申报表缺少危险品明细或箱信息表头，请核对模板。');
-    const {doc, warnings, put, finish} = start(options);
+    const {doc, warnings, put, putNumber, finish} = start(options);
     const colNumber = col => [...col].reduce((sum, letter) => sum * 26 + letter.charCodeAt(0) - 64, 0);
     const bounds = ref => {const [,col,row] = ref.match(/^([A-Z]+)(\d+)$/); return {col:colNumber(col), row:Number(row)};};
     const cellAt = (col,row) => sheetJS().utils.encode_cell({c:col-1,r:row-1});
@@ -114,9 +117,8 @@
       [/^Total Net mass\s*\(\s*kgs?\s*\)/i,'netWeight','netWeight','KGS?'],
       [/^Total Cube\s*\(\s*m3\s*\)/i,'volume','size','CBM|M3']
     ]) field(label,totalCol,dgRow+1,boxRow-1,1,true,(raw,ref) => {
-      const value = measured(raw,units);
-      write('fields.'+fieldKey,value,ref,raw);
-      if (value) put(dg(dgKey),value,locator(ref),raw);
+      if (!measured(raw,units)) {issueAt('fields.'+fieldKey,raw,ref); return;}
+      for (const path of ['fields.'+fieldKey,dg(dgKey)]) putNumber(path,raw,locator(ref),exact.has(ref));
     });
     field(/^Total Quantity\s*\(package type\)/i,totalCol,dgRow+1,boxRow-1,1,true,(raw,ref) => {
       const quantity = /^(\d+(?:,\d{3})*)\s*([a-z][a-z .()-]*)?$/i.exec(raw);
@@ -206,13 +208,12 @@
         if (document.fields[key] && document.fields[key]!==value) document.conflicts.push({path:'fields.'+key,previous:document.fields[key],next:value,source:form.source.name});
         else document.fields[key]=value;
       }
-      for (const [path,entries] of Object.entries(doc.evidence)) {
-        if (path.startsWith('fields.') && separate.has(path.slice(7)) && path!=='fields.commodity') continue;
-        const target = path==='fields.commodity' ? 'cargo.dg.'+index+'.descriptionOfGoods' : path
-          .replace(/^cargo\.dg\.0\./,'cargo.dg.'+index+'.')
-          .replace(/^cargo\.dgContainers\.(\d+)\./,(_,i) => 'cargo.dgContainers.'+(firstBox+Number(i))+'.');
-        (document.evidence[target] ||= []).push(...entries);
-      }
+      const perDeclaration = path => path.startsWith('fields.') && separate.has(path.slice(7)) && path!=='fields.commodity';
+      const target = path => path==='fields.commodity' ? 'cargo.dg.'+index+'.descriptionOfGoods' : path
+        .replace(/^cargo\.dg\.0\./,'cargo.dg.'+index+'.')
+        .replace(/^cargo\.dgContainers\.(\d+)\./,(_,i) => 'cargo.dgContainers.'+(firstBox+Number(i))+'.');
+      for (const [path,entries] of Object.entries(doc.evidence)) if (!perDeclaration(path)) (document.evidence[target(path)] ||= []).push(...entries);
+      for (const conflict of doc.conflicts) if (!perDeclaration(conflict.path)) document.conflicts.push({...conflict,path:target(conflict.path)});
     }
     result.documents = [document];
     result.warnings.push(warning('DG_TOTALS_PER_DECLARATION','同票多份危申表已按 UN 分项保留，请以整票资料核对总件毛体。'));
@@ -225,7 +226,7 @@
     const matches = tables.map(rows => ({rows, columns:rows[0]?.map(header) || []}))
       .filter(({columns}) => headings.every(key => columns.filter(value => value === key || (key === 'GROSSWEIGHT' && /^GROSSWEIGHTKGS?$/.test(value))).length === 1));
     if (!matches.length) return null;
-    const {doc, warnings, put, finish} = start(options);
+    const {doc, warnings, put, putNumber, finish} = start(options);
     for (const {rows,columns} of matches) {
       if (rows.length > 1000) throw Error('特种箱保函超过 1000 行，请拆分文件。');
       const table = tables.indexOf(rows)+1;
@@ -251,15 +252,14 @@
         for (const [head,key,units] of quantities) {
           const raw = get(head);
           if (!raw) continue;
-          const value = measured(raw,units);
-          if (value) set(key,value,head);
+          if (measured(raw,units)) putNumber(base+key,raw,loc(head));
           else flag(head,raw);
         }
         const raw = get('LWHCM');
         if (raw) {
           const pieces = raw.replace(/\s*CM$/i,'').split(/\s*[*×x]\s*/i);
           if (pieces.length === 3 && pieces.every(piece => measured(piece,'CM'))) {
-            ['length','width','height'].forEach((key,j) => set(key,measured(pieces[j],'CM'),'LWHCM'));
+            ['length','width','height'].forEach((key,j) => putNumber(base+key,pieces[j],loc('LWHCM'),false,raw));
           } else flag('LxWxH (cm)',raw);
         }
       }
@@ -334,17 +334,17 @@
       if (result) return result;
     } else {
       let book;
-      try {book = sheetJS().read(input,{type:'array',cellFormula:false,cellHTML:false,cellStyles:false,bookVBA:false});}
+      try {book = cellText.readBook(input);}
       catch (_) {throw Error('无法读取旧版 Excel，请检查文件、移除密码或另存为 .xlsx。');}
-      const forms = [], documents = [];
+      const forms = [], documents = [], date1904 = book.Workbook?.WBProps?.date1904;
       for (const [i,name] of book.SheetNames.entries()) {
         if (book.Workbook?.Sheets?.[i]?.Hidden) continue;
         const sheet = book.Sheets[name], cells=[];
         for (const [ref,cell] of Object.entries(sheet)) {
           if (ref.startsWith('!') || !['s','n','b'].includes(cell.t) || cell.v==null) continue;
           // Keep human-visible text, including leading zeroes on identifiers.
-          const value = clean(cell.w ?? cell.v);
-          if (value) cells.push({ref,value});
+          const exact = cell.t==='n', value = clean(exact ? cellText.numberText(cell.v,cell.z,date1904) : cell.w ?? cell.v);
+          if (value) cells.push({ref,value,exact});
           if (cells.length>20000) throw Error('单个工作表超过 20000 个非空单元格，请拆分文件。');
         }
         const result = dgSheet(cells,name,options,type);

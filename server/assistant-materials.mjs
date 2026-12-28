@@ -102,7 +102,7 @@ function alignRoute(base, incoming) {
 }
 
 function knownDocument(document) {
-  return Object.entries(document.evidence || {}).some(([path, entries]) => path !== 'raw' && entries.length > 0);
+  return Object.entries(document.evidence || {}).some(([path, entries]) => core.isFieldEvidence(path) && entries.length > 0);
 }
 
 function declarationError(message) {
@@ -167,11 +167,17 @@ export async function importAssistantDG(document, { files, customerText, dateOrd
   }
 }
 
+const letterQuestions = new Set(['number-format', 'weight-per-box', 'cargo-words']);
+
 function finish(document, warnings, fileNames) {
-  if (document.conflicts.length) {
-    warnings.push({ code: 'MATERIAL_CONFLICT', level: 'warning', path: 'source', message: '客户资料存在冲突字段，请核对后再提交。' });
-  }
   splitContainerRows(document);
+  core.chooseReadings(document);
+  core.checkBoxWeight(document);
+  if (document.conflicts.length) {
+    const message = document.conflicts.every(item => letterQuestions.has(item.source))
+      ? '客户资料里有需要确认的内容，选好航次后请在核对页逐项确认。' : '客户资料存在冲突字段，请核对后再提交。';
+    warnings.push({ code: 'MATERIAL_CONFLICT', level: 'warning', path: 'source', message });
+  }
   if (document.fields?.packageType) document.fields.packageType = sitcPackageCode(document.fields.packageType);
   return { document: structuredClone(document), warnings: structuredClone(warnings), fileNames };
 }

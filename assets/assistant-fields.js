@@ -143,7 +143,7 @@
     error.hidden = true;
     const hint = node("p", "official-field-help", help);
     hint.id = control.id + "-help";
-    const describe = target => target.setAttribute("aria-describedby", [help && hint.id, error.id].filter(Boolean).join(" "));
+    const describe = target => target.setAttribute("aria-describedby", [help && hint.id, error.id, control.id + "-question"].filter(Boolean).join(" "));
     wrap.append(caption);
     const exact = options.find(item => normalize(item.value) === normalize(current));
     const aliases = current ? options.filter(item => [item.label, item.localName, ...(item.aliases || [])].some(key => normalize(key) === normalize(current))) : [];

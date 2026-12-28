@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createMaterialAI } from '../server/assistant-ai.mjs';
 import { createAssistantBrowser } from '../server/assistant-browser.mjs';
+import runtime from '../server/vendor/sitc-materials/runtime.cjs';
 
 const customerText = ['POL: THLCH', 'POD: CNSHA', 'For attention of NEW PARTY', 'Material reference 761699',
   'Password: never-send-this', 'Cookie: secret-sample', 'EGBK999999', 'Registration: secret-test-header', 'Shipper: LOCAL PARTY'].join('\n');
@@ -54,6 +56,23 @@ test('AI only sends the displayed redacted text to the configured endpoint with 
   assert.equal(result.fields.siteBookingNo, undefined);
   await assert.rejects(run('apply', found.id, { confirmed: true }), /重新查看/);
   assert.equal(sent.length, 1);
+});
+
+test('a figure that can be read in two ways stays a question when AI finds it', async () => {
+  const raw = 'The goods come to 18.000 KGS altogether, please check', quote = { path: 'fields.grossWeight', raw };
+  const document = structuredClone(runtime.core.parseText(['POL: THLCH', 'POD: CNSHA', 'Container: 1x40HC', raw].join('\n'), { region }));
+  assert.equal(document.fields.grossWeight, '');
+  for (const [value, quotes] of [['18000', [quote]], ['18', [quote]], ['18000', [quote, quote]]]) {
+    const { run } = createMaterialAI({ config: { ...service, fetchImpl: async () => response(quotes.map(item => ({ ...item, value }))) },
+      resolve: async () => ({ document, fileNames: [], warnings: [] }), apply: async item => item.document });
+    const preview = await run({ action: 'preview', region });
+    const found = await run({ action: 'extract', region, id: preview.id, confirmed: true });
+    assert.deepEqual(found.suggestions.map(row => row.value), ['18000'], value);
+    const applied = await run({ action: 'apply', region, id: found.id, confirmed: true });
+    assert.equal(applied.fields.grossWeight, '18000');
+    assert.deepEqual(applied.conflicts.map(row => [row.path, row.previous, row.next, row.source]),
+      [['fields.grossWeight', '18000', '18', 'number-format']], value);
+  }
 });
 
 test('no configuration, unsupported service origins, changed tickets and bad responses preserve the local result', async () => {

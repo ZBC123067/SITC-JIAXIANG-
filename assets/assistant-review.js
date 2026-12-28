@@ -286,7 +286,7 @@
     const requiredSet = () => required[snapshotDocument?.region === "TH" ? "TH" : "other"];
 
     const ui = globalThis.SitcReviewFields;
-    let cargoView, catalog = {}, issues = [], sources = {}, checklist = "", resolved = new Set();
+    let cargoView, catalog = {}, issues = [], sources = {}, unused = {}, unusedOpen, checklist = "", resolved = new Set(), initial = new Map();
     function field(key, value) {
       const path = "fields." + key;
       const { control, wrap } = ui.field({ id: "officialReview-" + key, path, label: t(key),
@@ -347,6 +347,32 @@
       }
     }
 
+    function place({ source, locator }) {
+      const name = source === "operator-edit" ? ui.t("人工修改", "Manual edit") : source;
+      return [name, locale === "zh" ? locator?.replace(/^line (\d+)$/i, "第 $1 行") : locator].filter(Boolean).join(" · ");
+    }
+
+    // What the customer wrote and no field took. A person decides whether SITC needs to know it.
+    function showUnused() {
+      const { rows = [], total = 0 } = unused;
+      if (!rows.length) return;
+      const details = ui.node("details", "assistant-unused");
+      const summary = ui.node("summary", "", ui.t("客户资料中没有用到的内容", "Customer details that no field took") + " (" + total + ")");
+      const list = ui.node("ul");
+      for (const row of rows) {
+        const item = ui.node("li");
+        item.append(ui.node("span", "", row.text), ui.node("small", "", place(row)));
+        list.append(item);
+      }
+      details.append(summary, ui.node("p", "official-field-help", ui.t("以下内容没有填入表单。需要告诉 SITC 的，请填到对应栏位或写进备注。",
+        "None of this is in the form. Enter what SITC needs to know in its field or in the remark.")), list);
+      const more = total - rows.length;
+      if (more > 0) details.append(ui.node("p", "official-field-help", ui.t("另有 " + more + " 行未列出，请对照原件核对。", more + " more not listed. Check the original.")));
+      details.open = unusedOpen ?? total <= 6;
+      summary.addEventListener("click", () => { unusedOpen = !details.open; });
+      editor.prepend(details);
+    }
+
     function showSources() {
       const details = ui.node("details", "assistant-sources");
       const summary = ui.node("summary");
@@ -360,12 +386,7 @@
         const entry = ui.node("div");
         const button = ui.button([row, label].filter(Boolean).join(" · "), () => ui.focus(control));
         button.className = "assistant-inline";
-        const description = refs.map(({ source, locator }) => {
-          const name = source === "operator-edit" ? ui.t("人工修改", "Manual edit") : source;
-          const place = locale === "zh" ? locator?.replace(/^line (\d+)$/i, "第 $1 行") : locator;
-          return [name, place].filter(Boolean).join(" · ");
-        });
-        entry.append(button, ui.node("span", "", description.join(" / ")));
+        entry.append(button, ui.node("span", "", refs.map(place).join(" / ")));
         details.append(entry);
       }
       if (details.childElementCount < 2) return;
@@ -418,6 +439,7 @@
       cargoView = globalThis.SitcReviewCargo.mount(editor, draft.cargo, catalog, snapshotDocument.region, markEdited);
       updateContainerFields();
       showSources();
+      showUnused();
     }
 
     function editedDocument() {
@@ -457,9 +479,34 @@
       return result.issues.map(item => ({ ...item, message: item.zh, messageEn: item.en }));
     }
 
+    const countBoxes = () => JSON.stringify([...editor.querySelectorAll('[data-container-field="type"], [data-container-field="quantity"]')]
+      .map(control => control.value));
+    const readForm = () => new Map([...editor.querySelectorAll("[data-path]")].map(control => [control.dataset.path, control.value])
+      .concat([["containers", countBoxes()]]));
+
+    // A question stands where it is answered: below its field, or below the row of a container.
+    function showQuestions(entries) {
+      for (const note of editor.querySelectorAll(".assistant-question")) note.remove();
+      for (const { message, control, conflict } of entries) {
+        if (!conflict) continue;
+        const note = ui.node("div", "assistant-question");
+        note.id = control.id + "-question";
+        note.append(ui.node("p", "official-field-error", message), ui.button(t("acceptCurrent"), () => {
+          resolved.add(conflict);
+          markEdited();
+          ui.focus(control);
+        }));
+        (control.closest(".official-review-container") || control.closest(".official-field")).append(note);
+      }
+    }
+
     function renderBanner() {
       updateContainerFields();
       const thai = updateThaiGrades();
+      const current = readForm();
+      // A corrected value answers its question as well, and a removed row leaves none. Saving settles both.
+      const answered = path => resolved.has(path) || (current.has(path) ? initial.has(path) && current.get(path) !== initial.get(path)
+        : edited && cargoView?.active(/^cargo\.(extraReefers|\w+)\./.exec(path)?.[1].replace("extraReefers", "reefer")));
       const controlsByPath = new Map([...editor.querySelectorAll("[data-path]")].filter(el => !el.closest("[hidden]"))
         .map(el => [el.dataset.path, el]));
       const entries = new Map();
@@ -482,17 +529,21 @@
       for (const issue of currentIssues) {
         const { path, code } = issue;
         if (code === "required" && (entries.has(path) || edited)) continue;
-        if (code === "conflict" && resolved.has(path)) continue;
+        if (code === "conflict" && answered(path)) continue;
         if (code === "site-required" && entries.has(path)) continue;
         const control = (code.startsWith("msds-") && attachments.target()) ||
           controlsByPath.get(path) || (path === "containers" && controlsByPath.get("containers.0.type")) ||
           [...controlsByPath].find(([key]) => key.startsWith(path + "."))?.[1];
         let text = locale === "en" && issue.messageEn || issue.message;
         const conflict = code === "conflict" && control && (path === "containers" || controlsByPath.has(path));
-        if (code === "conflict" && !conflict) text += ui.t("。请启用对应资料分区，或核对原件后重新导入。",
+        if (conflict && locale === "en" && text.startsWith("Sources differ")) text = control.dataset.label + " · " + text;
+        if (code === "conflict" && !conflict) text = text.replace(/[。.]$/, "") + ui.t("。请启用对应资料分区，或核对原件后重新导入。",
           ". Enable the matching section or check the original files and import again.");
         const hint = code === "msds-required" ? t("msdsMissing") : "";
-        add(path + ":" + code, text, control, hint, conflict ? path : undefined);
+        const asked = conflict && entries.get(path + ":" + code);
+        // One look at the original answers every question about a field.
+        if (asked) asked.message += " " + text;
+        else add(path + ":" + code, text, control, hint, conflict ? path : undefined);
       }
       const site = pendingItems.filter(item => ![...entries.values()].some(entry => entry.message === item ||
         (item.startsWith("SITC 必填 · ") && item.endsWith(entry.control?.dataset.label || "\0"))));
@@ -505,12 +556,17 @@
           item.append(link);
         } else item.textContent = message;
         if (conflict) {
-          const accept = ui.button(t("acceptCurrent"), () => { resolved.add(conflict); markEdited(); });
+          const accept = ui.button(t("acceptCurrent"), () => {
+            resolved.add(conflict);
+            markEdited();
+            (el("Pending").querySelector(".assistant-choice") || el("Save")).focus({ preventScroll: true });
+          });
           accept.className = "assistant-inline assistant-choice";
           item.append(accept);
         }
         return item;
       });
+      showQuestions(entries.values());
       ready = siteReady && !edited && ![...entries.values()].some(entry => entry.copy);
       el("Pending").replaceChildren(...items);
       el("Pending").hidden = !items.length;
@@ -559,6 +615,7 @@
       catalog = snapshot.catalog || catalog;
       issues = snapshot.issues || [];
       sources = snapshot.sources || {};
+      unused = snapshot.unused || {};
       resolved.clear();
       pendingItems = [...(snapshot.pending || []), ...(snapshot.warnings || [])]
         .map(item => typeof item === "string" ? item : item?.message).filter(Boolean);
@@ -573,6 +630,7 @@
       edited = false;
       message.textContent = "";
       renderEditor();
+      initial = readForm();
       renderBanner();
       controls();
     }
@@ -792,6 +850,8 @@
       resolved.clear();
       issues = [];
       sources = {};
+      unused = {};
+      unusedOpen = undefined;
       el("Receipt").replaceChildren();
       el("Receipt").hidden = true;
       el("Versions").replaceChildren();

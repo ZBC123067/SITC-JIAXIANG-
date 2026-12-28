@@ -133,6 +133,67 @@ test('shows what SITC asks before a save and stops where SITC’s page stops', a
   assert.equal((await assistant.submit({ id: prepared.id, confirmed: true })).status, 'submitted');
 });
 
+test('books a letter with open questions only after a person answered each of them', async t => {
+  const { site, assistant } = await start(t);
+  const prepared = await prepare(assistant, { customerText: letter({ 'Gross Weight': '18.000 KGS', Remark: 'DG CARGO' }) });
+  const { id } = prepared, open = output => [...output.issues].filter(item => item.level === 'error').map(item => [item.code, item.path]);
+  assert.deepEqual(open(prepared), [['conflict', 'fields.grossWeight'], ['conflict', 'cargo.type']]);
+  assert.match(prepared.issues[0].message, /原文「18\.000 KGS」可能是 18000，也可能是 18/);
+  assert.match(prepared.issues[1].message, /原文「DG CARGO」提到危险品/);
+  // SITC's form is still empty, and nobody is told about fields that the letter does fill.
+  assert.deepEqual([prepared.pending, prepared.refill, prepared.readyToSubmit], [[], true, false]);
+  assert.equal((await assistant.submit({ id, confirmed: true })).status, 'blocked');
+
+  // The weight is settled. A saved edit does not answer the other question on its own.
+  const { fields, cargo } = prepared.document;
+  const half = await assistant.editDocument({ id, fields, cargo, resolved: ['fields.grossWeight'] });
+  assert.deepEqual([open(half), half.readyToSubmit], [[['conflict', 'cargo.type']], false]);
+  assert.equal((await assistant.submit({ id, confirmed: true })).status, 'blocked');
+  const checked = await assistant.editDocument({ id, fields, cargo, resolved: ['cargo.type'] });
+  assert.deepEqual([open(checked), checked.pending, checked.readyToSubmit], [[], [], true]);
+
+  // A weight that these containers cannot have is asked about, also when a person types it.
+  const typed = await assistant.editDocument({ id, fields: { grossWeight: '18' } });
+  assert.deepEqual(open(typed), [['conflict', 'fields.grossWeight']]);
+  assert.match(typed.issues[0].message, /毛重 18 kg 分到 1 个箱，平均每箱 18 kg/);
+  assert.equal((await assistant.submit({ id, confirmed: true })).status, 'blocked');
+  assert.equal(site.sent('saveWithChild').length, 0);
+  assert.equal((await assistant.editDocument({ id, fields: { grossWeight: '18' }, resolved: ['fields.grossWeight'] })).readyToSubmit, true);
+  assert.equal((await assistant.editDocument({ id, fields: { remark: 'KEEP DRY' } })).readyToSubmit, true);
+  // More containers make it another question. The right weight answers it.
+  const boxes = [{ type: '40HC', quantity: '2', cargoType: 'DRY' }];
+  assert.deepEqual(open(await assistant.editDocument({ id, containers: boxes })), [['conflict', 'fields.grossWeight']]);
+  assert.equal((await assistant.editDocument({ id, fields: { grossWeight: '18000' } })).readyToSubmit, true);
+  assert.equal((await assistant.submit({ id, confirmed: true })).status, 'submitted');
+  const form = savedForm(site);
+  assert.deepEqual([form.cargoGrossWeight, form.webBkPreContainerComs[0].quantity], [18000, 2]);
+});
+
+test('takes a corrected container line as the answer to the question about it', async t => {
+  const { assistant } = await start(t);
+  const { id, issues } = await prepare(assistant, { customerText: letter() + '\n\nVolume: 2x40HC' });
+  const open = output => [...output].filter(item => item.level === 'error').map(item => [item.code, item.path]);
+  assert.deepEqual(open(issues), [['conflict', 'containers']]);
+  assert.match(issues[0].message, /1×40HC \/ 2×40HC/);
+  const edit = quantity => assistant.editDocument({ id, containers: [{ type: '40HC', quantity, cargoType: 'DRY' }] });
+  assert.deepEqual(open((await edit('1')).issues), [['conflict', 'containers']]);
+  const corrected = await edit('2');
+  assert.deepEqual([open(corrected.issues), corrected.readyToSubmit], [[], true]);
+});
+
+test('books dangerous goods that only a remark mentions as dangerous goods', async t => {
+  const { site, assistant } = await start(t);
+  const prepared = await prepare(assistant, { customerText: letter({ Remark: 'UN 1263 CLASS 3 PG III' }) });
+  const { document, issues } = prepared;
+  assert.equal(document.cargoType, 'DG');
+  assert.deepEqual([...document.cargo.groups.dg.rows].map(row => [row.unNo, row.imoClass, row.packageGroup]), [['1263', '3', 'III']]);
+  // The rest of the declaration is missing, and so is the MSDS.
+  assert.ok(issues.some(item => item.code === 'required' && item.path === 'cargo.dg.0.properShippingName'));
+  assert.ok(issues.some(item => item.code === 'msds-required'));
+  assert.equal((await assistant.submit({ id: prepared.id, confirmed: true })).status, 'blocked');
+  assert.equal(site.sent('saveWithChild').length, 0);
+});
+
 test('never repeats a save that SITC may have received', async t => {
   const outcomes = {
     // SITC turned the booking down and lists nothing new, so it can be corrected and sent again.

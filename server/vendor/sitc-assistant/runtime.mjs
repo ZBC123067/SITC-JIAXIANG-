@@ -6,6 +6,7 @@ export const runtimeFiles = Object.freeze([
   'thai-dg.js',
   'sitc-ports-data.js',
   'sitc-ports.js',
+  'letter-text.js',
   'core.js',
   'workflow.js',
   'my-booking.js',
