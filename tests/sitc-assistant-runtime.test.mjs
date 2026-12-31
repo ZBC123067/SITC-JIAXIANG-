@@ -197,17 +197,18 @@ test('the SITC adapter checks the final page for other bookable rows even withou
   assert.equal(result.candidates.filter(row => row.bookable).length, 2);
 });
 
+const node = (selectors = {}, properties = {}) => ({
+  getClientRects: () => [{}], querySelectorAll: selector => selectors[selector] || [],
+  querySelector: selector => (selectors[selector] || [])[0] || null,
+  classList: { contains: () => false }, ...properties,
+});
+
 async function preparedBooking({ missingWeight = false, unknownAfterClick = false, msds = false } = {}) {
   const origin = new URL(schedulePage).origin;
   const location = { origin, href: schedulePage };
   Object.defineProperty(location, 'hash', {
     get() { return new URL(this.href).hash; },
     set(hash) { this.href = origin + '/' + hash; },
-  });
-  const node = (selectors = {}, properties = {}) => ({
-    getClientRects: () => [{}], querySelectorAll: selector => selectors[selector] || [],
-    querySelector: selector => (selectors[selector] || [])[0] || null,
-    classList: { contains: () => false }, ...properties,
   });
   const editable = value => node({}, { value, focus() {}, blur() {}, dispatchEvent() {} });
   const weight = editable(missingWeight ? '' : '900');
@@ -295,6 +296,44 @@ async function preparedBooking({ missingWeight = false, unknownAfterClick = fals
   if (msds) Object.assign(document.cargo, { type: 'DG', dg: [{ unNo: '0123', imoClass: '9' }] });
   return { portal, request, controls, weight, clicks: () => clicks, un, time, changes: () => changes };
 }
+
+// SITC can move the header of a transfer from the first discharge port to the final port while its form is open, and leave the arrival
+// at the first port beside it. As in booking assistant 0.8.48, only an itinerary out of Indonesia that fits in every leg goes on.
+test('follows the header SITC moves to the final port of an Indonesian transfer, and names both arrivals', async () => {
+  const route = { mode: 'TRANSFER', polCode: 'IDSUB', podCode: 'CNSHA', delCode: 'CNLYG', porCode: 'IDSUB', vessel: 'SITC BATANGAS 2703N', etd: '2027-01-23',
+    eta: '2027-02-06', bookable: true, evidence: { source: 'sitc-visible', url: schedulePage, observedAt: '2027-01-02T03:00:00Z', query: {} } };
+  const open = async ({ header = {}, second = {}, pol = 'IDSUB' } = {}) => {
+    const field = value => node({ 'input:not([type="hidden"])': [node({}, { value })],
+      'input:not([type="password"]):not([type="hidden"]),textarea,select': [node({}, { value })] });
+    const caption = textContent => node({}, { textContent });
+    const values = { VVL: route.vessel, POL: pol, POD: 'CNLYG', DEL: 'CNLYG', POR: pol, 'POL ETD': '2027-01-23 23:00', 'POD ETA': '2027-02-03 21:00', ...header };
+    const fields = Object.entries(values).map(([name, value]) => Object.assign(field(value), { querySelector: selector => selector === 'label' ? caption(name) : null }));
+    const legs = [{ no: 1, vessel: 'SITC BATANGAS', voyage: '2703', leg: 'N', from: pol, to: 'CNSHA', etd: '2027-01-23 23:00:00', eta: '2027-02-03 21:00:00' },
+      { no: 2, vessel: 'YM IDEALS', voyage: '469', leg: 'S', from: 'CNSHA', to: 'CNLYG', etd: '2027-02-05 10:00:00', eta: '2027-02-06 12:00:00', ...second }];
+    const table = node({ 'thead tr': [node({ th: ['Trip No', 'Vessel Name', 'Voyage No', 'Voyage Leg', 'Port From', 'Port To', 'Sailling Date', 'To ETA'].map(caption) })],
+      'tbody tr': legs.map(row => node({ td: [row.no, row.vessel, row.voyage, row.leg, row.from, row.to, row.etd, row.eta].map(field) })) });
+    const form = node({ label: fields.map(item => item.querySelector('label')), '.el-form-item': fields, '.el-table,table': [table] });
+    const { SitcPortal: portal, ShipmentCore: core } = await loadRuntime({ location: new URL('https://ebusiness.sitcline.com/#/bookingSpace/bookingSpaceDetail'),
+      document: node({ form: [form], 'button,a[role="button"]': [caption('Save Draft')] }), getComputedStyle: () => ({ visibility: 'visible', display: 'block' }) });
+    const page = portal.inspectPage(), document = core.parseText(`POL: ${pol}\nPOD: CNLYG\nPOT: SHANGHAI`, { region: 'ID' });
+    const request = { taskId: 'JX-42', document, mode: 'fill', attachments: [],
+      route: { ...route, polCode: pol, porCode: pol, legs: [{ ...page.transferLegs[0] }, { ...page.transferLegs[1], ...(second.eta ? { eta: '2027-02-06' } : {}) }] } };
+    return { page, plan: () => portal.createPlan(request, page).route };
+  };
+  const { page, plan } = await open();
+  assert.deepEqual({ ...page.headerArrival }, { port: 'CNLYG', date: '2027-02-03 21:00', leg: '2027-02-06' });
+  assert.equal(page.transferDateWarnings, undefined);
+  assert.deepEqual([plan().podCode, plan().podEta], ['CNLYG', '2027-02-06']);
+  for (const [changes, message] of [
+    [{ header: { POD: 'CNTAO' } }, /POD 与所选路径不一致/], [{ header: { DEL: 'CNTAO' } }, /与所选路径不一致/],
+    [{ header: { 'POL ETD': '2027-01-24 23:00' } }, /不一致/], [{ second: { eta: '2027-02-08 12:00:00' } }, /中转船段.*不一致/],
+    [{ pol: 'THLCH' }, /POD 与所选路径不一致/],
+  ]) assert.throws((await open(changes)).plan, message, JSON.stringify(changes));
+  // Another date in the header is still a difference that a person has to settle at SITC.
+  const other = await open({ header: { 'POD ETA': '2027-02-04 21:00' } });
+  assert.equal(other.page.headerArrival, undefined);
+  assert.match(other.page.transferDateWarnings.join(), /抵港日 2027-02-04 与航段 2027-02-06 不一致/);
+});
 
 test('corrections update only values previously written and verified on the same form, not manual changes', async () => {
   const { portal, request, weight, clicks } = await preparedBooking({ missingWeight: true });

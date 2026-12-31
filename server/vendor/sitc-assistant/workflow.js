@@ -44,7 +44,7 @@
   function initialMode(task){
     const branch=service(task),routing=task.document.routing||{},hint=text(routing.hint).toUpperCase();
     if(feederPOR[branch])return {mode:'TRANSFER'};
-    if(text(routing.providedPOT))return {mode:'TRANSFER',modeFromPot:true};
+    if(C.hasTransshipment(task.document))return {mode:'TRANSFER',modeFromPot:true};
     if(branch==='PAT')return {mode:'DIRECT'};
     if(['DIRECT','TRANSFER'].includes(hint))return {mode:hint};
     return {mode:'DIRECT',autoMode:true};
@@ -76,11 +76,14 @@
       if(stored.potManual)query.potManual=true;
       else if(letterPot&&same(query.pot,letterPot))query.pot='';
       if(!query.pot)delete query.pot;
+      // A transfer taken from the POT lasts only while the letter or the filter names a transshipment port.
+      const fromPot=!!stored.modeFromPot&&(!!query.pot||C.hasTransshipment(task.document));
+      if(stored.modeFromPot&&!fromPot)query.mode='';
       if(!query.mode){
         Object.assign(query,initialMode(task));
         if(query.mode==='TRANSFER'&&!query.por)Object.assign(query,defaultTransferReceipt(task));
       }
-      if(stored.modeFromPot)query.modeFromPot=true;
+      if(fromPot)query.modeFromPot=true;
       if(stored.autoMode&&initialMode(task).autoMode)query.autoMode=true;
       if(query.pot&&query.autoMode){query.mode='TRANSFER';delete query.autoMode;}
       if(!stored.manualStart&&(stored.startFollowsToday||stored.startFollowsEtd||!query.startDate)){
@@ -110,7 +113,7 @@
     if(!C.validDate(query.startDate))add('query-date','scheduleQuery.startDate',query.startDate?'查询起始时间不是有效日期。':'查询起始时间未提供。');
     if(!['DIRECT','TRANSFER'].includes(query.mode))add('query-mode','scheduleQuery.mode','运输路径需选择直达或中转。');
     if(query.mode==='TRANSFER'&&!query.por)add('query-por','scheduleQuery.por','中转查询必须先填写接货地 POR。');
-    if(query.mode!=='TRANSFER'&&(query.pot||C.transferPortNames(task.document.routing?.providedPOT).length>1))
+    if(query.mode!=='TRANSFER'&&(query.pot||C.hasTransshipment(task.document)&&C.transferPortNames(task.document.routing.providedPOT).length>1))
       add('service-conflict','scheduleQuery.mode','已提供中转港 POT，请选择中转。');
     if(query.pot&&C.transferPortNames(query.pot).length>1)
       add('query-pot','scheduleQuery.pot','船期筛选只能选一个中转港。多个中转港请按顺序填入托书中转港。');
@@ -129,7 +132,7 @@
     // Only a manually selected single port belongs in the schedule search.
     if(pot)query.pot=pot;
     else delete query.pot;
-    if(pot||text(task.document.routing?.providedPOT)){
+    if(pot||C.hasTransshipment(task.document)){
       if(query.mode!=='TRANSFER'||query.autoMode){
         query.mode='TRANSFER';query.modeFromPot=true;delete query.autoMode;
         Object.assign(query,defaultTransferReceipt(task));
@@ -251,9 +254,10 @@
     const {pol,por,del,path}=plan,legs=context?.transferLegs;
     const discharge=Array.isArray(legs)&&legs.find(leg=>leg?.to===context.pod);
     const matchesDate=(stamp,date)=>!stamp||text(stamp).slice(0,10)===date;
+    const keepsFirst=C.keepsFirstArrival(context);
     const podDateMatches=context?.podEtaFromFirstLeg===true?
       C.matchesFirstLegPodEta(route,context)&&firstArrivalMatches(context.podEta,legs[0]):
-      matchesDate(context?.podEta,discharge?.eta);
+      keepsFirst||matchesDate(context?.podEta,discharge?.eta);
     if(!task.id||context?.kind!=='NEW_BOOKING'||context.newBooking!==true||context.transfer!==true||
        context.openedTaskId!==task.id||context.taskMarkers?.some(id=>id!==task.id)||
        Object.values(context.identifiers||{}).some(Boolean)||context.transferDateWarnings?.length||
@@ -261,7 +265,7 @@
        !same(context.vessel,route.vessel)||text(context.etd).slice(0,10)!==route.etd||
        !checkedLegs(legs,path)||!same(legs[0].vessel,route.vessel)||legs[0].etd!==route.etd||
        !firstArrivalMatches(route.podEta,legs[0])||!firstArrivalMatches(route.eta,legs[0])||
-       !podDateMatches||!matchesDate(context.eta,legs.at(-1).eta))
+       !podDateMatches||!keepsFirst&&!matchesDate(context.eta,legs.at(-1).eta))
       throw Error('首程表单与本票不一致，请核对船名航次、开航日和最终交货地。');
     const transfer={...route,mode:'TRANSFER',transferRequired:true,porRequired:true,requireExactLetterVessel:true,
       porCode:por.code,podCode:discharge.to,delCode:del.code,podEta:discharge.eta,eta:legs.at(-1).eta,legs,

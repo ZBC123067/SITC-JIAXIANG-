@@ -15,8 +15,9 @@ const account = { id: randomUUID(), sitcLoginId: 'DEMO-01', displayName: '', reg
 const accountPath = '/api/ebooking/accounts/' + account.id;
 // The list has SITC's latest ETD; the booking itself keeps the one planned when it was made.
 const planned = { 1: '2026-12-27 19:00:00', 2: '2026-12-29 08:30:00', 3: '2025-12-30 23:15:00' };
+const states = ['APPLYING', 'CANCELED', 'CANCELING', 'BKG LOCKED', 'BKG UNLOCKED', 'SPLIT COMBINE CANCEL', 'WAITING'];
 const bookings = Array.from({ length: 34 }, (_, index) => ({ id: String(index + 1), bookingNo: 'DEMO' + String(index + 1).padStart(4, '0'),
-  billNo: '', status: 'ACCEPTED', vessel: 'DEMO VESSEL', voyage: '2601N', pol: 'THLCH', pod: 'CNSHA', del: 'CNSHA',
+  billNo: '', status: states[index] || 'ACCEPTED', vessel: 'DEMO VESSEL', voyage: '2601N', pol: 'THLCH', pod: 'CNSHA', del: 'CNSHA',
   etd: index === 2 ? '2026-01-02' : '2026-12-29', originalEtd: '', containers: '1*40HC', createdAt: '2026-12-01 10:00' }));
 const errors = [], saved = [], pages = [], refused = [];
 let taskReads = 0, workspaces = 0, failList = false;
@@ -80,7 +81,7 @@ await page.route('**/*', route => {
   }
   if (path.startsWith(accountPath + '/bookings/')) {
     const booking = bookings.find(item => item.id === path.split('/').at(-1));
-    return json({ detail: { id: booking.id, bookingNo: booking.bookingNo, shipment: { etd: planned[booking.id] } } });
+    return json({ detail: { id: booking.id, bookingNo: booking.bookingNo, status: booking.status, shipment: { etd: planned[booking.id] } } });
   }
   // The steps the service refuses until the account has a region.
   const step = path.match(/\/assistant\/(search|tasks|ai|backup|read|import)$/)?.[1];
@@ -226,8 +227,16 @@ try {
   await page.waitForLoadState('networkidle');
   assert.equal(await focused(), 'ebookingFilterBooking');
 
+  // ----- The state of each booking in SITC's own words. Only a cancelled booking is crossed out -----
+  assert.deepEqual(await byId('ebookingRows').locator('.ebooking-status').evaluateAll(nodes => nodes.slice(0, 8)
+    .map(node => node.textContent + (getComputedStyle(node).textDecorationLine === 'line-through' ? ' ×' : ''))),
+  ['申请', '取消订舱 ×', '取消申请', '锁定', '解锁', '拆并单取消', 'WAITING', '确认订舱']);
+  await byId('ebookingRows').locator('tr').first().scrollIntoViewIfNeeded();
+  await capture('list-states');
+
   // ----- Details: the latest ETD, with the planned one when the day changed -----
-  const etd = () => byId('ebookingDetailBody').locator('dl > div').filter({ has: page.getByText('ETD', { exact: true }) }).locator('dd').textContent();
+  const detail = label => byId('ebookingDetailBody').locator('dl > div').filter({ has: page.getByText(label, { exact: true }) }).locator('dd').textContent();
+  const etd = () => detail('ETD');
   const showDetail = async number => {
     await byId('ebookingRows').getByRole('button', { name: `查看详情 ${number}` }).click();
     await byId('ebookingDetailBody').locator('dd').first().waitFor();
@@ -236,12 +245,13 @@ try {
     ['DEMO0003', '2026-01-02（原 2025-12-30 23:15）']]) {
     await showDetail(number);
     assert.equal(await etd(), text);
+    if (number === 'DEMO0001') assert.equal(await detail('状态'), '申请');
     await byId('ebookingDetailBack').click();
   }
   await byId('languageButton').evaluate(el => el.click());
   await byId('ebookingRows').getByRole('button', { name: 'DEMO0001' }).click();
   await byId('ebookingDetailBody').locator('dd').first().waitFor();
-  assert.equal(await etd(), '2026-12-29 (originally 12-27 19:00)');
+  assert.deepEqual([await etd(), await detail('Status')], ['2026-12-29 (originally 12-27 19:00)', 'APPLYING']);
   assert.deepEqual(errors, []);
   console.log('e-booking list pages, latest ETD and accounts without a booking region passed');
 } finally {

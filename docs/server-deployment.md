@@ -15,6 +15,101 @@
 
 默认监听 `127.0.0.1:4173`，可用 `HOST` 和 `PORT` 修改。不要将预览进程暴露到公网。生产模式不启动本机 e-booking 登录服务，生产登录、预填和提交需要为各账号接入独立授权会话。本机预览的订舱方式见 [通过 SITC 官网接口订舱](sitc-api-booking.md)。
 
+日期、提单查询时间、导出文件的时间和文件名都按中国时间，与服务器时区无关。只有 iLog 原单的「开航日已过」提示按服务器时区判断。服务器不在中国时区时，请将环境变量 `TZ` 设为 `Asia/Shanghai`。
+
+## 从 Git 仓库安装和更新
+
+仓库是公开的，拉取时不用登录 GitHub。仓库不含密钥、客户协议和价格原表。密钥在服务器上填写。两张原表只有在后台导入时才用到，需要时单独上传到 `server/data/`。以下命令以 Ubuntu 和 Debian 为例，程序放在 `/opt/sitc-jiaxiang`，由登录服务器的普通账号安装和运行。其他系统的 `git` 和 `npm` 命令相同。
+
+### 第一次安装
+
+1. 安装 Git、PostgreSQL、nginx 和 [Node.js](https://nodejs.org/zh-cn/download)。系统自带的 Node.js 可能过旧，装好后用 `node -v` 核对版本。
+2. 拉取项目并安装依赖。不指定分支时拉取 `main`，要部署其他分支，在 `git clone` 后加 `-b 分支名`。
+
+   ```sh
+   sudo mkdir -p /opt/sitc-jiaxiang
+   sudo chown "$USER" /opt/sitc-jiaxiang
+   git clone https://github.com/ZBC123067/SITC-JIAXIANG-.git /opt/sitc-jiaxiang
+   cd /opt/sitc-jiaxiang
+   npm ci --omit=dev
+   ```
+
+3. 创建应用数据库。命令会要求为 `sitc_app` 设置密码，只用字母和数字，写进连接串时就不用转义。
+
+   ```sh
+   sudo -u postgres createuser --pwprompt sitc_app
+   sudo -u postgres createdb --owner=sitc_app sitc
+   ```
+
+4. 按 [准备 Supabase 项目](#准备-supabase-项目) 建好项目并填写前端配置。再创建 `.env`，填写 [部署前准备](#部署前准备) 中的必填项，并设置 `TRUSTED_PROXIES=127.0.0.1`。`ILOG_ENCRYPTION_KEY` 用 `openssl rand -base64 32` 生成一次，另外备份。
+
+   ```sh
+   cp .env.example .env
+   chmod 600 .env
+   ```
+
+5. 运行 `npm start`，看到「SITC 系统设置」和网址就是启动成功，按 Ctrl+C 停止。再新建 `/etc/systemd/system/sitc-jiaxiang.service`，让服务开机自动启动。`User` 填安装时用的账号，`ExecStart` 中的路径以 `which node` 的结果为准。
+
+   ```ini
+   [Unit]
+   Description=SITC JIAXIANG
+   After=network-online.target postgresql.service
+   Wants=network-online.target
+
+   [Service]
+   User=安装时用的账号
+   WorkingDirectory=/opt/sitc-jiaxiang
+   Environment=NODE_ENV=production
+   Environment=TZ=Asia/Shanghai
+   ExecStart=/usr/bin/node --env-file=.env server/index.mjs
+   Restart=always
+   RestartSec=5
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+   ```sh
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now sitc-jiaxiang
+   ```
+
+6. 为域名申请 HTTPS 证书，在 nginx 中加入下面的网站，换成自己的域名和证书路径。先运行 `sudo nginx -t` 检查，再运行 `sudo systemctl reload nginx`。
+
+   ```nginx
+   server {
+       listen 443 ssl;
+       server_name sitc.example.com;
+       ssl_certificate     /etc/ssl/sitc/fullchain.pem;
+       ssl_certificate_key /etc/ssl/sitc/privkey.pem;
+
+       client_max_body_size 36m;
+       client_body_timeout 300s;
+
+       location / {
+           proxy_pass http://127.0.0.1:4173;
+           proxy_set_header Host $host;
+           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+           proxy_read_timeout 300s;
+       }
+   }
+   ```
+
+7. 打开网站的 `/deploy-check.html`，结果应为 7/7 全部通过。启动失败时用 `sudo journalctl -u sitc-jiaxiang -n 50` 查看原因。
+
+### 更新
+
+更新前备份 PostgreSQL，然后运行：
+
+```sh
+cd /opt/sitc-jiaxiang
+git pull
+npm ci --omit=dev
+sudo systemctl restart sitc-jiaxiang
+```
+
+更新不会改动 `.env` 和 `server/data/` 中的私有原表，`assets/config.js` 中填好的参数也会保留。如果 `git pull` 提示 `assets/config.js` 会被覆盖，先运行 `git stash`，更新后再运行 `git stash pop`。
+
 ## 准备 Supabase 项目
 
 船期、市场价、客户协议和管理员登录都放在 Supabase。未配置时，首页使用随站船期，不显示协议号输入框。

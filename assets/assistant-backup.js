@@ -111,8 +111,8 @@
       if (!data) return;
       if (secretNeeded() && !validate(true)) return input.focus();
       const login = globalThis.SitcEbooking?.selectedAccount?.()?.sitcLoginId || "";
-      if (!confirm(t("确认恢复到当前账号 " + login + "？同号任务跳过，迁移回执保持暂停，已尝试保存的票继续锁定。",
-        "Restore to " + login + "? Existing tasks will be skipped. Tracking stays paused and previous save attempts stay locked."))) return;
+      if (!confirm(t("确认恢复到当前账号 " + login + "？同号任务跳过，迁移回执保持暂停，已尝试提交的票继续锁定。",
+        "Restore to " + login + "? Existing tasks will be skipped. Tracking stays paused and previous submission attempts stay locked."))) return;
       perform(async () => {
         const result = await request("backup", { action: "restore", confirmed: true, backup: data,
           ...(secretNeeded() ? { password: input.value } : {}) });

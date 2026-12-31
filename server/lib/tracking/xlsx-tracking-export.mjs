@@ -10,18 +10,10 @@
  */
 
 import { zipSync } from "fflate";
-
-function pad2(n) {
-  return String(n).padStart(2, "0");
-}
+import { chinaTime } from "../china-day.mjs";
 
 export function buildTrackingExportFilename(date = new Date()) {
-  const d = date instanceof Date ? date : new Date(date);
-  const y = d.getFullYear();
-  const m = pad2(d.getMonth() + 1);
-  const day = pad2(d.getDate());
-  const hh = pad2(d.getHours());
-  const mm = pad2(d.getMinutes());
+  const [y, m, day, hh, mm] = chinaTime(date).split(/[- :]/);
   return `TRACKING_LIST_SITC_${day}.${m}.${y}_${hh}${mm}.xlsx`;
 }
 

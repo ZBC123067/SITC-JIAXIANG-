@@ -3,9 +3,10 @@ import test from 'node:test';
 import '../assets/vendor/sitc-booking-ports/sitc-ports-data.js';
 import '../assets/vendor/sitc-booking-ports/sitc-ports.js';
 import '../assets/booking-query.js';
+import { dictionaries } from './helpers/sitc-lists.mjs';
 
 const {
-  PORTAL_URL, searchPorts, portLabel, normalizeQuery, queryIssues, formatQuery, portalUrl, voyageUrl,
+  PORTAL_URL, statusName, searchPorts, portLabel, normalizeQuery, queryIssues, formatQuery, portalUrl, voyageUrl,
 } = globalThis.SitcBookingQuery;
 
 test('suggests official ports by name, alias, or code and retains the location code in its label', () => {
@@ -111,6 +112,18 @@ test('keeps the loading and receipt ports distinct in a transfer booking deep li
   assert.equal(parameters.get('startDate'), '2026-12-12');
   assert.equal(parameters.get('endDate'), '2026-12-26');
   assert.doesNotMatch(parameters.toString(), /SGSIN/);
+});
+
+test('shows the state of a booking in the words of SITC\'s own page', () => {
+  for (const { codeValue, displayValue, displayValueCn } of dictionaries.BOOKING_WEB_STATUS_COM) {
+    // The list of bookings says M/F COMPLETED where SITC's dictionary has MF_COMPLETED.
+    const word = displayValue.replace('MF_', 'M/F ').replace('FRT_', 'FRT ');
+    assert.deepEqual([statusName(word, 'zh-CN'), statusName(word, 'en'), statusName(displayValueCn, 'en')], [displayValueCn, word, word], codeValue);
+  }
+  assert.deepEqual([statusName('SUBMITTED', 'zh-CN'), statusName('SUBMITTED', 'en')], ['已提交', 'SUBMITTED']);
+  // A word that SITC adds later, and no word at all.
+  assert.deepEqual([statusName(' On hold ', 'zh-CN'), statusName('99', 'en'), statusName(null, 'zh-CN'), statusName(undefined, 'en')],
+    ['On hold', '99', '', '']);
 });
 
 test('uses SITC port names for the anonymous voyage search and keeps the code on a new port lookup', () => {

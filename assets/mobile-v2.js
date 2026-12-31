@@ -180,7 +180,7 @@
     install.id = "mobileInstallBanner";
     install.className = "mobile-install-banner";
     install.innerHTML = `
-      <div class="mobile-install-icon">S</div>
+      <span class="sitc-brand-mark" aria-hidden="true"></span>
       <div class="mobile-install-copy"><strong>SITC JIAXIANG 订舱</strong><small id="mobileInstallCopy"></small></div>
       <button class="mobile-install-action" id="mobileInstallAction" type="button"></button>
       <button class="mobile-install-dismiss" id="mobileInstallDismiss" type="button" aria-label="Close">×</button>`;

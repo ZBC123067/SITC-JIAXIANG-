@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pickAssistantSailing, planAssistantQuery, searchAssistantSailings } from '../server/assistant-booking-rules.mjs';
+import { letterTransit, pickAssistantSailing, planAssistantQuery, searchAssistantSailings } from '../server/assistant-booking-rules.mjs';
 
 // rangeWeeks is the query range; two weeks is the default when it is left out.
 const ports = { origin: 'THLCH', destination: 'CNSHA', rangeWeeks: 2 };
@@ -68,6 +68,21 @@ test('rejects invalid route, ports, calendar input, and query mode before transp
     { ...input, startDate: '2026-02-29' }, { ...input, requestedEtd: '2027-02-29' },
     { ...input, transitPort: 'SINGAPORE' },
   ]) assert.throws(() => planAssistantQuery(value), { status: 400 });
+});
+
+test('a port of the letter counts as a transshipment only when it is neither the loading nor the final port', () => {
+  const transit = (providedPOT, { service, ...fields } = {}, query) =>
+    letterTransit({ fields: { pol: 'IDJKT', pod: 'CNSHA', ...fields }, routing: { providedPOT, service } }, query);
+  for (const pot of [undefined, '', 'N/A', 'SHANGHAI, CHINA', '上海', 'IDJKT', 'JAKARTA / SHANGHAI']) assert.equal(transit(pot), '', pot);
+  for (const pot of ['HONG KONG', 'SHANGHAI / XIAMEN', '上海 → 厦门']) assert.equal(transit(pot), pot);
+  // A letter without its own ports is judged by the ports of the search.
+  assert.equal(letterTransit({ routing: { providedPOT: 'SHANGHAI' } }, { origin: 'IDJKT', destination: 'CNSHA' }), '');
+  assert.equal(transit('XIAMEN', {}, { origin: 'IDJKT', destination: 'CNXMN' }), '');
+  // Thai services load the ocean vessel at Laem Chabang or Bangkok, whatever loading port the letter names.
+  assert.equal(transit('LAEM CHABANG', { pol: 'SAHATHAI', service: 'SHT' }), '');
+  assert.equal(transit('BANGKOK', { pol: 'THLCH', service: 'PAT' }), '');
+  assert.equal(transit('LAEM CHABANG', { pol: 'THBKK' }), 'LAEM CHABANG');
+  assert.equal(letterTransit(), '');
 });
 
 test('auto-opens exactly one selectable sailing only when it matches the requested vessel and ETD', () => {

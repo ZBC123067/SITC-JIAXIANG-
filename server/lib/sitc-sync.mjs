@@ -543,10 +543,6 @@ export function classifyVoyageCarrier(voyage) {
   return { isSitcOperated: false, status: "THIRD_PARTY_CARRIER", carrierName: rawCarrier };
 }
 
-export function isSitcOperatedVoyage(voyage) {
-  return classifyVoyageCarrier(voyage).isSitcOperated;
-}
-
 function hasRawChronologicalOverlap(rawCalls = []) {
   const normalized = normalizePortCalls(rawCalls);
   if (normalized.length <= 1) return false;

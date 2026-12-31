@@ -13,6 +13,7 @@ import {
   isValidBlNumber,
   parseBatchBlInput
 } from "../../../assets/tracking-status.js";
+import { chinaTime } from "../china-day.mjs";
 
 export const TRACKING_CONFIG = Object.freeze({
   MAX_BATCH_SIZE: 100,
@@ -27,10 +28,7 @@ export const TRACKING_CONFIG = Object.freeze({
 });
 
 export function formatQueryTimestamp(date = new Date()) {
-  const d = date instanceof Date ? date : new Date(date);
-  if (Number.isNaN(d.getTime())) return "-";
-  const p = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return chinaTime(date) || "-";
 }
 
 function sleep(ms, signal = null) {

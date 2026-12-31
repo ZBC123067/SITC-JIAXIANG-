@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-  <meta name="theme-color" content="#f5f5f7" />
+  <meta name="theme-color" content="#ffffff" />
   <meta name="application-name" content="SITC JIAXIANG 订舱" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -18,14 +18,15 @@
 
   <script>
     try {
-      document.documentElement.dataset.theme = localStorage.getItem("sitc-theme") === "dark" ? "dark" : "light";
+      const dark = localStorage.getItem("sitc-theme") === "dark";
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+      if (dark) document.querySelector('meta[name="theme-color"]').content = "#14222d";
       if (localStorage.getItem("sitc-lang") === "en") document.documentElement.lang = "en";
     } catch {}
   </script>
 
-  <link rel="preconnect" href="https://tile.openstreetmap.org" media="(min-width: 901px)" />
   <link rel="stylesheet" href="./assets/typography.css?v=1" />
-  <link rel="stylesheet" href="./assets/brand.css?v=1" />
+  <link rel="stylesheet" href="./assets/brand.css?v=2" />
   <link rel="stylesheet" href="./assets/vendor/leaflet-1.9.4/leaflet.css" />
   <link rel="preload" href="./data/map-coastlines.json" as="fetch" crossorigin="anonymous" media="(min-width: 841px)" />
   <script>
@@ -48,68 +49,108 @@
   </script>
 
   <style>
+    /* Colours, radii and shadows of the customer site. Every other stylesheet of this page uses these names. */
     :root{
       color-scheme:light;
-      --bg:#f5f5f7;
-      --glass:rgba(255,255,255,.84);
-      --glass-strong:rgba(255,255,255,.96);
+      --bg:#eef3f6;
       --surface:#fff;
-      --text:#1d1d1f;
-      --muted:#6e6e73;
-      --line:rgba(0,0,0,.09);
-      --blue:#007aff;
-      --blue-2:#3aa2ff;
-      --green:#34c759;
-      --orange:#ff9f0a;
-      --red:#ff375f;
-      --shadow:0 22px 70px rgba(26,45,72,.18);
-      --shadow-soft:0 10px 32px rgba(26,45,72,.12);
-      --radius:26px;
+      --text:#12293a;
+      --muted:#546879;
+      --line:rgb(18 41 58 / 13%);
+      --blue:#0072b4;
+      --fill:#0072b4;
+      --fill-hover:#00639d;
+      --pick:#e8f3fa;
+      --field-line:color-mix(in srgb,var(--muted) 70%,var(--surface));
+      --green:#1b8554;
+      --orange:#a84a00;
+      --red:#c9304a;
+      --shadow:0 12px 32px rgb(16 42 62 / 16%);
+      --shadow-soft:0 4px 14px rgb(16 42 62 / 12%);
+      --radius:8px;
+      --radius-card:12px;
+      --topbar-height:calc(60px + env(safe-area-inset-top));
     }
     html[data-theme="dark"]{
       color-scheme:dark;
-      --bg:#000;
-      --glass:rgba(28,28,30,.84);
-      --glass-strong:rgba(28,28,30,.96);
-      --surface:#1c1c1e;
-      --text:#f5f5f7;
-      --muted:#a1a1a6;
-      --line:rgba(255,255,255,.12);
-      --blue:#0a84ff;
-      --blue-2:#64b5ff;
-      --green:#30d158;
-      --orange:#ff9f0a;
-      --red:#ff453a;
-      --shadow:0 22px 78px rgba(0,0,0,.52);
-      --shadow-soft:0 10px 34px rgba(0,0,0,.36);
+      --bg:#0d1820;
+      --surface:#14222d;
+      --text:#eaf1f5;
+      --muted:#9db1bf;
+      --line:rgb(190 215 230 / 15%);
+      --blue:#5fc0f2;
+      --fill:#0b76b8;
+      --fill-hover:#0a689f;
+      --pick:#1a3140;
+      --green:#5fd39a;
+      --orange:#ffb36b;
+      --red:#ff8a8f;
+      --shadow:0 12px 32px rgb(0 8 14 / 46%);
+      --shadow-soft:0 4px 14px rgb(0 8 14 / 38%);
     }
     *{box-sizing:border-box}
     html,body{width:100%;height:100%;margin:0;overflow:hidden;background:var(--bg)}
-    body{
-      color:var(--text);
-      font-family:var(--font-text,system-ui,sans-serif);
-      text-rendering:optimizeLegibility;
-    }
+    body{color:var(--text);text-rendering:optimizeLegibility}
     button{cursor:pointer;color:inherit}
-    button:focus-visible,input:focus-visible,select:focus-visible{
-      outline:3px solid color-mix(in srgb,var(--blue) 26%,transparent);
-      outline-offset:2px;
+    :where(a,button,input,select,textarea,summary,[tabindex="0"]):focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+    :where([tabindex="-1"]):focus-visible{outline:0}
+    html[data-theme="dark"] select{color-scheme:dark;color:var(--text);background-color:transparent}
+    html[data-theme="dark"] select option{color:var(--text);background:var(--surface)}
+    html[data-theme="dark"] select optgroup{
+      color:var(--muted);background:var(--bg);font-weight:var(--weight-semibold)
     }
-    .hidden{display:none!important}
+    [hidden],.hidden,html[data-service="none"] [data-needs="service"],html[data-booking="none"] [data-needs="booking"]{display:none!important}
     .app{position:relative;width:100%;height:100%;background:var(--bg)}
+    .view{display:none}
+    .view.active{display:block}
+    .toast{
+      position:absolute;z-index:2400;left:50%;bottom:max(25px,env(safe-area-inset-bottom));
+      max-width:calc(100% - 32px);padding:11px 16px;border-radius:var(--radius);
+      color:var(--surface);background:var(--text);box-shadow:var(--shadow);
+      opacity:0;pointer-events:none;transform:translate(-50%,15px);
+      transition:opacity .25s ease,transform .25s ease;font-size:var(--text-note);font-weight:var(--weight-medium)
+    }
+    .toast.show{opacity:1;transform:translate(-50%,0)}
+
+    /* Map. Leaflet draws lines and ports on a canvas, so the script reads their colours from here. */
     #map{
-      --map-water:#b4d5e3;
-      --map-land:#e4ebe1;
-      --map-coast:#9bb6ba;
+      --map-water:#cfe2ec;
+      --map-land:#f5f7f4;
+      --map-coast:#b3c5cf;
+      --map-place:#667a86;
+      --map-region:#536874;
+      --map-sea:#4c778d;
+      --map-port-name:#40586a;
+      --map-route:#0072b4;
+      --map-glow:rgb(0 133 206 / 16%);
+      --map-origin:#0072b4;
+      --map-port:#7d93a3;
+      --map-other:#a9b8c3;
+      --map-ring:#fff;
       position:absolute;inset:0;
       background:var(--map-water);
       font-family:inherit;
       transition:background-color .24s ease;
     }
+    /* Header and panel lie on the map, so its focus ring is drawn around the part that can be seen. */
+    #map:focus-visible::after{
+      content:"";position:absolute;z-index:840;inset:var(--topbar-height) 0 0 var(--panel-width);
+      outline:inherit;outline-offset:-2px;pointer-events:none
+    }
     html[data-theme="dark"] #map{
-      --map-water:#142533;
-      --map-land:#263844;
-      --map-coast:#4c626d;
+      --map-water:#0f1e28;
+      --map-land:#1d303c;
+      --map-coast:#38505e;
+      --map-place:#8ea3b0;
+      --map-region:#a3b6c2;
+      --map-sea:#7096aa;
+      --map-port-name:#b9cad5;
+      --map-route:#5fc0f2;
+      --map-glow:rgb(73 174 230 / 20%);
+      --map-origin:#5fc0f2;
+      --map-port:#8ba2b2;
+      --map-other:#5b7080;
+      --map-ring:#14222d;
       --map-tile-filter:invert(.92) hue-rotate(180deg) saturate(.72) brightness(.84);
     }
     #map .map-land{
@@ -117,16 +158,6 @@
       stroke:var(--map-coast);
       transition:fill .24s ease,stroke .24s ease;
     }
-    .local-place-anchor{position:absolute;left:0;top:0}
-    .local-place-label{
-      display:block;transform:translate(-50%,-50%);white-space:nowrap;
-      font-size:var(--text-caption);font-weight:var(--weight-medium);line-height:var(--leading-tight);color:#465854;
-      text-shadow:0 1px 2px #fff,0 -1px 2px #fff,1px 0 2px #fff,-1px 0 2px #fff
-    }
-    .local-place-label.region{font-size:var(--text-label);font-weight:var(--weight-semibold)}
-    .local-place-label.sea{font-style:italic;color:#315a70}
-    html[data-theme="dark"] .local-place-label{color:#cedbd6;text-shadow:0 1px 2px #142533,0 -1px 2px #142533}
-    html[data-theme="dark"] .local-place-label.sea{color:#a2cadc}
     #map .osm-base{
       filter:var(--map-tile-filter,none);
       transition:filter .24s ease;
@@ -139,1257 +170,313 @@
     .leaflet-map-pane,
     .leaflet-overlay-pane,
     .leaflet-marker-pane{will-change:transform}
-    .schedule-list{contain:layout paint style}
-    .schedule-card{contain:layout paint}
-    .workspace-body.route-switching .schedule-card{
-      transition:none!important
+    .leaflet-tooltip-pane{z-index:690}
+    .leaflet-marker-icon{background:transparent!important;border:0!important}
+    .local-place-anchor{position:absolute;left:0;top:0}
+    .local-place-label{
+      display:block;transform:translate(-50%,-50%);white-space:nowrap;
+      font-size:var(--text-caption);line-height:var(--leading-tight);color:var(--map-place);
+      text-shadow:0 0 3px var(--map-land),0 0 3px var(--map-land)
     }
-
+    .local-place-label.region{font-size:var(--text-note);font-weight:var(--weight-medium);color:var(--map-region)}
+    .local-place-label.sea{font-style:italic;color:var(--map-sea);text-shadow:none}
     .leaflet-control-attribution{
       padding:3px 7px!important;
-      border-radius:9px 0 0 0;
       color:var(--muted);
-      background:var(--glass-strong)!important;
-      font-size:var(--text-caption)!important;
-      backdrop-filter:blur(12px)
+      background:color-mix(in srgb,var(--surface) 88%,transparent)!important;
+      font-size:var(--text-caption)!important
     }
     .leaflet-control-attribution a{color:var(--text)}
-    .leaflet-control-zoom{
-      overflow:hidden;
-      margin-right:18px!important;
-      margin-bottom:106px!important;
-      border:1px solid var(--line)!important;
-      border-radius:15px!important;
-      box-shadow:var(--shadow-soft)!important
-    }
-    .leaflet-control-zoom a{
-      width:42px!important;height:42px!important;line-height:40px!important;
-      color:var(--text)!important;background:var(--glass-strong)!important;
-      border-bottom-color:var(--line)!important;
-      backdrop-filter:blur(20px)
-    }
-    .leaflet-popup-content-wrapper,.leaflet-popup-tip{
-      color:var(--text);background:var(--glass-strong);
-      box-shadow:var(--shadow-soft);backdrop-filter:blur(22px)
-    }
-    .leaflet-popup-content-wrapper{border:1px solid var(--line);border-radius:18px}
+    .leaflet-popup-content-wrapper,.leaflet-popup-tip{color:var(--text);background:var(--surface);box-shadow:var(--shadow)}
+    .leaflet-popup-content-wrapper{border-radius:var(--radius-card)}
     .leaflet-popup-content{margin:13px 15px;min-width:180px}
     .leaflet-popup-content strong{display:block;margin-bottom:4px;font-size:var(--text-label)}
     .leaflet-popup-content small{color:var(--muted);line-height:var(--leading-body)}
-    .port-click-tooltip{
-      pointer-events:auto!important;
-      padding:6px 9px!important;
-      border:1px solid var(--line)!important;
-      border-radius:10px!important;
-      color:var(--text)!important;
-      background:var(--glass-strong)!important;
-      box-shadow:var(--shadow-soft)!important;
-      font-size:var(--text-caption)!important;
-      font-weight:var(--weight-semibold)!important;
-      cursor:pointer!important;
-      user-select:none!important;
-      transition:border-color .15s ease;
+    .leaflet-interactive.port-hit-area{cursor:pointer}
+    #map :is(.port-click-tooltip,.live-port){
+      padding:1px 3px;
+      border:0;
+      border-radius:4px;
+      color:var(--map-port-name);
+      background:none;
+      box-shadow:none;
+      font-size:var(--text-caption);
+      font-weight:var(--weight-medium);
+      text-shadow:0 0 3px var(--map-ring),0 0 3px var(--map-ring),0 0 2px var(--map-ring);
     }
-    .port-click-tooltip:hover,.port-click-tooltip:focus-visible{
-      border-color:var(--blue)!important;
+    #map :is(.port-click-tooltip,.live-port)::before{display:none}
+    #map :is(.port-click-tooltip,.live-port).leaflet-interactive:is(:hover,:focus-visible,.port-hover){z-index:1;color:var(--text);background:var(--surface);text-shadow:none}
+    #map :is(.port-click-tooltip,.live-port).route-endpoint{
+      padding:5px 10px;border-radius:6px;color:var(--surface);background:var(--text);
+      font-size:var(--text-note);font-weight:var(--weight-semibold);text-shadow:none
     }
-    .port-click-tooltip::before{display:none!important}
-    .port-click-tooltip.unavailable{opacity:.72}
     .port-click-tooltip:not(.port-visible):not(.port-hover):not(:focus-visible){
       opacity:0!important;pointer-events:none!important;
     }
-    .leaflet-interactive.port-hit-area{cursor:pointer}
-    @media(prefers-reduced-motion:reduce){
-      #map,#map .map-land,#map .osm-base,.port-click-tooltip{transition:none}
-    }
-
-    .topbar{
-      position:absolute;z-index:1200;top:max(12px,env(safe-area-inset-top));left:14px;right:14px;
-      min-height:60px;display:flex;align-items:center;gap:14px;
-      padding:8px 10px 8px 12px;border:1px solid var(--line);border-radius:21px;
-      background:var(--glass);box-shadow:var(--shadow-soft);
-      backdrop-filter:saturate(180%) blur(25px);-webkit-backdrop-filter:saturate(180%) blur(25px)
-    }
-    .nav-tabs{
-      display:flex;gap:5px;padding:4px;border:1px solid var(--line);border-radius:15px;
-      background:color-mix(in srgb,var(--glass-strong) 68%,transparent)
-    }
-    .nav-tab{
-      min-height:38px;padding:0 14px;border:0;border-radius:11px;color:var(--muted);background:transparent;
-      font-size:var(--text-label);font-weight:var(--weight-medium);transition:.2s ease
-    }
-    .nav-tab.active{color:#fff;background:var(--blue);box-shadow:0 8px 18px rgba(0,122,255,.22)}
-    .top-actions{display:flex;align-items:center;gap:7px;margin-inline-start:auto;flex:none}
-    .icon-btn{
-      width:40px;height:40px;display:grid;place-items:center;border:1px solid var(--line);
-      border-radius:50%;background:rgba(255,255,255,.38);backdrop-filter:blur(18px);
-      transition:transform .2s ease,background .2s ease
-    }
-    html[data-theme="dark"] .icon-btn{background:rgba(255,255,255,.06)}
-    .icon-btn:active{transform:scale(.94)}
-    .icon-btn svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-
-    .workspace{
-      position:absolute;z-index:1000;top:86px;bottom:14px;left:14px;width:min(460px,calc(100% - 28px));
-      display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--line);border-radius:var(--radius);
-      background:var(--glass);box-shadow:var(--shadow);
-      backdrop-filter:saturate(180%) blur(28px);-webkit-backdrop-filter:saturate(180%) blur(28px)
-    }
-    .workspace-head{padding:18px 18px 13px;border-bottom:1px solid var(--line)}
-    .workspace h1{margin:10px 0 5px}
-    .workspace-body{flex:1;min-height:0;overflow:auto;padding:14px}
-    .view{display:none}
-    .view.active{display:block}
-
-    .query-card{
-      padding:13px;border:1px solid var(--line);border-radius:20px;
-      background:color-mix(in srgb,var(--glass-strong) 76%,transparent)
-    }
-    .schedule-query-card{
-      padding:15px;border-radius:24px;
-      border-color:color-mix(in srgb,var(--blue) 18%,var(--line));
-      background:
-        linear-gradient(150deg,color-mix(in srgb,var(--blue) 5%,var(--glass-strong)),color-mix(in srgb,var(--glass-strong) 80%,transparent));
-      box-shadow:inset 0 1px 0 rgba(255,255,255,.58),0 12px 34px rgba(26,45,72,.10)
-    }
-    .query-group-label{
-      display:flex;align-items:center;gap:7px;margin:1px 3px 8px;color:var(--text);
-      font-size:var(--text-body);font-weight:var(--weight-semibold);line-height:var(--leading-tight)
-    }
-    .query-group-label svg{
-      width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;
-      stroke-linecap:round;stroke-linejoin:round
-    }
-    .route-stack{
-      position:relative;display:grid;gap:7px;padding:5px;
-      border:1px solid color-mix(in srgb,var(--blue) 12%,var(--line));border-radius:19px;
-      background:color-mix(in srgb,var(--surface) 90%,var(--bg))
-    }
-    .route-stack::before{
-      content:"";position:absolute;left:24px;top:32px;bottom:32px;width:2px;border-radius:2px;
-      background:linear-gradient(var(--blue),color-mix(in srgb,var(--blue) 32%,var(--line)),var(--orange))
-    }
-    .route-field{
-      position:relative;z-index:1;display:grid;grid-template-columns:31px 1fr auto;align-items:center;
-      min-height:59px;padding:7px 10px 7px 6px;border-radius:15px;transition:background .2s ease,box-shadow .2s ease
-    }
-    .route-field:focus-within{
-      background:color-mix(in srgb,var(--blue) 7%,var(--surface));
-      box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 8%,transparent)
-    }
-    .route-node{
-      width:15px;height:15px;margin:auto;border:4px solid var(--surface);border-radius:50%;
-      background:var(--blue);box-shadow:0 0 0 1px color-mix(in srgb,var(--blue) 30%,transparent)
-    }
-    .route-node.destination{background:var(--orange);box-shadow:0 0 0 1px color-mix(in srgb,var(--orange) 35%,transparent)}
-    .route-field-copy{min-width:0;line-height:var(--leading-tight)}
-    .route-field-copy label{
-      display:block;margin:0 0 2px;color:var(--muted);font-size:var(--text-label);font-weight:var(--weight-medium)
-    }
-    .route-field-copy select{
-      width:100%;min-width:0;border:0;outline:0;appearance:none;color:var(--text);background:transparent;
-      font-size:var(--text-body);font-weight:var(--weight-semibold)
-    }
-    .route-chevron{
-      width:18px;height:18px;fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round
-    }
-
-    html[data-theme="dark"] select{
-      color-scheme:dark;
-      color:var(--text);
-      background-color:transparent;
-    }
-    html[data-theme="dark"] select option{
-      color:#f5f5f7;
-      background:#1c1c1e;
-    }
-    html[data-theme="dark"] select optgroup{
-      color:#a1a1a6;
-      background:#111214;
-      font-weight:var(--weight-semibold);
-    }
-    html[data-theme="dark"] .route-field-copy select option:checked{
-      color:#fff;
-      background:#0a84ff;
-    }
-
-    .query-options{
-      display:grid;
-      grid-template-columns:minmax(9rem,.82fr) minmax(0,1.18fr);
-      gap:10px 12px;
-      margin-top:12px;
-      padding:12px;
-      align-items:end;
-      border:1px solid color-mix(in srgb,var(--blue) 14%,var(--line));
-      border-radius:18px;
-      background:linear-gradient(145deg,color-mix(in srgb,var(--blue) 4%,var(--surface)),color-mix(in srgb,var(--surface) 96%,var(--bg)));
-      overflow:hidden
-    }
-    .compact-field{min-width:0;margin:0;line-height:var(--leading-tight)}
-    .compact-field label{
-      display:flex;align-items:center;gap:6px;margin:0 0 7px 3px;color:var(--muted);font-size:var(--text-label);font-weight:var(--weight-medium)
-    }
-    .compact-field label svg{
-      width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round
-    }
-    .compact-shell{
-      min-height:50px;display:flex;align-items:center;gap:8px;padding:0 11px;border:1px solid var(--line);
-      border-radius:15px;background:color-mix(in srgb,var(--surface) 92%,var(--bg));
-      transition:border-color .2s ease,box-shadow .2s ease,background .2s ease
-    }
-    .compact-shell:focus-within{
-      border-color:color-mix(in srgb,var(--blue) 42%,transparent);
-      background:color-mix(in srgb,var(--blue) 5%,var(--surface));
-      box-shadow:0 0 0 4px color-mix(in srgb,var(--blue) 8%,transparent)
-    }
-    .compact-shell input{
-      min-width:0;width:100%;border:0;outline:0;color:var(--text);background:transparent;font-size:var(--text-input);font-weight:var(--weight-regular)
-    }
-    .compact-shell .field-icon{
-      width:15px;height:15px;flex:0 0 auto;fill:none;stroke:var(--muted);stroke-width:1.8;
-      stroke-linecap:round;stroke-linejoin:round
-    }
-    .query-options .compact-shell{width:100%}
-    .query-options:has(#agreementField[hidden]){grid-template-columns:1fr}
-    .agreement-shell{position:relative}
-    .agreement-clear{
-      position:absolute;inset-inline-end:1px;top:50%;transform:translateY(-50%);
-      width:44px;height:44px;padding:0;border:0;border-radius:50%;color:var(--muted);background:transparent
-    }
-    .agreement-clear svg{display:block;width:19px;height:19px;margin:auto;fill:currentColor}
-    .agreement-clear:hover,.agreement-clear:focus-visible{color:var(--blue)}
-    .agreement-clear:focus-visible{outline:2px solid currentColor;outline-offset:-6px}
-    .agreement-shell input:placeholder-shown + .agreement-clear{display:none}
-    .agreement-shell input:not(:placeholder-shown){padding-inline-end:36px}
-    .agreement-input-help{
-      grid-column:1/-1;margin:0 2px;color:var(--muted);font-size:var(--text-note);
-      line-height:var(--leading-tight);text-wrap:pretty
-    }
-    .export-tools{margin-top:15px}
-    .export-tools-title{
-      display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:3px 8px;
-      margin:0 2px 8px;font-size:var(--text-ui);line-height:var(--leading-tight)
-    }
-    .export-tools-title small{color:var(--muted)}
-    .export-tools-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-    .sheet-export{
-      display:flex;justify-content:space-between;align-items:center;gap:6px;min-height:60px;
-      padding:9px 13px;border:1px solid var(--line);border-radius:13px;text-align:start;
-      background:var(--surface);color:var(--text);
-      transition:border-color .15s ease,background-color .15s ease
-    }
-    .sheet-export svg{
-      width:19px;height:19px;flex:none;color:var(--blue);fill:none;stroke:currentColor;
-      stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8
-    }
-    .sheet-export strong,.sheet-export small{display:block}
-    .sheet-export small{margin-top:2px;color:var(--muted)}
-    .sheet-export:enabled:is(:hover,:focus-visible){
-      border-color:var(--blue);background:color-mix(in srgb,var(--blue) 6%,var(--surface))
-    }
-    .sheet-export:disabled{cursor:default;background:var(--bg);color:var(--muted)}
-    .sheet-export:disabled svg{display:none}
-    .data-export-button{
-      min-height:54px;display:grid;grid-template-columns:31px 1fr;gap:9px;align-items:center;padding:8px 10px;
-      border:1px solid var(--line);border-radius:15px;color:var(--text);text-align:left;cursor:pointer;
-      background:color-mix(in srgb,var(--surface) 94%,var(--bg));
-      transition:transform .18s ease,background .18s ease,border-color .18s ease,box-shadow .18s ease
-    }
-    .data-export-button:hover{
-      transform:translateY(-1px);border-color:color-mix(in srgb,var(--blue) 36%,var(--line));
-      box-shadow:0 8px 18px rgba(26,45,72,.09)
-    }
-    .data-export-icon{
-      width:31px;height:31px;display:grid;place-items:center;border-radius:10px;color:var(--blue);
-      background:color-mix(in srgb,var(--blue) 11%,var(--surface))
-    }
-    .data-export-icon svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-    .data-export-copy{min-width:0}
-    .data-export-copy strong{display:block;font-size:var(--text-label);line-height:var(--leading-tight)}
-    .data-export-copy small{display:block;margin-top:3px;color:var(--muted);font-size:var(--text-caption);line-height:var(--leading-tight)}
-    .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:9px}
-    .field{margin-bottom:9px}
-    .field label{display:block;margin:0 0 6px 3px;color:var(--muted);font-size:var(--text-label);font-weight:var(--weight-medium)}
-    .field-shell{
-      min-height:51px;display:flex;align-items:center;gap:8px;padding:0 11px;border:1px solid transparent;
-      border-radius:15px;background:color-mix(in srgb,var(--surface) 74%,var(--bg));
-      transition:border-color .2s ease,box-shadow .2s ease
-    }
-    .field-shell:focus-within{border-color:color-mix(in srgb,var(--blue) 42%,transparent);box-shadow:0 0 0 4px color-mix(in srgb,var(--blue) 9%,transparent)}
-    .field-shell input,.field-shell select{
-      min-width:0;width:100%;border:0;outline:0;color:var(--text);background:transparent;font-size:var(--text-input);font-weight:var(--weight-regular)
-    }
-    .field-shell select{appearance:none}
-    .field-icon{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-    .primary{
-      min-height:50px;border-radius:16px;font-size:var(--text-ui);font-weight:var(--weight-semibold);transition:.2s ease;
-      border:0;color:#fff;background:linear-gradient(180deg,#2696ff,var(--blue));
-      box-shadow:0 12px 26px rgba(0,122,255,.23)
-    }
-    .primary:hover{filter:brightness(1.035)}
-    .primary:active{transform:scale(.98)}
-    .agreement-state{
-      display:none;align-items:center;justify-content:space-between;gap:12px;margin-top:10px;padding:11px 12px;
-      border:1px solid color-mix(in srgb,var(--green) 30%,var(--line));border-radius:17px;
-      background:
-        linear-gradient(135deg,color-mix(in srgb,var(--green) 11%,transparent),color-mix(in srgb,var(--green) 5%,transparent));
-      box-shadow:inset 0 1px 0 rgba(255,255,255,.22);font-size:var(--text-note)
-    }
-    .agreement-state.show{display:flex}
-    .agreement-state-main{display:flex;align-items:center;gap:9px;min-width:0}
-    .agreement-badge{
-      width:31px;height:31px;display:grid;place-items:center;flex:0 0 auto;border-radius:10px;
-      color:var(--green);background:color-mix(in srgb,var(--green) 12%,var(--surface))
-    }
-    .agreement-badge svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-    .agreement-copy{min-width:0}
-    .agreement-copy b{display:block;color:var(--green);font-size:var(--text-label)}
-    .agreement-copy span{display:block;margin-top:2px;color:var(--muted);font-size:var(--text-note);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .agreement-rate{text-align:right;white-space:nowrap}
-    .agreement-rate small{display:block;color:var(--muted);font-size:var(--text-caption);font-weight:var(--weight-regular)}
-    .agreement-rate strong{display:block;margin-top:3px;font-size:var(--text-label)}
-    .agreement-state.invalid{
-      border-color:color-mix(in srgb,var(--red) 30%,var(--line));
-      background:linear-gradient(135deg,color-mix(in srgb,var(--red) 10%,transparent),color-mix(in srgb,var(--red) 4%,transparent))
-    }
-    .agreement-state.invalid .agreement-badge,.agreement-state.invalid b{color:var(--red)}
-    .helper{margin:9px 2px 0;color:var(--muted);font-size:var(--text-note);line-height:var(--leading-tight)}
-
-    .section-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:16px 3px 9px}
-    .section-title strong{font-size:var(--text-section)}
-    .section-title span{color:var(--muted);font-size:var(--text-note)}
-    .schedule-list{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
-    .schedule-card{
-      padding:12px;border:1px solid var(--line);border-radius:18px;background:color-mix(in srgb,var(--glass-strong) 72%,transparent);
-      transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease
-    }
-    .schedule-card:hover{transform:translateY(-1px);box-shadow:var(--shadow-soft)}
-    .schedule-card.active{border-color:color-mix(in srgb,var(--blue) 42%,var(--line));box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 8%,transparent)}
-    .schedule-top{display:grid;grid-template-columns:1fr auto 1fr auto;align-items:center;gap:8px;font-variant-numeric:tabular-nums}
-    .schedule-vessel,.port-block,.leg-box{overflow-wrap:anywhere}
-    .port-block small,.port-block strong{display:block}
-    .port-block small{color:var(--muted);font-size:var(--text-caption);font-weight:var(--weight-medium)}
-    .port-block strong{margin-top:3px;font-size:var(--text-ui)}
-    .mini-ship{width:34px;height:34px;display:grid;place-items:center;border-radius:11px;color:#fff;background:linear-gradient(145deg,#2498ff,#0063d7)}
-    .mini-ship svg{width:23px;fill:currentColor}
-    .duration{text-align:right}
-    .duration strong,.duration small{display:block}
-    .duration strong{font-size:var(--text-body)}
-    .duration small{margin-top:2px;color:var(--muted);font-size:var(--text-caption)}
-    .schedule-meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px}
-    .tag{padding:5px 7px;border-radius:999px;color:var(--muted);background:color-mix(in srgb,var(--bg) 72%,transparent);font-size:var(--text-caption);font-weight:var(--weight-medium)}
-    .tag.price{color:var(--blue);background:color-mix(in srgb,var(--blue) 9%,transparent)}
-    .route-detail{display:none;margin-top:11px;padding-top:11px;border-top:1px solid var(--line)}
-    .schedule-card.open .route-detail{display:block}
-    .timeline{position:relative;padding-left:22px}
-    .timeline::before{content:"";position:absolute;left:7px;top:8px;bottom:8px;width:2px;background:color-mix(in srgb,var(--blue) 22%,var(--line))}
-    .timeline-stop{position:relative;padding:0 0 12px}
-    .timeline-stop:last-child{padding-bottom:0}
-    .timeline-stop::before{
-      content:"";position:absolute;left:-20px;top:4px;width:11px;height:11px;border:3px solid var(--glass-strong);
-      border-radius:50%;background:var(--blue);box-shadow:0 0 0 1px color-mix(in srgb,var(--blue) 25%,transparent)
-    }
-    .timeline-stop.transit::before{background:var(--green)}
-    .timeline-stop.destination::before{background:var(--orange)}
-    .timeline-stop time{display:block;color:var(--muted);font-size:var(--text-caption);font-weight:var(--weight-medium)}
-    .timeline-stop strong{display:block;margin-top:3px;font-size:var(--text-label)}
-    .timeline-stop p{margin:3px 0 0;color:var(--muted);font-size:var(--text-note);line-height:var(--leading-tight)}
-    .leg-box{display:grid;grid-template-columns:1fr auto;gap:10px;margin-top:7px;padding:9px;border-radius:12px;background:color-mix(in srgb,var(--bg) 70%,transparent)}
-    .leg-box b,.leg-box small{display:block}
-    .leg-box b{color:var(--blue);font-size:var(--text-label)}
-    .leg-box small{margin-top:2px;color:var(--muted);font-size:var(--text-caption)}
-    .leg-service{text-align:right}
-
-    .track-search{display:grid;grid-template-columns:1fr auto;gap:8px}
-    .tracking-batch-card{
-      margin-top:14px;
-      padding:13px;
-      border:1px solid color-mix(in srgb,var(--blue) 18%,var(--line));
-      border-radius:18px;
-      background:linear-gradient(180deg,color-mix(in srgb,var(--blue) 6%,var(--surface)),var(--surface));
-      box-shadow:0 8px 22px rgba(25,58,94,.06);
-    }
-    .tracking-batch-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:9px}
-    .tracking-batch-title{display:flex;gap:9px;min-width:0}
-    .tracking-batch-icon{
-      display:grid;place-items:center;flex:0 0 auto;width:31px;height:31px;border-radius:10px;
-      color:var(--blue);background:color-mix(in srgb,var(--blue) 10%,transparent);
-    }
-    .tracking-batch-icon svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-    .tracking-batch-copy{min-width:0}
-    .tracking-batch-copy strong{display:block;font-size:var(--text-ui);line-height:var(--leading-tight)}
-    .tracking-batch-copy small{display:block;margin-top:2px;color:var(--muted);font-size:var(--text-note);line-height:var(--leading-tight)}
-    .tracking-batch-count{
-      flex:0 0 auto;min-width:46px;padding:4px 8px;border-radius:999px;text-align:center;
-      color:var(--blue);background:color-mix(in srgb,var(--blue) 9%,transparent);font-size:var(--text-note);font-weight:var(--weight-semibold);
-    }
-    .tracking-batch-count.is-over{color:#fff;background:var(--red)}
-    .tracking-batch-input{
-      width:100%;min-height:96px;resize:vertical;padding:10px 11px;border:1px solid var(--line);border-radius:13px;
-      color:var(--text);background:color-mix(in srgb,var(--surface) 94%,transparent);font:var(--text-input)/var(--leading-body) var(--font-mono);
-      outline:none;transition:border-color .18s ease,box-shadow .18s ease,background .18s ease;
-    }
-    .tracking-batch-input:focus{border-color:color-mix(in srgb,var(--blue) 55%,var(--line));box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 12%,transparent);background:var(--surface)}
-    .tracking-batch-actions{display:flex;align-items:center;justify-content:flex-end;margin-top:9px}
-    .tracking-batch-export{width:100%;min-height:54px}
-    .tracking-batch-export .data-export-copy small{white-space:normal}
-    .progress-card{
-      margin-top:11px;padding:13px;border:1px solid var(--line);border-radius:18px;
-      background:color-mix(in srgb,var(--glass-strong) 74%,transparent)
-    }
-    .progress-title{display:flex;align-items:center;justify-content:space-between;gap:12px}
-    .progress-title strong{font-size:var(--text-body)}
-    .progress-title span{color:var(--muted);font-size:var(--text-note)}
-    .progress-rail{display:grid;grid-template-columns:repeat(8,1fr);row-gap:12px;margin-top:13px}
-    .progress-rail:lang(en){grid-template-columns:repeat(4,1fr)}
-    .progress-rail:lang(en) .progress-step:nth-child(4)::after{display:none}
-    .progress-step{position:relative;text-align:center}
-    .progress-step:not(:last-child)::after{
-      content:"";position:absolute;top:13px;left:56%;width:88%;height:3px;border-radius:999px;background:var(--line)
-    }
-    .progress-step.done:not(:last-child)::after{background:var(--blue)}
-    .progress-step.current:not(:last-child)::after{background:linear-gradient(90deg,var(--blue),var(--line))}
-    .progress-icon{
-      position:relative;z-index:1;width:29px;height:29px;display:grid;place-items:center;margin:0 auto 6px;
-      border:2px solid var(--line);border-radius:10px;color:var(--muted);background:var(--surface)
-    }
-    .progress-step.done .progress-icon{border-color:color-mix(in srgb,var(--blue) 45%,transparent);color:var(--blue);background:color-mix(in srgb,var(--blue) 8%,var(--surface))}
-    .progress-step.current .progress-icon{border-color:var(--red);color:var(--red);box-shadow:0 0 0 5px color-mix(in srgb,var(--red) 10%,transparent);animation:pulse 1.6s infinite}
-    @keyframes pulse{50%{box-shadow:0 0 0 9px color-mix(in srgb,var(--red) 2%,transparent)}}
-    .progress-icon svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-    .progress-step small{display:block;color:var(--muted);font-size:var(--text-caption);line-height:var(--leading-tight)}
-    .track-summary{
-      display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px
-    }
-    .track-summary .summary-box:first-child{grid-column:1/-1}
-    .summary-box{padding:10px;border:1px solid var(--line);border-radius:14px;background:color-mix(in srgb,var(--bg) 70%,transparent)}
-    .summary-box small,.summary-box strong{display:block}
-    .summary-box small{color:var(--muted);font-size:var(--text-caption)}
-    .summary-box strong{margin-top:4px;font-size:var(--text-label);word-break:break-word}
-    .track-section{margin-top:12px}
-    .track-section>strong{display:block;margin:0 2px 7px;font-size:var(--text-ui)}
-    .sailing-table,.container-table{width:100%;border-collapse:separate;border-spacing:0;overflow:hidden;border:1px solid var(--line);border-radius:14px;font-size:var(--text-note)}
-    .sailing-table th,.container-table th{padding:8px 7px;color:#fff;background:#0898df;text-align:left;white-space:nowrap}
-    .sailing-table td,.container-table td{padding:8px 7px;border-top:1px solid var(--line);background:color-mix(in srgb,var(--glass-strong) 72%,transparent);vertical-align:top}
-    .sailing-table td.actual{color:var(--red)}
-    .sailing-table,.container-table{min-width:760px}
-    .sailing-table td,.container-table td:not(.status){white-space:nowrap}
-    .container-table td.status{color:var(--blue)}
-    .track-route-list{display:grid;gap:7px}
-    .track-leg{
-      padding:10px;border:1px solid var(--line);border-radius:14px;background:color-mix(in srgb,var(--glass-strong) 72%,transparent)
-    }
-    .track-leg-head{display:flex;justify-content:space-between;gap:10px}
-    .track-leg-head strong{font-size:var(--text-label)}
-    .track-leg-head span{color:var(--muted);font-size:var(--text-note)}
-    .track-leg p{margin:5px 0 0;color:var(--muted);font-size:var(--text-note);line-height:var(--leading-tight)}
-
-    .close-btn{
-      width:34px;height:34px;display:grid;place-items:center;flex:0 0 auto;border:1px solid var(--line);
-      border-radius:50%;background:var(--glass-strong)
-    }
-    .close-btn svg{width:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
-
-    .map-tools{position:absolute;z-index:850;right:18px;bottom:106px;display:grid;gap:8px}
-    .map-tool{
-      width:44px;height:44px;display:grid;place-items:center;border:1px solid var(--line);
-      border-radius:15px;background:var(--glass-strong);box-shadow:var(--shadow-soft);backdrop-filter:blur(20px)
-    }
-    .map-tool svg{width:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-    .route-status{
-      position:absolute;z-index:850;left:50%;top:92px;transform:translateX(-50%);
-      display:flex;align-items:center;gap:8px;padding:10px 14px;border:1px solid var(--line);
-      border-radius:999px;color:var(--muted);background:var(--glass);box-shadow:var(--shadow-soft);
-      backdrop-filter:blur(22px);font-size:var(--text-caption);font-weight:var(--weight-medium);white-space:nowrap
-    }
-    .route-status .dot{width:7px;height:7px;border-radius:50%;background:var(--green)}
-    .toast{
-      position:absolute;z-index:2400;left:50%;bottom:max(25px,env(safe-area-inset-bottom));
-      max-width:calc(100% - 32px);padding:11px 16px;border:1px solid var(--line);border-radius:999px;
-      color:var(--text);background:var(--glass-strong);box-shadow:var(--shadow);backdrop-filter:blur(24px);
-      opacity:0;pointer-events:none;transform:translate(-50%,15px) scale(.97);
-      transition:opacity .25s ease,transform .25s ease;font-size:var(--text-note);font-weight:var(--weight-medium)
-    }
-    .toast.show{opacity:1;transform:translate(-50%,0) scale(1)}
-
-    .empty-schedule-card{
-      padding:18px;border:1px dashed color-mix(in srgb,var(--blue) 32%,var(--line));
-      border-radius:18px;text-align:center;background:color-mix(in srgb,var(--blue) 5%,transparent)
-    }
-    .empty-schedule-card strong{display:block;font-size:var(--text-label)}
-    .empty-schedule-card p{margin:6px 0 0;color:var(--muted);font-size:var(--text-note);line-height:var(--leading-body)}
-    .empty-schedule-card button{min-height:44px;margin-top:12px}
-
-    .port-marker{position:relative;width:18px;height:18px;cursor:pointer;pointer-events:auto}
-    .port-marker::before{
-      content:"";position:absolute;left:50%;top:50%;width:38px;height:38px;
-      transform:translate(-50%,-50%);border-radius:50%;background:transparent;pointer-events:auto
-    }
-    .port-marker:hover .port-marker-label,.port-marker:focus-within .port-marker-label{
-      transform:translateX(-50%) translateY(-2px);box-shadow:0 8px 22px rgba(0,0,0,.17)
-    }
-    .port-marker-core{
-      width:18px;height:18px;border:4px solid #fff;border-radius:50%;
-      background:var(--blue);box-shadow:0 7px 20px rgba(0,0,0,.25)
-    }
-    .port-marker.transit .port-marker-core{background:var(--green)}
-    .port-marker.destination .port-marker-core{background:var(--orange)}
-    .port-marker.current .port-marker-core{background:var(--red);animation:pulseMarker 1.5s infinite}
-    @keyframes pulseMarker{50%{box-shadow:0 0 0 11px color-mix(in srgb,var(--red) 2%,transparent),0 7px 20px rgba(0,0,0,.25)}}
-    .port-marker-label{
-      position:absolute;z-index:3;top:23px;left:50%;transform:translateX(-50%);white-space:nowrap;
-      padding:6px 9px;border:1px solid rgba(0,0,0,.08);border-radius:9px;
-      color:#1d1d1f;background:rgba(255,255,255,.96);box-shadow:0 5px 16px rgba(0,0,0,.12);
-      font-size:var(--text-caption);font-weight:var(--weight-semibold);pointer-events:auto;user-select:none
-    }
-    .port-marker[data-port="Nagoya"] .port-marker-label{left:-12px;transform:translateX(-100%)}
-    .port-marker[data-port="Shimizu"] .port-marker-label{left:30px;transform:none}
-    .port-marker[data-port="Tokyo"] .port-marker-label{top:-29px}
-    .port-marker[data-port="Shanghai"] .port-marker-label{left:-10px;transform:translateX(-100%)}
-    .port-marker[data-port="Yangpu"] .port-marker-label{left:28px;transform:none}
-    .port-marker[data-port="Qinzhou"] .port-marker-label{top:-29px}
     .ship-marker{
-      width:36px;height:36px;display:grid;place-items:center;border:4px solid #fff;border-radius:50%;
-      color:#fff;background:var(--blue);box-shadow:0 9px 27px rgba(0,122,255,.4)
+      width:30px;height:30px;display:grid;place-items:center;border:2px solid var(--map-ring);border-radius:50%;
+      color:#fff;background:var(--fill);box-shadow:var(--shadow-soft)
     }
-    .ship-marker svg{width:19px;fill:currentColor}
-    .leaflet-marker-icon{background:transparent!important;border:0!important}
-    .leaflet-tooltip-pane{z-index:690}
-    .route-shadow{filter:drop-shadow(0 4px 8px rgba(0,122,255,.2))}
-
-    @media(max-width:1180px){
-      .route-status{display:none}
+    .ship-marker svg{width:16px;fill:currentColor}
+    @media(prefers-reduced-motion:reduce){
+      #map,#map .map-land,#map .osm-base{transition:none}
     }
-    @media(max-width:840px){
-      .topbar{top:max(8px,env(safe-area-inset-top));left:8px;right:8px;min-height:55px;border-radius:18px}
-      .nav-tab{padding:0 10px;font-size:var(--text-label)}
-      .icon-btn{width:37px;height:37px}
-      .workspace{
-        top:71px;left:8px;right:8px;bottom:auto;width:auto;max-height:48vh;border-radius:23px
-      }
-      .workspace-head{padding:13px 14px 9px}
-      .workspace h1{margin:7px 0 2px}
-      .workspace-body{padding:10px}
-      .map-tools{right:10px;bottom:82px}
-      .leaflet-control-zoom{margin-right:10px!important;margin-bottom:82px!important}
-      .leaflet-control-attribution{display:none}
-      .progress-rail{grid-template-columns:repeat(4,1fr);margin-bottom:2px}
-      .progress-step:nth-child(4)::after{display:none}
-    }
-    @media(max-width:560px){
-      .query-options{grid-template-columns:1fr}
-      .sheet-export{padding-inline:10px}
-      .agreement-state{align-items:flex-start}
-      .agreement-rate{padding-top:2px}
-      .topbar .brand-mark{display:none}
-      .topbar{gap:7px;padding-left:10px}
-      .nav-tabs{flex:1}
-      .nav-tab{flex:1;padding:0 6px}
-      .top-actions .icon-btn:first-child{display:none}
-      .workspace{max-height:52vh}
-      .grid-2{grid-template-columns:1fr}
-      .schedule-query-card{padding:12px}
-      .route-field{min-height:56px}
-      .schedule-top{grid-template-columns:1fr auto 1fr}
-      .duration{grid-column:1/-1;text-align:left;display:flex;gap:7px;align-items:baseline}
-      .track-summary{grid-template-columns:1fr 1fr}
-      .track-summary .summary-box:last-child{grid-column:1/-1}
-      .progress-icon{width:26px;height:26px}
-      .progress-step:not(:last-child)::after{top:12px}
-    }
-
-    /* V1.9.2 visual hierarchy and readability */
-    html:not([data-theme="dark"]){
-      --bg:#e9f0f4;
-      --glass:rgba(245,250,253,.91);
-      --glass-strong:rgba(255,255,255,.97);
-      --surface:#ffffff;
-      --muted:#52616c;
-      --line:rgba(49,82,104,.16);
-      --shadow:0 22px 70px rgba(38,72,96,.20);
-      --shadow-soft:0 10px 30px rgba(38,72,96,.14);
-    }
-    html:not([data-theme="dark"]) .workspace{
-      background:rgba(239,247,251,.96);
-      border-color:rgba(45,91,120,.24);
-      box-shadow:0 24px 72px rgba(33,74,101,.22);
-    }
-    html:not([data-theme="dark"]) .workspace-head{
-      background:linear-gradient(180deg,rgba(255,255,255,.74),rgba(235,245,250,.72));
-    }
-    html:not([data-theme="dark"]) .workspace-body{
-      background:linear-gradient(180deg,rgba(225,238,246,.54),rgba(244,249,252,.82));
-    }
-    html:not([data-theme="dark"]) .schedule-query-card,
-    html:not([data-theme="dark"]) .schedule-card{
-      background:rgba(255,255,255,.94);
-    }
-    html[data-theme="dark"] .workspace{
-      background:rgba(17,22,28,.94);
-      border-color:rgba(121,171,208,.20);
-    }
-    html[data-theme="dark"] .workspace-body{
-      background:linear-gradient(180deg,rgba(18,28,36,.72),rgba(8,12,16,.82));
-    }
-
-    .agreement-state.is-hidden{display:none!important}
-
-    .schedule-source{margin:0 0 10px;color:var(--muted);font-size:var(--text-note);line-height:var(--leading-body)}
-    .test-data-note{
-      display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:8px 8px 8px 14px;
-      border:1px solid color-mix(in srgb,var(--orange) 40%,var(--line));border-radius:14px;
-      background:color-mix(in srgb,var(--orange) 9%,var(--surface))
-    }
-    .test-data-note p{flex:1;min-width:0;margin:0;font-size:var(--text-note);line-height:var(--leading-body)}
-    .test-data-note button{flex:none;min-height:44px}
-    .test-data-note[hidden],html[data-service="none"] [data-needs="service"],html[data-booking="none"] [data-needs="booking"]{display:none!important}
-    .schedule-vessel{color:var(--text);font-weight:var(--weight-semibold);font-size:var(--text-body)}
-    .schedule-meta .schedule-vessel{flex:1;min-width:0}
-    .timeline-stop p:empty{display:none}
-
 </style>
 
   <style id="sitc-booking-inline-styles">
-.booking-launch-button{width:100%;min-height:54px;display:flex;align-items:center;justify-content:center;gap:8px;margin-top:12px;border:0;border-radius:16px;color:#fff;background:linear-gradient(180deg,#28a0ff,#007aff);box-shadow:0 12px 28px rgba(0,122,255,.26);font-size:var(--text-ui);font-weight:var(--weight-semibold);transition:.2s ease}
-.booking-launch-button svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-.booking-launch-button:hover:not(:disabled){filter:brightness(1.04);transform:translateY(-1px)}
-.booking-launch-button:disabled{cursor:not-allowed;opacity:.42;box-shadow:none}
-.booking-backdrop{position:fixed;z-index:3000;inset:0;display:flex;justify-content:flex-end;background:rgba(0,0,0,.28);backdrop-filter:blur(3px);opacity:0;visibility:hidden;transition:opacity .28s ease,visibility .28s ease}
-.booking-backdrop.show{opacity:1;visibility:visible}
-.booking-drawer{width:min(620px,100%);height:100%;background:var(--bg);border-left:1px solid var(--line);box-shadow:-22px 0 70px rgba(0,0,0,.22);transform:translateX(100%);transition:transform .34s cubic-bezier(.2,.8,.2,1)}
-.booking-backdrop.show .booking-drawer{transform:translateX(0)}
-.booking-drawer form{height:100%;display:flex;flex-direction:column}
-.booking-head{display:flex;justify-content:space-between;gap:16px;padding:20px 22px 15px;border-bottom:1px solid var(--line);background:var(--glass-strong)}
-.booking-eyebrow{color:var(--blue);font-size:var(--text-caption);font-weight:var(--weight-semibold)}
-.booking-head h2{margin:5px 0 4px}
-.booking-head p{margin:0;color:var(--muted);font-size:var(--text-note);line-height:var(--leading-body)}
-.booking-close{width:36px;height:36px;display:grid;place-items:center;flex:0 0 auto;border:1px solid var(--line);border-radius:50%;background:var(--surface)}
-.booking-close svg{width:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
-.booking-scroll{flex:1;min-height:0;overflow:auto;padding:14px 18px 24px}
-.booking-summary,.booking-section,.booking-confirmation{margin-bottom:12px;border:1px solid var(--line);border-radius:19px;background:var(--surface);box-shadow:0 7px 22px rgba(26,45,72,.06)}
-.booking-summary{padding:15px;background:linear-gradient(145deg,color-mix(in srgb,var(--blue) 10%,var(--surface)),var(--surface))}
-.booking-summary-top{display:flex;justify-content:space-between;gap:12px;align-items:start}
-.booking-summary-top small,.booking-summary-grid small{display:block;color:var(--muted);font-size:var(--text-caption);font-weight:var(--weight-medium)}
-.booking-summary-top strong{display:block;margin-top:4px;font-size:var(--text-body);line-height:var(--leading-tight)}
-.booking-summary-top>span{padding:5px 8px;border-radius:999px;color:var(--blue);background:color-mix(in srgb,var(--blue) 10%,transparent);font-size:var(--text-note);font-weight:var(--weight-semibold);white-space:nowrap}
-.booking-summary-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:13px}
-.booking-summary-grid>div{padding:9px;border:1px solid var(--line);border-radius:13px;background:color-mix(in srgb,var(--glass-strong) 74%,transparent)}
-.booking-summary-grid strong{display:block;margin-top:4px;font-size:var(--text-label);line-height:var(--leading-body);overflow-wrap:anywhere}
-.booking-summary-terms{display:flex;justify-content:space-between;gap:10px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:var(--text-note)}
-.booking-summary-terms b{color:var(--blue)}
-.booking-section{padding:15px;border-color:color-mix(in srgb,var(--blue) 10%,var(--line))}
-.booking-section-head{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:10px}
-.booking-section-head span{display:block;font-size:var(--text-body);font-weight:var(--weight-semibold)}
-.booking-section-head small{display:block;margin-top:3px;color:var(--muted);font-size:var(--text-note)}
-.template-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:7px}
-.template-save-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;margin-top:8px}
-.template-toolbar select,.template-save-row input,.booking-field input,.booking-field textarea,.booking-field select,.booking-container-row select,.booking-qty input{width:100%;border:1px solid var(--line);outline:0;border-radius:12px;color:var(--text);background:var(--bg);font-size:var(--text-input)}
-.template-toolbar select,.template-save-row input{min-height:42px;padding:0 10px}
-.booking-secondary,.booking-danger-lite,.booking-add{min-height:40px;padding:0 11px;border:1px solid var(--line);border-radius:12px;background:var(--glass-strong);font-size:var(--text-label);font-weight:var(--weight-semibold)}
-.booking-danger-lite{color:var(--red)}
-.booking-add{min-height:32px;color:var(--blue);background:color-mix(in srgb,var(--blue) 7%,var(--surface))}
-.booking-container-rows{display:grid;gap:7px}
-.booking-container-row{display:grid;grid-template-columns:83px 132px 1fr 32px;gap:7px;align-items:center}
-.booking-container-row>select{height:42px;padding:0 8px}
-.booking-qty{height:42px;display:grid;grid-template-columns:34px 1fr 34px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg)}
-.booking-qty button{border:0;background:transparent;font-size:var(--text-section)}
-.booking-qty input{border:0;border-left:1px solid var(--line);border-right:1px solid var(--line);border-radius:0;text-align:center}
-.booking-row-price{color:var(--muted);font-size:var(--text-note);text-align:right}
-.booking-remove{width:32px;height:32px;border:1px solid var(--line);border-radius:10px;color:var(--red);background:var(--glass-strong)}
-.booking-estimate{display:grid;grid-template-columns:1fr auto;gap:3px 12px;align-items:end;margin-top:10px;padding:11px;border-radius:14px;background:color-mix(in srgb,var(--blue) 8%,var(--surface))}
-.booking-estimate span{font-size:var(--text-label);font-weight:var(--weight-semibold)}
-.booking-estimate strong{color:var(--blue);font-size:var(--text-section)}
-.booking-estimate small{grid-column:1/-1;color:var(--muted);font-size:var(--text-note)}
-.booking-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
-.booking-field{display:block}
-.booking-field.span-2{grid-column:1/-1}
-.booking-field>span{display:block;margin:0 0 6px 2px;color:var(--muted);font-size:var(--text-label);font-weight:var(--weight-medium)}
-.booking-field input,.booking-field textarea,.booking-field select{min-height:44px;padding:9px 10px}
-.booking-field textarea{resize:vertical;line-height:var(--leading-tight)}
-.weight-row{display:grid;grid-template-columns:1fr 75px;gap:6px}
-.booking-confirmation{padding:12px}
-.booking-confirmation label{display:flex;align-items:flex-start;gap:9px;color:var(--muted);font-size:var(--text-note);line-height:var(--leading-body)}
-.booking-confirmation input{margin-top:2px;accent-color:var(--blue)}
-.booking-honeypot{position:absolute!important;left:-10000px!important;width:1px!important;height:1px!important;overflow:hidden!important}
-.booking-message{display:none;padding:12px;border-radius:14px;font-size:var(--text-note);line-height:var(--leading-body)}
-.booking-message.show{display:block}
-.booking-message strong,.booking-message span{display:block}
-.booking-message span{margin-top:4px}
-.booking-message.success{color:var(--green);background:color-mix(in srgb,var(--green) 10%,var(--surface));border:1px solid color-mix(in srgb,var(--green) 30%,var(--line))}
-.booking-message.warning{color:var(--orange);background:color-mix(in srgb,var(--orange) 10%,var(--surface));border:1px solid color-mix(in srgb,var(--orange) 30%,var(--line))}
-.booking-message.error{color:var(--red);background:color-mix(in srgb,var(--red) 10%,var(--surface));border:1px solid color-mix(in srgb,var(--red) 30%,var(--line))}
-.booking-footer{display:grid;grid-template-columns:110px 1fr;gap:9px;padding:13px 18px max(13px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--glass-strong);backdrop-filter:blur(20px)}
-.booking-submit{min-height:50px;border:0;border-radius:15px;color:#fff;background:linear-gradient(180deg,#28a0ff,var(--blue));box-shadow:0 10px 24px rgba(0,122,255,.24);font-size:var(--text-ui);font-weight:var(--weight-semibold)}
-.booking-submit:disabled{opacity:.55}
-.booking-footer>.booking-secondary{min-height:50px}
-.booking-open{overflow:hidden}
-@media(max-width:720px){.booking-drawer{width:100%}
-.booking-head{padding:16px 16px 12px}
-.booking-scroll{padding:12px}
-.booking-summary-grid,.booking-grid{grid-template-columns:1fr}
-.booking-field.span-2{grid-column:auto}
-.booking-container-row{grid-template-columns:76px 118px 1fr 30px}
-.template-toolbar{grid-template-columns:1fr auto}
-.template-toolbar .booking-danger-lite{grid-column:2}
-.template-save-row{grid-template-columns:1fr}
-.booking-footer{grid-template-columns:90px 1fr}}
-@media(max-width:430px){.booking-container-row{grid-template-columns:74px 116px 1fr}.booking-remove{grid-column:3;justify-self:end}.booking-row-price{grid-column:1/3;text-align:left}.booking-summary-grid{gap:7px}}
-
-/* V1.8 booking UI */
-.booking-launch-button{
-  min-height:52px;
-  margin-top:12px;
-  border-radius:16px;
-  background:linear-gradient(180deg,#ffad25,#f28b00);
-  box-shadow:0 12px 26px rgba(242,139,0,.25);
-}
-.booking-launch-button:hover:not(:disabled){
-  filter:brightness(1.035);
-  box-shadow:0 15px 30px rgba(242,139,0,.3);
-}
-.booking-drawer{
-  width:min(760px,100%);
-  background:var(--bg);
-}
+/* Frame of the booking drawer: head, sections, footer and their buttons.
+   scripts/sync-inline-styles.mjs copies this file into index.html. */
 .booking-head{
   position:sticky;
   top:0;
   z-index:5;
-  padding:20px 24px 16px;
-  background:color-mix(in srgb,var(--glass-strong) 96%,transparent);
-  backdrop-filter:blur(24px);
-}
-.booking-scroll{
-  padding:16px 20px 28px;
-}
-.booking-summary{
-  padding:17px;
-  border-color:color-mix(in srgb,var(--blue) 26%,var(--line));
-  background:
-    radial-gradient(circle at top right,color-mix(in srgb,var(--blue) 15%,transparent),transparent 42%),
-    var(--surface);
-}
-.booking-summary-route{
   display:flex;
-  justify-content:space-between;
-  gap:14px;
   align-items:flex-start;
-}
-.booking-summary-route small,
-.booking-vessel-highlight span,
-.booking-summary-terms small{
-  display:block;
-  color:var(--muted);
-  font-size:var(--text-note);
-  font-weight:var(--weight-medium);
-}
-.booking-summary-route strong{
-  display:block;
-  margin-top:5px;
-  font-size:var(--text-body);
-  line-height:var(--leading-tight);
-}
-.booking-summary-route>span{
-  flex:0 0 auto;
-  padding:6px 9px;
-  border-radius:999px;
-  color:var(--blue);
-  background:color-mix(in srgb,var(--blue) 10%,transparent);
-  font-size:var(--text-note);
-  font-weight:var(--weight-semibold);
-}
-.booking-vessel-highlight{
-  margin-top:13px;
-  padding:13px 14px;
-  border:1px solid color-mix(in srgb,var(--blue) 30%,var(--line));
-  border-radius:15px;
-  background:color-mix(in srgb,var(--blue) 8%,var(--surface));
-}
-.booking-vessel-highlight strong{
-  display:block;
-  margin-top:5px;
-  color:var(--blue);
-  font-size:var(--text-body);
-  line-height:var(--leading-tight);
-  overflow-wrap:anywhere;
-}
-.booking-summary-grid{
-  grid-template-columns:repeat(4,minmax(0,1fr));
-  gap:8px;
-  margin-top:11px;
-}
-.booking-summary-grid>div{
-  min-height:67px;
-  padding:10px;
-  background:color-mix(in srgb,var(--glass-strong) 82%,var(--bg));
-}
-.booking-summary-grid strong{
-  margin-top:5px;
-}
-.booking-summary-terms{
-  align-items:center;
-  padding:11px 12px;
-  border:1px solid color-mix(in srgb,var(--green) 24%,var(--line));
-  border-radius:14px;
-  background:color-mix(in srgb,var(--green) 7%,var(--surface));
-}
-.booking-summary-terms>div{
-  min-width:0;
-}
-.booking-summary-terms b{
-  display:block;
-  margin-top:4px;
-  font-size:var(--text-label);
-  line-height:var(--leading-tight);
-  overflow-wrap:anywhere;
-}
-.booking-summary-terms>span{
-  flex:0 0 auto;
-  padding:5px 8px;
-  border-radius:999px;
-  color:var(--green);
-  background:color-mix(in srgb,var(--green) 10%,transparent);
-  font-size:var(--text-note);
-  font-weight:var(--weight-semibold);
-}
-.booking-section{
-  padding:16px;
-  border-radius:20px;
-  border-color:color-mix(in srgb,var(--blue) 16%,var(--line));
-}
-.booking-section-head{
-  margin-bottom:12px;
-}
-.booking-grid{
-  grid-template-columns:repeat(2,minmax(0,1fr));
   gap:12px;
+  padding:max(20px,env(safe-area-inset-top)) var(--gutter) 16px;
+  border-bottom:1px solid var(--line);
+  background:var(--surface);
 }
-.booking-field.span-2{
-  grid-column:auto;
-}
-.booking-field>span,
-.booking-field-label{
-  display:block;
-  margin-bottom:7px;
+.booking-head h2{margin:2px 0 0;overflow-wrap:anywhere}
+.booking-head p{margin:0;color:var(--muted);font-size:var(--text-note);line-height:var(--leading-body)}
+.booking-close{
+  display:grid;
+  place-items:center;
+  flex:none;
+  width:44px;
+  height:44px;
+  margin-left:auto;
+  border:0;
+  border-radius:50%;
   color:var(--text);
+  background:none;
+}
+.booking-close:hover{background:var(--bg)}
+.booking-close svg{width:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.booking-scroll{flex:1;min-height:0;overflow:auto}
+/* Sections follow each other with a line between them, not as cards. */
+.booking-section,.booking-confirmation{padding:18px var(--gutter) 20px;border-bottom:1px solid var(--line)}
+.booking-section-head{margin-bottom:12px}
+.booking-section-head span{display:block;font-size:var(--text-body);font-weight:var(--weight-semibold)}
+.booking-section-head small{display:block;margin-top:3px;color:var(--muted);font-size:var(--text-note)}
+.booking-confirmation label{display:flex;align-items:flex-start;gap:9px;font-size:var(--text-note);line-height:var(--leading-body)}
+.booking-confirmation input{margin-top:2px;accent-color:var(--blue)}
+.booking-secondary{
+  min-height:44px;
+  padding:0 14px;
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  color:var(--text);
+  background:var(--surface);
   font-size:var(--text-label);
-  font-weight:var(--weight-medium);
+  font-weight:var(--weight-semibold);
 }
-.booking-field input,
-.booking-field textarea,
-.booking-field select{
-  min-height:48px;
-  padding:11px 12px;
-  border-radius:13px;
-  background:color-mix(in srgb,var(--bg) 76%,var(--surface));
-  font-size:var(--text-input);
+.booking-secondary:hover:not(:disabled){background:var(--bg)}
+.booking-secondary:disabled{cursor:not-allowed;opacity:.55}
+.booking-submit{
+  min-height:44px;
+  padding:0 18px;
+  border:0;
+  border-radius:var(--radius);
+  color:#fff;
+  background:var(--fill);
+  font-size:var(--text-ui);
+  font-weight:var(--weight-semibold);
 }
-.booking-field input:focus,
-.booking-field textarea:focus,
-.booking-field select:focus{
-  border-color:color-mix(in srgb,var(--blue) 50%,var(--line));
-  box-shadow:0 0 0 4px color-mix(in srgb,var(--blue) 8%,transparent);
-}
-.booking-field textarea{
-  min-height:48px;
-  height:48px;
-}
-.booking-field .booking-field-hint,
-.booking-field-error{
-  display:block;
-  margin:5px 0 0 2px;
-  font-size:var(--text-note);
-  line-height:var(--leading-tight);
-}
-.booking-field .booking-field-hint{color:var(--muted)}
-.booking-field-error{color:color-mix(in srgb,var(--red) 72%,var(--text));font-weight:var(--weight-medium)}
-.booking-field-error[hidden]{display:none}
-.booking-field input[aria-invalid="true"]{border-color:var(--red)}
-.booking-container-row{
-  grid-template-columns:96px 142px minmax(100px,1fr) 34px;
-}
+.booking-submit:hover:not(:disabled){background:var(--fill-hover)}
+.booking-submit:disabled{color:var(--muted);background:color-mix(in srgb,var(--muted) 22%,var(--surface));cursor:not-allowed}
 .booking-footer{
   position:sticky;
   bottom:0;
   z-index:5;
-  padding:14px 20px max(14px,env(safe-area-inset-bottom));
+  display:grid;
+  grid-template-columns:110px 1fr;
+  gap:9px;
+  padding:14px var(--gutter) max(14px,env(safe-area-inset-bottom));
+  border-top:1px solid var(--line);
+  background:var(--surface);
 }
-.booking-submit{
-  background:linear-gradient(180deg,#ffad25,#f28b00);
-  box-shadow:0 10px 24px rgba(242,139,0,.24);
-}
-@media(max-width:760px){
-  .booking-summary-grid{grid-template-columns:1fr 1fr}
-}
+.booking-footer>button{min-height:50px}
 @media(max-width:600px){
-  .booking-head{padding:17px 16px 13px}
-  .booking-scroll{padding:12px}
-  .booking-grid{grid-template-columns:1fr}
-  .booking-summary-route{display:block}
-  .booking-summary-route>span{display:inline-block;margin-top:8px}
-  .booking-container-row{grid-template-columns:82px 126px 1fr 32px}
-}
-@media(max-width:430px){
-  .booking-container-row{grid-template-columns:minmax(0,1fr) minmax(106px,1.4fr) 34px}
-  .booking-remove{grid-column:3;grid-row:1}
-  .booking-row-price{grid-column:1/-1;grid-row:2;text-align:left}
+  .booking-head{padding-block:max(16px,env(safe-area-inset-top)) 12px}
+  .booking-footer{grid-template-columns:90px 1fr}
 }
   </style>
   <style id="sitc-account-inline-styles">
-.customer-account-button{min-width:40px;height:40px;display:flex;align-items:center;justify-content:center;gap:7px;padding:0 11px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.42);backdrop-filter:blur(18px);font-size:var(--text-label);font-weight:var(--weight-medium);transition:.2s ease}
-.customer-account-button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.customer-account-button.signed-in{color:var(--blue);border-color:color-mix(in srgb,var(--blue) 28%,var(--line));background:color-mix(in srgb,var(--blue) 8%,var(--glass-strong))}
-.customer-account-button:active{transform:scale(.96)}
-.customer-account-backdrop{position:fixed;z-index:3300;inset:0;display:grid;place-items:center;padding:18px;background:rgba(0,0,0,.32);backdrop-filter:blur(8px);opacity:0;visibility:hidden;transition:.25s ease}
-.customer-account-backdrop.show{opacity:1;visibility:visible}
-.customer-account-card{width:min(620px,100%);max-height:min(90vh,820px);overflow:auto;border:1px solid var(--line);border-radius:28px;background:var(--glass-strong);box-shadow:0 30px 100px rgba(0,0,0,.32);transform:translateY(14px) scale(.98);transition:.28s cubic-bezier(.2,.8,.2,1)}
-.customer-account-backdrop.show .customer-account-card{transform:translateY(0) scale(1)}
-.customer-account-head{display:flex;justify-content:space-between;gap:16px;padding:20px 22px 15px;border-bottom:1px solid var(--line)}
-.customer-account-head h2{margin:5px 0 3px}
-.customer-account-head p{margin:0;color:var(--muted);font-size:var(--text-note);line-height:var(--leading-body)}
-.customer-account-eyebrow{color:var(--blue);font-size:var(--text-note);font-weight:var(--weight-semibold)}
-.customer-account-close{width:36px;height:36px;display:grid;place-items:center;flex:0 0 auto;border:1px solid var(--line);border-radius:50%;background:var(--surface)}
-.customer-account-close svg{width:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
-.customer-account-body{padding:17px 20px 22px}
-.auth-switch{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:4px;border:1px solid var(--line);border-radius:15px;background:color-mix(in srgb,var(--bg) 70%,transparent);margin-bottom:14px}
-.auth-switch button{min-height:38px;border:0;border-radius:11px;color:var(--muted);background:transparent;font-size:var(--text-label);font-weight:var(--weight-semibold)}
-.auth-switch button.active{color:#fff;background:var(--blue)}
-.customer-auth-form,.customer-profile-form{display:grid;gap:11px}
-.customer-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.customer-field{display:grid;gap:6px}
-.customer-field.span-2{grid-column:1/-1}
-.customer-field>span{color:var(--muted);font-size:var(--text-label);font-weight:var(--weight-medium)}
-.customer-field input,.customer-field textarea{width:100%;min-height:48px;padding:10px 11px;border:1px solid var(--line);border-radius:14px;color:var(--text);background:var(--surface);outline:0;font-size:var(--text-input)}
-.customer-field textarea{min-height:92px;resize:vertical;line-height:var(--leading-body)}
-.customer-field input:focus,.customer-field textarea:focus{border-color:color-mix(in srgb,var(--blue) 45%,var(--line));box-shadow:0 0 0 4px color-mix(in srgb,var(--blue) 8%,transparent)}
-.customer-account-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:4px}
-.customer-account-primary,.customer-account-secondary,.customer-account-danger{min-height:45px;padding:0 14px;border-radius:14px;font-size:var(--text-ui);font-weight:var(--weight-semibold)}
-.customer-account-primary{border:0;color:#fff;background:linear-gradient(180deg,#2696ff,var(--blue))}
-.customer-account-secondary{border:1px solid var(--line);background:var(--surface)}
-.customer-account-danger{border:1px solid color-mix(in srgb,var(--red) 25%,var(--line));color:var(--red);background:color-mix(in srgb,var(--red) 5%,var(--surface))}
-.customer-account-message{display:none;margin-top:10px;padding:10px 11px;border-radius:13px;font-size:var(--text-note);line-height:var(--leading-body)}
-.customer-account-message.show{display:block}
-.customer-account-message.error{color:var(--red);background:color-mix(in srgb,var(--red) 8%,transparent)}
-.customer-account-message.success{color:var(--green);background:color-mix(in srgb,var(--green) 8%,transparent)}
-.profile-summary{display:flex;align-items:center;gap:11px;margin-bottom:13px;padding:11px;border:1px solid var(--line);border-radius:16px;background:color-mix(in srgb,var(--blue) 5%,var(--surface))}
-.profile-avatar{width:39px;height:39px;display:grid;place-items:center;border-radius:13px;color:#fff;background:linear-gradient(145deg,#249aff,#0064d8);font-weight:var(--weight-semibold)}
-.profile-summary strong,.profile-summary small{display:block}
-.profile-summary strong{font-size:var(--text-label);overflow-wrap:anywhere}
-.profile-summary small{margin-top:3px;color:var(--muted);font-size:var(--text-note)}
-.profile-note{margin:0;padding:10px 11px;border-radius:13px;color:var(--muted);background:color-mix(in srgb,var(--orange) 7%,transparent);font-size:var(--text-note);line-height:var(--leading-body)}
-@media(max-width:840px){.customer-account-button span{display:none}.customer-account-button{width:37px;min-width:37px;padding:0;border-radius:50%}}
-.customer-field>label{color:var(--muted);font-size:var(--text-label);font-weight:var(--weight-medium)}
-.customer-field-help,.customer-field-error{margin:0;font-size:var(--text-note);line-height:var(--leading-body)}
-.customer-field-help{color:var(--muted)}
-.customer-field-error{color:var(--red);font-weight:var(--weight-medium)}
-.customer-field input[aria-invalid="true"]{border-color:var(--red)}
-.customer-auth-actions{align-items:center;justify-content:space-between}
-.customer-register{margin:0;color:var(--muted);font-size:var(--text-note)}
-.customer-register a{display:inline-block;min-height:44px;padding:0 4px;line-height:44px;color:var(--blue);font-weight:var(--weight-semibold);text-decoration:none}
-.customer-register a:hover,.customer-register a:focus-visible{text-decoration:underline}
-.customer-account-card.verifying{width:min(1040px,100%)}
-.customer-signin-verify{display:grid;gap:8px;margin-top:12px}
-.customer-signin-verify[hidden]{display:none}
-.customer-auth-form[hidden]{display:none}
-.customer-signin-verify .ebooking-signin{margin:0;font-size:var(--text-label);font-weight:var(--weight-semibold);color:var(--text)}
-.customer-password{position:relative}
-.customer-password input{padding-right:52px}
-.customer-password-toggle{position:absolute;top:50%;right:2px;width:44px;height:44px;display:grid;place-items:center;transform:translateY(-50%);border:0;border-radius:12px;color:var(--muted);background:transparent}
-.customer-password-toggle svg{width:18px;fill:none;stroke:currentColor;stroke-width:1.8}
-.customer-password-toggle[aria-pressed="true"]{color:var(--blue)}
-.customer-password-toggle:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
-.sitc-verify{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:13px;padding:11px 12px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
-.sitc-verify strong{display:block;font-size:var(--text-label)}
-.sitc-verify p{margin:3px 0 0;color:var(--muted);font-size:var(--text-note);line-height:var(--leading-body)}
-.sitc-verify[data-state="verified"]{border-color:color-mix(in srgb,var(--green) 35%,var(--line))}
-.sitc-verify[data-state="verified"] p{color:var(--green)}
-.sitc-verify[data-state="pending"]{border-color:color-mix(in srgb,var(--orange) 40%,var(--line))}
-@media(max-width:560px){.customer-form-grid{grid-template-columns:1fr}.customer-field.span-2{grid-column:auto}.customer-account-card{border-radius:23px}.customer-account-body{padding:14px}.customer-account-head{padding:17px 16px 13px}}
-
-/* V1.8 customer account UI */
-.customer-account-button{
-  min-width:auto;
-  height:40px;
-  padding:0 14px;
-  gap:8px;
-  border-color:color-mix(in srgb,var(--blue) 18%,var(--line));
-  background:color-mix(in srgb,var(--surface) 78%,transparent);
-}
-.customer-account-status-dot{
-  width:8px;
-  height:8px;
-  flex:0 0 auto;
-  border-radius:50%;
-  background:var(--muted);
-  box-shadow:0 0 0 4px color-mix(in srgb,var(--muted) 10%,transparent);
-}
-.customer-account-button.signed-in .customer-account-status-dot{
-  background:var(--green);
-  box-shadow:0 0 0 4px color-mix(in srgb,var(--green) 12%,transparent);
-}
+/* Sign-in and account dialog. scripts/sync-inline-styles.mjs copies this file into index.html. */
 .customer-account-backdrop{
-  transition-property:opacity;
+  position:fixed;
+  z-index:3300;
+  inset:0;
+  display:grid;
+  place-items:center;
+  padding:18px;
+  background:rgb(8 24 36 / 38%);
+  opacity:0;
+  visibility:hidden;
+  transition:opacity .25s ease;
 }
+.customer-account-backdrop.show{opacity:1;visibility:visible}
 .customer-account-card{
-  transition-property:transform;
-  --customer-action:color-mix(in srgb,var(--blue) 84%,#000);
-  --customer-link:color-mix(in srgb,var(--blue) 68%,var(--text));
   width:min(440px,100%);
   max-height:min(90dvh,820px);
-  border-radius:18px;
+  overflow:auto;
+  border-radius:var(--radius-card);
   background:var(--surface);
-  box-shadow:0 16px 48px rgba(0,0,0,.22);
+  box-shadow:var(--shadow);
+  transform:translateY(14px);
+  transition:transform .28s cubic-bezier(.2,.8,.2,1);
 }
+.customer-account-card.verifying{width:min(1040px,100%)}
+.customer-account-backdrop.show .customer-account-card{transform:none}
 .customer-account-head{
-  align-items:center;
-  padding:14px 20px 14px 24px;
-}
-.customer-account-head h2{
-  margin:0;
-}
-.customer-account-close{
-  width:44px;
-  height:44px;
-  color:var(--muted);
-}
-.customer-account-close:hover,.customer-password-toggle:hover{
-  color:var(--text);
-  background:color-mix(in srgb,var(--blue) 8%,var(--surface));
-}
-.customer-account-body{
-  padding:20px 24px 18px;
-}
-.customer-auth-form{
-  gap:10px;
-}
-.customer-auth-form .customer-form-grid{
-  grid-template-columns:minmax(0,1fr);
-  gap:14px;
-}
-.customer-auth-form .customer-field>label{
-  color:var(--text);
-}
-.customer-auth-form .customer-field input{
-  min-height:48px;
-  border-radius:10px;
-  caret-color:var(--blue);
-}
-.customer-auth-form .customer-field input:focus{
-  box-shadow:none;
-}
-.customer-account-message.info{
-  margin:0;
-  padding:0;
-  text-align:center;
-  color:var(--muted);
-}
-.customer-account-card .customer-auth-actions{
-  display:grid;
-  gap:2px;
-  margin-top:2px;
-  justify-content:stretch;
-}
-.customer-auth-actions .customer-account-primary{
-  background:var(--customer-action);
-  border-radius:10px;
-}
-.customer-auth-actions .customer-account-primary:hover{
-  background:color-mix(in srgb,var(--customer-action) 92%,#000);
-}
-.customer-auth-actions .customer-account-primary:disabled{
-  opacity:.72;
-  cursor:wait;
-}
-.customer-auth-actions .customer-register{
-  text-align:center;
-}
-.customer-auth-actions .customer-register a{
-  color:var(--customer-link);
-}
-.customer-account-card button:focus-visible,
-.customer-account-card a:focus-visible,
-.customer-auth-form .customer-field input:focus-visible{
-  outline:2px solid var(--blue);
-  outline-offset:2px;
-}
-.customer-auth-form .customer-password-toggle:focus-visible{
-  outline-offset:-2px;
-}
-.customer-password-toggle .customer-password-strike{
-  display:none;
-  stroke-linecap:round;
-}
-.customer-password-toggle[aria-pressed="true"] .customer-password-strike{
-  display:block;
-}
-@media(max-width:520px){
-  .customer-account-head{padding:10px 12px 10px 16px}
-
-  .customer-account-body{padding:16px 16px 12px}
-}
-@media(prefers-reduced-motion:reduce){
-  .customer-account-backdrop,.customer-account-card{transition:none}
-}
-.customer-auth-welcome{
-  margin-bottom:13px;
-  padding:14px 15px;
-  border:1px solid color-mix(in srgb,var(--blue) 22%,var(--line));
-  border-radius:17px;
-  background:color-mix(in srgb,var(--blue) 7%,var(--surface));
-}
-.customer-auth-welcome strong{
-  display:block;
-  font-size:var(--text-ui);
-}
-.customer-auth-welcome p{
-  margin:5px 0 0;
-  color:var(--muted);
-  font-size:var(--text-note);
-  line-height:var(--leading-body);
-}
-.auth-switch{
-  margin-bottom:15px;
-}
-.customer-remember-controls{
   display:flex;
   align-items:center;
   justify-content:space-between;
-  gap:0 12px;
-  flex-wrap:wrap;
+  gap:16px;
+  padding:14px 16px 14px 24px;
+  border-bottom:1px solid var(--line);
 }
+.customer-account-head h2{margin:0}
+.customer-account-close,.customer-password-toggle{
+  display:grid;
+  place-items:center;
+  flex:none;
+  width:44px;
+  height:44px;
+  padding:0;
+  border:0;
+  border-radius:50%;
+  color:var(--muted);
+  background:none;
+}
+.customer-account-close:hover,.customer-password-toggle:hover{color:var(--text);background:var(--bg)}
+.customer-account-close svg{width:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.customer-account-body{padding:20px 24px 18px}
+.customer-auth-form{display:grid;gap:10px}
+.customer-form-grid{display:grid;gap:14px}
+.customer-field{display:grid;gap:6px}
+.customer-field>label{font-size:var(--text-label);font-weight:var(--weight-medium)}
+.customer-field input{
+  width:100%;
+  min-height:48px;
+  padding:10px 12px;
+  border:1px solid var(--field-line);
+  border-radius:var(--radius);
+  color:var(--text);
+  background:var(--surface);
+  font-size:var(--text-input);
+}
+.customer-field input:focus-visible{border-color:var(--blue);outline-offset:-1px}
+.customer-field input[aria-invalid="true"]{border-color:var(--red)}
+.customer-field-help,.customer-field-error{margin:0;font-size:var(--text-note);line-height:var(--leading-body)}
+.customer-field-help{color:var(--muted)}
+.customer-field-error{color:var(--red);font-weight:var(--weight-medium)}
+.customer-password{position:relative}
+.customer-password input{padding-right:52px}
+.customer-password-toggle{position:absolute;top:50%;right:2px;transform:translateY(-50%)}
+.customer-password-toggle svg{width:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.customer-password-toggle[aria-pressed="true"]{color:var(--blue)}
+.customer-password-toggle:focus-visible{outline-offset:-2px}
+.customer-password-toggle[aria-pressed="false"] .customer-password-strike{display:none}
+.customer-remember-controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 12px}
 .customer-remember{
   display:flex;
   align-items:center;
   gap:9px;
   width:fit-content;
   min-height:44px;
-  color:var(--text);
   font-size:var(--text-label);
   line-height:var(--leading-tight);
   cursor:pointer;
 }
-.customer-remember input{
-  flex:none;
-  width:16px;
-  height:16px;
-  margin:0;
-  accent-color:var(--blue);
-}
+.customer-remember input{flex:none;width:16px;height:16px;margin:0;accent-color:var(--blue)}
 .customer-forget-signin{
   min-height:44px;
   padding:0;
   border:0;
-  background:transparent;
-  color:var(--text);
-  font:inherit;
+  background:none;
   font-size:var(--text-label);
   text-decoration:underline;
   text-underline-offset:2px;
 }
-.customer-remember input:focus-visible,
-.customer-forget-signin:focus-visible{
-  outline:2px solid var(--blue);
-  outline-offset:3px;
-}
-.customer-field>span{
-  color:var(--text);
-}
-.customer-field input,
-.customer-field textarea{
-  min-height:50px;
-  background:var(--surface);
-}
-.customer-account-actions{
-  margin-top:8px;
-}
-.customer-account-primary,
-.customer-account-secondary,
-.customer-account-danger{
+.customer-account-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:14px}
+.customer-auth-actions{display:grid;justify-content:stretch;gap:2px;margin-top:2px}
+.customer-account-primary,.customer-account-danger{
   min-height:48px;
   padding:0 17px;
+  border:1px solid transparent;
+  border-radius:var(--radius);
+  font-size:var(--text-ui);
+  font-weight:var(--weight-semibold);
 }
-.profile-summary{
-  padding:13px;
-  border-color:color-mix(in srgb,var(--blue) 20%,var(--line));
-}
+.customer-account-primary{color:#fff;background:var(--fill)}
+.customer-account-primary:hover:not(:disabled){background:var(--fill-hover)}
+.customer-account-primary:disabled{opacity:.72;cursor:wait}
+.customer-account-danger{border-color:color-mix(in srgb,var(--red) 45%,var(--line));color:var(--red);background:var(--surface)}
+.customer-account-danger:hover{background:color-mix(in srgb,var(--red) 7%,var(--surface))}
+.customer-register{margin:0;color:var(--muted);font-size:var(--text-note);text-align:center}
+.customer-register a{display:inline-block;padding:0 4px;color:var(--blue);font-weight:var(--weight-semibold);line-height:44px;text-decoration:none}
+.customer-register a:is(:hover,:focus-visible){text-decoration:underline}
+.customer-account-message{display:none;margin-top:10px;padding:10px 12px;border-radius:var(--radius);font-size:var(--text-note);line-height:var(--leading-body)}
+.customer-account-message.show{display:block}
+.customer-account-message.error{color:var(--red);background:color-mix(in srgb,var(--red) 7%,var(--surface))}
+.customer-account-message.success{background:color-mix(in srgb,var(--green) 9%,var(--surface))}
+.customer-account-message.info{margin:0;padding:0;color:var(--muted);text-align:center}
+.customer-signin-verify{display:grid;gap:8px;margin-top:12px}
+.customer-signin-verify .ebooking-signin{margin:0;font-weight:var(--weight-semibold)}
+.profile-summary{display:flex;align-items:center;gap:12px;margin-bottom:14px}
 .profile-avatar{
+  display:grid;
+  place-items:center;
+  flex:none;
   width:44px;
   height:44px;
+  border-radius:50%;
+  color:#fff;
+  background:var(--fill);
+  font-weight:var(--weight-semibold);
 }
-@media(max-width:840px){
-  .customer-account-button span{display:inline}
-  .customer-account-button{
-    width:auto;
-    min-width:auto;
-    padding:0 11px;
-    border-radius:999px;
+.profile-summary strong{display:block;font-size:var(--text-ui);overflow-wrap:anywhere}
+.profile-summary small{display:block;margin-top:2px;color:var(--muted);font-size:var(--text-note)}
+/* On phones the dialog is a sheet at the lower edge. */
+@media(max-width:840px),(pointer:coarse) and (hover:none) and (max-width:1180px){
+  .customer-account-backdrop{place-items:end stretch;padding:14px 0 0}
+  .customer-account-card,.customer-account-card.verifying{
+    width:100%;
+    max-height:100%;
+    padding-bottom:env(safe-area-inset-bottom);
+    border-radius:var(--radius-card) var(--radius-card) 0 0;
   }
+  .customer-account-head{padding:10px 8px 10px 16px}
+  .customer-account-body{padding:16px 16px 12px}
 }
-@media(max-width:520px){
-  .customer-account-button #customerAccountLabel{display:none}
-  .customer-account-button{
-    width:39px;
-    min-width:39px;
-    padding:0;
-    border-radius:50%;
-  }
-  .customer-account-status-dot{
-    width:10px;
-    height:10px;
-  }
+@media(prefers-reduced-motion:reduce){
+  .customer-account-backdrop,.customer-account-card{transition:none}
 }
   </style>
-  <link rel="stylesheet" href="./assets/mobile-v2.css?v=18.13" />
-  <link rel="stylesheet" href="./assets/online-booking.css?v=30" />
-  <link rel="stylesheet" href="./assets/ebooking.css?v=10" />
+  <link rel="stylesheet" href="./assets/mobile-v2.css?v=18.14" />
+  <link rel="stylesheet" href="./assets/online-booking.css?v=32" />
+  <link rel="stylesheet" href="./assets/ebooking.css?v=11" />
   <style id="mobileEmergencyLayout">
-    /* Built-in mobile fallback: prevents the desktop map layout appearing when an old CSS/JS file is cached. */
+    /* Phones before mobile-v2.js has built their header, or when it cannot load: the page header as a plain bar, the search below it, no map. */
     @media (max-width:840px), (pointer:coarse) and (hover:none) and (max-width:1180px){
-      html,body{position:fixed!important;inset:0!important;width:100%!important;height:100%!important;overflow:hidden!important;background:var(--bg)!important}
-      .app{position:fixed!important;inset:0!important;width:100%!important;height:100%!important;overflow:hidden!important;background:var(--bg)!important}
-      #map,.map-tools,.route-status,.mobile-map-context{display:none!important}
-      .workspace{
-        position:fixed!important;z-index:1700!important;
-        top:calc(64px + env(safe-area-inset-top))!important;
-        right:0!important;bottom:calc(72px + env(safe-area-inset-bottom))!important;left:0!important;
-        width:auto!important;height:auto!important;max-height:none!important;
-        border:0!important;border-radius:22px 22px 0 0!important;
-        background:var(--bg)!important;box-shadow:none!important;overflow:hidden!important
-      }
-      .workspace-body{max-height:none!important;overflow-y:auto!important;overflow-x:hidden!important;padding:18px 12px 110px!important;-webkit-overflow-scrolling:touch!important}
-      .floating-card{right:8px!important;left:8px!important;bottom:calc(76px + env(safe-area-inset-bottom))!important;width:auto!important;max-height:72vh!important;overflow:auto!important}
-      .query-options,.track-search,.track-summary{grid-template-columns:1fr!important}
-      .schedule-query-card,.query-card,.tracking-batch-card{width:100%!important;max-width:100%!important;box-sizing:border-box!important}
-      .route-stack,.route-field,.compact-field,.compact-shell,.tracking-batch-input{max-width:100%!important;box-sizing:border-box!important}
-      .sailing-table,.container-table{min-width:760px!important}
+      html:not(.sitc-v2-ready) :is(#map,.map-tools,.route-status,.floating-card,.nav-tabs,#customerAccountLabel){display:none!important}
       html:not(.sitc-v2-ready) .topbar{
-        display:flex!important;position:fixed!important;z-index:2300!important;align-items:center!important;justify-content:space-between!important;
-        top:env(safe-area-inset-top)!important;right:0!important;left:0!important;
-        min-height:58px!important;padding:7px 14px!important;border:0!important;border-bottom:1px solid var(--line)!important;
-        border-radius:0!important;background:var(--glass-strong)!important;box-shadow:0 7px 24px rgba(16,34,54,.08)!important
+        display:flex!important;position:fixed!important;z-index:2300!important;gap:6px!important;
+        height:calc(58px + env(safe-area-inset-top))!important;padding-inline:10px!important
       }
-      html:not(.sitc-v2-ready) .brand{min-width:0!important;gap:8px!important}
-      html:not(.sitc-v2-ready) .brand-mark{width:34px!important;height:34px!important;border-radius:11px!important}
-      html:not(.sitc-v2-ready) .brand strong{font-size:var(--text-section)!important}
-      html:not(.sitc-v2-ready) .nav-tabs,html:not(.sitc-v2-ready) .desktop-booking-quick{display:none!important}
-      html:not(.sitc-v2-ready) .top-actions{margin-left:auto!important;align-items:center!important;gap:6px!important}
-      html:not(.sitc-v2-ready) .customer-account-button{width:36px!important;min-width:36px!important;height:36px!important;padding:0!important;border-radius:50%!important}
-      html:not(.sitc-v2-ready) #customerAccountLabel{display:none!important}
-      html:not(.sitc-v2-ready) .icon-btn{width:36px!important;height:36px!important}
-      html:not(.sitc-v2-ready) .workspace{bottom:0!important}
+      html:not(.sitc-v2-ready) .workspace{top:calc(58px + env(safe-area-inset-top))!important}
     }
     @media (max-width:430px){
-      html:not(.sitc-v2-ready) .brand-mark{display:none!important}
-      html:not(.sitc-v2-ready) .topbar{gap:6px!important;padding-inline:8px!important}
-      .workspace{top:calc(60px + env(safe-area-inset-top))!important}
-      .workspace-body{padding-inline:10px!important}
+      html:not(.sitc-v2-ready) .brand{display:none!important}
     }
 </style>
-  <link rel="stylesheet" href="./assets/homepage.css?v=5" />
-  <link rel="stylesheet" href="./assets/rate-display.css?v=1" />
-  <link rel="stylesheet" href="./assets/rate-quote.css?v=1" />
-  <link rel="stylesheet" href="./assets/live.css?v=1" />
-  <link rel="modulepreload" href="./assets/live-ui.js?v=3" />
+  <link rel="stylesheet" href="./assets/homepage.css?v=7" />
+  <link rel="stylesheet" href="./assets/rate-display.css?v=2" />
+  <link rel="stylesheet" href="./assets/rate-quote.css?v=2" />
+  <link rel="stylesheet" href="./assets/live.css?v=3" />
+  <link rel="modulepreload" href="./assets/live-ui.js?v=5" />
 </head>
 <body>
   <main class="app">
@@ -1408,14 +495,14 @@
       </nav>
 
       <div class="top-actions">
-        <button class="customer-account-button" id="customerAccountButton" type="button" aria-label="客户登录">
+        <button class="header-button" id="ebookingButton" type="button" data-needs="booking" aria-haspopup="dialog" aria-label="网上订舱" data-eb-label="launch">
+          <span data-eb-copy="launch">网上订舱</span>
+        </button>
+        <button class="header-button" id="customerAccountButton" type="button" aria-label="客户登录">
           <span class="customer-account-status-dot" aria-hidden="true"></span>
           <span id="customerAccountLabel" data-i18n="customerLogin">客户登录</span>
         </button>
-        <button class="customer-account-button ebooking-launch" id="ebookingButton" type="button" data-needs="booking" aria-haspopup="dialog" aria-label="网上订舱" data-eb-label="launch">
-          <span data-eb-copy="launch">网上订舱</span>
-        </button>
-        <button class="customer-account-button ebooking-launch" id="ilogWritebackButton" type="button" aria-haspopup="dialog">
+        <button class="header-button" id="ilogWritebackButton" type="button" aria-haspopup="dialog">
           <span data-i18n="ilogWriteback">ILOG</span>
         </button>
         <div class="preference-controls">
@@ -1432,7 +519,7 @@
             </span>
           </button>
         </div>
-        <button class="icon-btn" id="adminButton" type="button" aria-label="订舱管理后台" title="订舱管理后台">
+        <button class="header-button" id="adminButton" type="button" aria-label="订舱管理后台" title="订舱管理后台">
           <svg viewBox="0 0 24 24"><path d="M12 15.5A3.5 3.5 0 1 0 12 8a3.5 3.5 0 0 0 0 7.5Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.12 2.12-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.55V20h-3v-.08a1.7 1.7 0 0 0-1.03-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06-2.12-2.12.06-.06A1.7 1.7 0 0 0 7 14.72a1.7 1.7 0 0 0-1.55-1.03H5.4v-3h.08A1.7 1.7 0 0 0 7 9.66a1.7 1.7 0 0 0-.34-1.87l-.06-.06 2.12-2.12.06.06A1.7 1.7 0 0 0 10.65 6a1.7 1.7 0 0 0 1.03-1.55V4.4h3v.08A1.7 1.7 0 0 0 15.7 6a1.7 1.7 0 0 0 1.87-.34l.06-.06 2.12 2.12-.06.06a1.7 1.7 0 0 0-.34 1.87 1.7 1.7 0 0 0 1.55 1.03h.08v3h-.08A1.7 1.7 0 0 0 19.4 15Z"/></svg>
         </button>
       </div>
@@ -1520,37 +607,25 @@
           <button type="button" class="rate-launch" id="clearTestDataButton" data-i18n="clearTestData">清除</button>
         </div>
         <section class="view active" id="scheduleView">
-          <div class="query-card schedule-query-card">
+          <div class="schedule-query-card">
             <form id="scheduleForm">
-              <div class="query-group-label">
-                <svg viewBox="0 0 24 24"><path d="M5 19c4-1 5-5 7-8 2-3 4-5 7-6"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/></svg>
-                <span data-i18n="route">航线</span>
-              </div>
-
               <div class="route-stack">
                 <div class="route-field">
-                  <span class="route-node"></span>
-                  <div class="route-field-copy">
-                    <label for="originSelect" data-i18n="origin">起运港</label>
-                    <select id="originSelect">
-                      <option value="Shanghai">上海 · CNSHA</option>
-                    </select>
-                  </div>
-                  <svg class="route-chevron" viewBox="0 0 24 24"><path d="m9 7 5 5-5 5"/></svg>
+                  <p class="route-label"><label for="originSelect" data-i18n="origin">起运港</label><span class="port-code" id="originCode">CNSHA</span></p>
+                  <select id="originSelect" aria-describedby="originCode">
+                    <option value="Shanghai">上海</option>
+                  </select>
                 </div>
-
+                <svg class="route-arrow" viewBox="0 0 34 14" aria-hidden="true"><path d="M1 7h32m-6-6 6 6-6 6"/></svg>
                 <div class="route-field destination-field">
-                  <span class="route-node destination"></span>
-                  <div class="route-field-copy">
-                    <label id="destinationLabel" for="destinationSelect" data-i18n="destination">目的港</label>
-                    <select id="destinationSelect">
-                      <option value="" disabled selected>—</option>
-                    </select>
-                    <input id="destinationSearch" class="destination-search" type="text" role="combobox" aria-autocomplete="list"
-                      aria-expanded="false" aria-controls="destinationOptions" placeholder="输入港名或代码"
-                      maxlength="80" autocomplete="off" spellcheck="false" hidden />
-                  </div>
-                  <svg class="route-chevron" viewBox="0 0 24 24"><path d="m9 7 5 5-5 5"/></svg>
+                  <p class="route-label"><label id="destinationLabel" for="destinationSelect" data-i18n="destination">目的港</label><span class="port-code" id="destinationCode"></span></p>
+                  <select id="destinationSelect" aria-describedby="destinationCode">
+                    <option value="" disabled selected>—</option>
+                  </select>
+                  <input id="destinationSearch" class="destination-search" type="text" role="combobox" aria-autocomplete="list"
+                    aria-expanded="false" aria-controls="destinationOptions" aria-describedby="destinationCode" placeholder="输入港名或代码"
+                    maxlength="80" autocomplete="off" spellcheck="false" hidden />
+                  <svg class="route-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9.5 5 5 5-5"/></svg>
                   <div class="destination-suggestions" id="destinationSuggestions" hidden>
                     <ul id="destinationOptions" role="listbox" aria-labelledby="destinationLabel"></ul>
                     <p id="destinationNoMatch" role="status" hidden></p>
@@ -1560,20 +635,14 @@
 
               <div class="query-options">
                 <div class="compact-field">
-                  <label for="departureDate">
-                    <svg viewBox="0 0 24 24"><path d="M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v14H4V6a1 1 0 0 1 1-1Z"/></svg>
-                    <span data-i18n="departureDate">起始日期</span>
-                  </label>
+                  <label for="departureDate" data-i18n="departureDate">起始日期</label>
                   <div class="compact-shell">
                     <input id="departureDate" type="date" />
                   </div>
                 </div>
 
                 <div class="compact-field" id="agreementField">
-                  <label for="agreementInput">
-                    <svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"/></svg>
-                    <span data-i18n="agreementNo">协议号（选填）</span>
-                  </label>
+                  <label for="agreementInput" data-i18n="agreementNo">协议号（选填）</label>
                   <div class="compact-shell agreement-shell">
                     <input id="agreementInput" autocomplete="off" placeholder="输入客户协议号" data-i18n-placeholder="agreementPlaceholder" aria-describedby="agreementHelp" />
                     <button class="agreement-clear" id="clearAgreementButton" type="button" aria-label="清除协议号" title="清除协议号">
@@ -1583,39 +652,12 @@
                 </div>
                 <p id="agreementHelp" class="agreement-input-help" data-i18n="agreementHelp">留空查市场价，填写有效协议号查协议价。</p>
               </div>
-
-              <div class="export-tools" role="group" aria-labelledby="exportHeading exportScope">
-                <div class="export-tools-title">
-                  <strong id="exportHeading" data-i18n="dataExport">导出 Excel</strong>
-                  <small id="exportScope" data-i18n="exportScope">全部目的港</small>
-                </div>
-                <div class="export-tools-grid">
-                  <button class="sheet-export" id="exportAgreementExcelButton" type="button" aria-describedby="exportHeading exportScope" disabled>
-                    <span><strong data-i18n="rateSheet">运价表</strong><small id="rateExportHint" aria-live="polite">市场价</small></span>
-                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
-                  </button>
-                  <button class="sheet-export" id="exportScheduleExcelButton" type="button" aria-describedby="exportHeading exportScope">
-                    <span><strong data-i18n="scheduleSheet">船期表</strong><small data-i18n="scheduleExportHint">直达及中转</small></span>
-                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
-                  </button>
-                </div>
-              </div>
             </form>
 
-            <section class="official-booking-action" id="mobileOfficialBookingAction" data-needs="booking" hidden>
-              <p class="official-booking-route" id="mobileOfficialBookingRoute"></p>
-              <button class="official-booking-primary" type="button" id="mobileOfficialBookingButton" aria-haspopup="dialog" data-booking-copy="launch">一键订舱</button>
-            </section>
-
             <div class="agreement-state" id="agreementState">
-              <div class="agreement-state-main">
-                <div class="agreement-badge">
-                  <svg viewBox="0 0 24 24"><path d="M5 12.5 9.2 17 19 7"/><path d="M12 3 4.5 6v5.5c0 4.8 3.2 8.3 7.5 9.5 4.3-1.2 7.5-4.7 7.5-9.5V6L12 3Z"/></svg>
-                </div>
-                <div class="agreement-copy">
-                  <b id="agreementStateTitle">协议价已锁定</b>
-                  <span id="agreementStateText"></span>
-                </div>
+              <div class="agreement-copy">
+                <b id="agreementStateTitle">协议价已锁定</b>
+                <span id="agreementStateText"></span>
               </div>
               <div class="agreement-rate">
                 <small>20GP / 40GP / 40HC</small>
@@ -1623,6 +665,9 @@
               </div>
             </div>
 
+            <section class="official-booking-action" id="mobileOfficialBookingAction" data-needs="booking" hidden>
+              <button class="official-booking-primary" type="button" id="mobileOfficialBookingButton" aria-haspopup="dialog" data-booking-copy="launch">一键订舱</button>
+            </section>
           </div>
 
           <div class="section-title">
@@ -1635,6 +680,21 @@
           </div>
           <p class="schedule-source" id="scheduleSource" hidden></p>
           <div class="schedule-list" id="scheduleList"></div>
+
+          <div class="export-tools" role="group" aria-labelledby="exportHeading exportScope">
+            <div class="export-tools-title">
+              <strong id="exportHeading" data-i18n="dataExport">导出 Excel</strong>
+              <small id="exportScope" data-i18n="exportScope">全部目的港</small>
+            </div>
+            <button class="sheet-export" id="exportAgreementExcelButton" type="button" aria-describedby="exportHeading exportScope" disabled>
+              <span><strong data-i18n="rateSheet">运价表</strong><small id="rateExportHint" aria-live="polite">市场价</small></span>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+            </button>
+            <button class="sheet-export" id="exportScheduleExcelButton" type="button" aria-describedby="exportHeading exportScope">
+              <span><strong data-i18n="scheduleSheet">船期表</strong><small data-i18n="scheduleExportHint">直达及中转</small></span>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+            </button>
+          </div>
         </section>
 
         <section class="view live-panel" id="liveView"></section>
@@ -1686,55 +746,33 @@
           <path stroke="#66d7ff" stroke-linecap="round" stroke-width="1.6" d="M48 94h15m76 2h22m7-1h7m15 3h26m-132 2h32"/>
           <path fill="#073f90" opacity=".6" d="M0 103q49-7 107 0t133-5v10H0Z"/>
         </svg>
-        <div class="float-kicker">
-          <svg class="float-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="5" r="3"/><path d="M12 8v13M8 11h8M3 14q1 7 9 7t9-7M2 17l1-3 3 1m12 0 3-1 1 3"/>
-          </svg>
-          <span id="floatKicker"></span>
-        </div>
+        <p class="float-kicker" id="floatKicker"></p>
         <h2 id="floatTitle"></h2>
-        <p class="float-meta"><span id="floatSub"></span><span id="floatService"></span></p>
-        <button class="close-btn" id="closeFloatButton" type="button" aria-label="关闭船期详情">
+        <p class="float-meta"><span><span id="floatSub"></span> <span id="floatDays"></span></span><span id="floatService"></span></p>
+        <button id="closeFloatButton" type="button" aria-label="关闭船期详情">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
         </button>
       </header>
 
       <div class="float-body" id="floatBody">
         <section class="float-route" id="floatRoute" hidden>
-          <div class="float-dates">
-            <div><span data-i18n="sailingDeparture">预计离港 ETD</span><time id="floatEtd"></time></div>
-            <div class="float-duration"><span id="floatDays"></span><i aria-hidden="true"></i></div>
-            <div><span data-i18n="sailingArrival">预计抵港 ETA</span><time id="floatEta"></time></div>
-          </div>
           <div class="float-voyage">
             <svg class="float-icon" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M5 18 2 12l10-3 10 3-3 6M5 11V6h14v5M9 6V3h6v3m-3 3v7M2 20q2 2 5 0 2.5-2 5 0t5 0q3-2 5 0"/>
             </svg>
             <strong id="floatVessel"></strong>
           </div>
-          <div class="float-stops">
-            <svg class="float-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/>
-            </svg>
-            <span id="floatRouteText"></span>
-          </div>
+          <ol class="sailing-stops" id="floatStops"></ol>
         </section>
 
         <section class="float-fare" aria-labelledby="floatRateLabel">
-          <div class="rate-terms">
-            <svg class="float-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M3 4h18v16H3zM7 9h10M7 14h4m3 1 2 2 4-5"/>
-            </svg>
-            <div>
-              <span id="floatRateLabel">运价</span>
-              <strong id="floatPriceNote"></strong>
-            </div>
-          </div>
-          <div class="price-grid" id="floatPriceGrid" hidden>
+          <div id="floatPriceGrid" hidden>
             <div class="price-box"><span>20GP OF</span><strong id="floatRate20">—</strong></div>
             <div class="price-box"><span>40GP OF</span><strong id="floatRate40GP">—</strong></div>
             <div class="price-box"><span>40HC OF</span><strong id="floatRate40">—</strong></div>
           </div>
+          <span id="floatRateLabel">运价</span>
+          <strong id="floatPriceNote"></strong>
         </section>
       </div>
 
@@ -1871,7 +909,7 @@
                       <legend data-review-text="taskFilter">处理状态</legend>
                       <label><input type="radio" name="task-filter" value="all" checked><span data-review-text="taskAll">全部</span></label>
                       <label><input type="radio" name="task-filter" value="open"><span data-review-text="taskOpen">待处理</span></label>
-                      <label><input type="radio" name="task-filter" value="saved"><span data-review-text="taskSaved">已尝试保存</span></label>
+                      <label><input type="radio" name="task-filter" value="saved"><span data-review-text="taskSaved">已尝试提交</span></label>
                     </fieldset>
                   </div>
                   <p id="officialTaskMatches" class="official-field-help" role="status" hidden></p>
@@ -2061,7 +1099,7 @@
           <button type="button" class="booking-secondary" id="officialBookingCancel" data-booking-copy="cancel">取消</button>
           <button type="button" class="booking-secondary" id="copyOfficialConditions" data-booking-copy="copy">复制查询条件</button>
           <button type="submit" class="booking-submit" id="openOfficialPortal" data-booking-copy="continue">查官网舱位</button>
-          <button type="button" class="booking-submit" id="officialAssistantSubmit" data-review-text="submit" disabled hidden>保存并提交</button>
+          <button type="button" class="booking-submit" id="officialAssistantSubmit" data-review-text="submit" disabled hidden>提交订舱</button>
         </footer>
       </form>
     </dialog>
@@ -2254,12 +1292,20 @@
       </div>
     </dialog>
 
-    <div class="route-status" id="routeStatus"><span class="dot"></span><span data-i18n="mapReady">地图已就绪，可拖动和缩放</span></div>
+    <p class="route-status" id="routeStatus" role="status" hidden></p>
 
     <div class="map-tools">
-      <button class="map-tool" id="fitButton" type="button" aria-label="显示完整航线">
-        <svg viewBox="0 0 24 24"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg>
+      <button class="map-tool" id="fitButton" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg>
       </button>
+      <div class="map-zoom">
+        <button class="map-tool" id="zoomInButton" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+        <button class="map-tool" id="zoomOutButton" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
+        </button>
+      </div>
     </div>
 
     <div class="toast" id="toast" role="status"></div>
@@ -2269,25 +1315,25 @@
   <script src="./assets/map-place-labels.js?v=2"></script>
   <script src="./assets/vendor/sitc-booking-ports/sitc-ports-data.js"></script>
   <script src="./assets/vendor/sitc-booking-ports/sitc-ports.js"></script>
-  <script src="./assets/booking-query.js?v=2"></script>
+  <script src="./assets/booking-query.js?v=3"></script>
   <script src="./assets/sitc-booking-clipboard.js?v=3"></script>
-  <script src="./assets/assistant-backup.js?v=2"></script>
+  <script src="./assets/assistant-backup.js?v=3"></script>
   <script src="./assets/assistant-ai.js?v=1"></script>
-  <script src="./assets/assistant-tasks.js?v=2"></script>
-  <script src="./assets/assistant-manual-receipt.js?v=3"></script>
-  <script src="./assets/assistant-receipts.js?v=3"></script>
-  <script src="./assets/assistant-fields.js?v=3"></script>
+  <script src="./assets/assistant-tasks.js?v=3"></script>
+  <script src="./assets/assistant-manual-receipt.js?v=4"></script>
+  <script src="./assets/assistant-receipts.js?v=4"></script>
+  <script src="./assets/assistant-fields.js?v=4"></script>
   <script src="./assets/vendor/sitc-thai-dg.js?v=1"></script>
   <script src="./assets/assistant-cargo.js?v=1"></script>
   <script src="./assets/assistant-attachments.js?v=1"></script>
-  <script src="./assets/assistant-review.js?v=15"></script>
+  <script src="./assets/assistant-review.js?v=16"></script>
   <script src="./assets/ebooking-registration.js?v=2"></script>
-  <script src="./assets/ebooking.js?v=19"></script>
+  <script src="./assets/ebooking.js?v=20"></script>
   <script src="./assets/local-test-data.js?v=1"></script>
   <script src="./assets/rate-engine.js?v=3"></script>
   <script src="./assets/rate-display.js?v=4"></script>
   <script src="./assets/rate-quote.js?v=2"></script>
-  <script src="./assets/online-booking.js?v=22"></script>
+  <script src="./assets/online-booking.js?v=25"></script>
   <script>
   (async () => {
     "use strict";
@@ -2314,7 +1360,7 @@
         agreementExportInvalid:"协议号无效，无法导出协议价",
         exportFailed:"导出失败，请检查网络后重试",agreementExcelDownloaded:"协议价 Excel 已下载",publicTariffExcelDownloaded:"公开表价 Excel 已下载",
         clear:"清除",agreementHelp:"留空查市场价，填写有效协议号查协议价。",agreementOff:"协议价查询未开通。",
-        availableSchedules:"可用船期",mapReady:"地图已就绪，可拖动和缩放",searching:"正在显示所选航线…",routeShown:"已显示所选航线",
+        availableSchedules:"可用船期",zoomIn:"放大地图",zoomOut:"缩小地图",
 
         rateTerms:"运价包含与条款",schedulePlan:"船期方案",copyQuote:"复制报价",fitRoute:"查看完整航线",
         customerLogin:"客户登录",ilogWriteback:"ILOG",ilogWritebackIntro:"按正式 SITC 订舱号读取补料，预检后写入 iLog。需使用管理员账号登录。",ilogRegionMissing:"该账号尚未选择订舱地区，暂时不能使用 iLog。",chooseRegion:"去选择订舱地区",customerAccount:"客户账户",sitcAccountLabel:"账户",signedInNote:"网上订舱只显示这个 SITC 账户的订舱，不能绑定或切换到其他账户。",openOnlineBooking:"打开网上订舱",showPassword:"显示密码",hidePassword:"隐藏密码",signingIn:"正在 SITC 官网登录…",signInUnavailable:"暂时无法连接登录服务，请稍后重试。",sitcVerified:"已通过 SITC 官网登录验证",noSitcAccount:"还没有 SITC 账户？",registerOnSitc:"注册",sitcAccountRequired:"请填写 SITC 账户。",sitcAccountInvalid:"SITC 账户为 2–64 位字母、数字或 . _ @ -，与官网登录账户一致。",sitcPasswordRequired:"请填写密码。",signInIncomplete:"SITC 登录未完成，请重新登录。",loginAndSettings:"SITC 账户登录",login:"登录",register:"注册",loginEmail:"登录邮箱 *",password:"密码",signOut:"退出登录",loginRequired:"登录后将自动继续刚才的操作。",loginSuccess:"登录成功",addContainer:"＋ 添加箱型",grossWeight:"总毛重",contactPhone:"联系电话",contactEmail:"联系邮箱",cancel:"取消",
@@ -2323,7 +1369,7 @@
         copied:"报价已复制",saved:"协议配置已保存在本浏览器",
         invalidAgreement:"协议号无效或与航线不匹配，当前显示公开表价",agreementLocked:"协议价已锁定",baseRate:"公开表价",includes:"含 LSS / EBS",options:"个方案",
         noScheduleData:"该目的港暂无船期",noScheduleAfterDate:"所选日期后暂无可用船期",noScheduleAfterDateHint:"请选择更早的起始日期，或联系 SITC 嘉祥确认后续船期。",portSelected:"已选择目的港",portUnavailable:"该港口暂未配置目的港船期",originPortOnly:"该港口目前仅作为起运港",
-        cloudOnline:"云端数据已同步",cloudError:"云端连接失败，显示网站自带的船期。",searchLive:"查询 SITC 实时船期",clearTestData:"清除",testDataCleared:"已清除本机测试数据",officialDataMissing:"暂时无法读取正式船期，测试数据未清除",agreementPending:"点击查询以验证协议号",agreementChecking:"正在验证协议号…",adminPortal:"管理员后台",direct:"直达",transit:"次中转",
+        cloudOnline:"云端数据已同步",cloudError:"云端连接失败，显示网站自带的船期。",searchLive:"查询 SITC 实时船期",clearTestData:"清除",testDataCleared:"已清除本机测试数据",officialDataMissing:"暂时无法读取正式船期，测试数据未清除",agreementPending:"点击查询以验证协议号",agreementChecking:"正在验证协议号…",adminPortal:"管理员后台",direct:"直达",
       },
       en:{
         scheduleTab:"Schedules & Rates",trackingTab:"B/L Tracking",vesselTab:"Vessel calls",scheduleSourceLegend:"Schedule source",publishedSource:"Shanghai schedules",liveSource:"Live SITC search",smart:"Smart shipping search",
@@ -2334,7 +1380,7 @@
         agreementExportInvalid:"Invalid agreement number. The rate sheet cannot be exported.",
         exportFailed:"Export failed. Check your connection and try again.",agreementExcelDownloaded:"Agreement rate Excel downloaded",publicTariffExcelDownloaded:"Public tariff Excel downloaded",
         clear:"Clear",agreementHelp:"Leave blank for market rates. Enter a number for contract rates.",agreementOff:"Contract rates are not available on this site yet.",
-        availableSchedules:"Available schedules",mapReady:"Map ready — drag and zoom",searching:"Displaying the selected route…",routeShown:"Selected route displayed",
+        availableSchedules:"Available schedules",zoomIn:"Zoom in",zoomOut:"Zoom out",
 
         rateTerms:"Rate inclusions & terms",schedulePlan:"Sailing option",copyQuote:"Copy quote",fitRoute:"Fit full route",
         customerLogin:"Customer login",ilogWriteback:"ILOG",ilogWritebackIntro:"Read the booking details by the official SITC booking number, run the checks, then write them to iLog. Sign in with an admin account.",ilogRegionMissing:"This account has no booking region yet, so iLog is not available.",chooseRegion:"Choose booking region",customerAccount:"Customer account",sitcAccountLabel:"Account",signedInNote:"Online booking shows only this SITC account's bookings. Other accounts cannot be bound or switched to.",openOnlineBooking:"Open online booking",showPassword:"Show password",hidePassword:"Hide password",signingIn:"Signing in on the SITC site…",signInUnavailable:"Could not reach the sign-in service. Please try again shortly.",sitcVerified:"Verified on the SITC official site",noSitcAccount:"No SITC account yet?",registerOnSitc:"Register",sitcAccountRequired:"Enter your SITC account.",sitcAccountInvalid:"Use 2–64 letters, digits or . _ @ -, exactly as on the SITC site.",sitcPasswordRequired:"Enter your password.",signInIncomplete:"SITC sign-in was not completed. Please sign in again.",loginAndSettings:"Sign in with your SITC account",login:"Sign in",register:"Register",loginEmail:"Login email *",password:"Password",signOut:"Sign out",loginRequired:"Sign in to continue where you left off.",loginSuccess:"Signed in",addContainer:"＋ Add type",grossWeight:"Total gross weight",contactPhone:"Phone number",contactEmail:"Contact email",cancel:"Cancel",
@@ -2343,7 +1389,7 @@
         copied:"Quote copied",saved:"Agreement settings saved in this browser",
         invalidAgreement:"Agreement is invalid or does not match this route; public tariff is shown",agreementLocked:"Agreement rate locked",baseRate:"Public tariff",includes:"LSS / EBS included",options:"options",
         noScheduleData:"No sailings for this destination",noScheduleAfterDate:"No available sailings after the selected date",noScheduleAfterDateHint:"Choose an earlier start date or contact SITC JIAXIANG for upcoming sailings.",portSelected:"Destination selected",portUnavailable:"No destination schedule is configured for this port yet",originPortOnly:"This port is currently available as an origin only",
-        cloudOnline:"Cloud data synced",cloudError:"Cloud connection failed. Showing the schedule supplied with the site.",searchLive:"Search live SITC schedules",clearTestData:"Clear",testDataCleared:"Test data on this device cleared",officialDataMissing:"The official schedule could not be loaded. Test data was kept",agreementPending:"Search to validate the agreement number",agreementChecking:"Checking agreement number…",adminPortal:"Admin portal",direct:"Direct",transit:"transshipment",
+        cloudOnline:"Cloud data synced",cloudError:"Cloud connection failed. Showing the schedule supplied with the site.",searchLive:"Search live SITC schedules",clearTestData:"Clear",testDataCleared:"Test data on this device cleared",officialDataMissing:"The official schedule could not be loaded. Test data was kept",agreementPending:"Search to validate the agreement number",agreementChecking:"Checking agreement number…",adminPortal:"Admin portal",direct:"Direct",
       }
     };
 
@@ -2378,15 +1424,14 @@
     TEXT.zh.copySailing="复制船期";
     TEXT.zh.sailingCopied="已复制船期";
     TEXT.zh.portCall="同船挂靠";
+    TEXT.zh.transfer="中转";
+    TEXT.zh.loadsAt="起运码头";
     TEXT.zh.vesselUnconfirmed="船名航次待确认";
-    TEXT.zh.routeShown="已显示航线示意";
     TEXT.zh.noRouteGeometry="暂无该航段的海上路径";
     TEXT.zh.noScheduleData="该目的港暂无船期";
     TEXT.zh.noScheduleAfterDate="所选起始日期后暂无船期";
     TEXT.zh.noScheduleAfterDateHint="可调整日期，或到 SITC 官网查询后续航次。";
     TEXT.zh.schedulePlan="船期详情";
-    TEXT.zh.sailingDeparture="预计离港 ETD";
-    TEXT.zh.sailingArrival="预计抵港 ETA";
     TEXT.zh.closeSailing="关闭船期详情";
     TEXT.en.baseRate="Market rate";
     TEXT.en.publicTariffExcelDownloaded="Market rate Excel downloaded";
@@ -2397,15 +1442,14 @@
     TEXT.en.copySailing="Copy sailing";
     TEXT.en.sailingCopied="Sailing copied";
     TEXT.en.portCall="Call on same vessel";
+    TEXT.en.transfer="Transfer";
+    TEXT.en.loadsAt="Loads at";
     TEXT.en.vesselUnconfirmed="Vessel and voyage to be confirmed";
-    TEXT.en.routeShown="Route overview displayed";
     TEXT.en.noRouteGeometry="Sea route unavailable for this leg";
     TEXT.en.noScheduleData="No sailings for this destination";
     TEXT.en.noScheduleAfterDate="No sailings on or after the start date";
     TEXT.en.noScheduleAfterDateHint="Change the date or check SITC for later departures.";
     TEXT.en.schedulePlan="Sailing details";
-    TEXT.en.sailingDeparture="Departure ETD";
-    TEXT.en.sailingArrival="Arrival ETA";
     TEXT.en.closeSailing="Close sailing details";
 
     let onlineBooking, liveUi;
@@ -2616,9 +1660,21 @@
       }
     }
     const map = L.map("map",{
-      zoomControl:true,minZoom:2,maxZoom:18,zoomSnap:.25,wheelPxPerZoomLevel:90,
-      preferCanvas:true,fadeAnimation:false
+      zoomControl:false,minZoom:2,maxZoom:18,zoomSnap:.25,wheelPxPerZoomLevel:90,
+      renderer:L.canvas({tolerance:5}),fadeAnimation:false
     }).setView([25,115],4.25);
+    // A canvas cannot follow the stylesheet by itself: each layer names its kind, and the colours of the kinds are map variables.
+    const MAP_PAINT={
+      route:{color:"route"},glow:{color:"glow"},
+      origin:{color:"ring",fillColor:"origin"},port:{color:"ring",fillColor:"port"},other:{color:"ring",fillColor:"other"}
+    };
+    function mapPaint(kind){
+      const style=getComputedStyle(map.getContainer());
+      return Object.fromEntries(Object.entries(MAP_PAINT[kind]).map(([key,name])=>[key,style.getPropertyValue(`--map-${name}`).trim()]));
+    }
+    function repaintMap(){
+      map.eachLayer(layer=>{if(layer.options?.paint)layer.setStyle(mapPaint(layer.options.paint))});
+    }
     const landPane = map.createPane("landOutline");
     landPane.style.zIndex = "180";
     landPane.style.pointerEvents = "none";
@@ -2632,12 +1688,16 @@
       });
     }
     map.on("zoomend moveend resize",queueMapLabels);
+    map.on("zoomend",()=>{setTiles();updateZoomButtons()});
+    function updateZoomButtons(){
+      $("zoomInButton").disabled=map.getZoom()>=map.getMaxZoom();
+      $("zoomOutButton").disabled=map.getZoom()<=map.getMinZoom();
+    }
     let loadingLandOutline=false;
     let landOutline;
     async function showLandOutline(){
       if(loadingLandOutline)return;
       if(!landOutline){
-        // Keep the local coastline visible underneath slow or unavailable raster tiles.
         loadingLandOutline=true;
         try{
           const response=await fetch("./data/map-coastlines.json");
@@ -2656,6 +1716,8 @@
       }
       if(desktopMapEnabled()&&!map.hasLayer(landOutline))landOutline.addTo(map);
     }
+    // The bundled coastline is the map up to the port level. Street tiles are fetched only for a closer look.
+    const TILE_ZOOM=8;
     const osmTiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{
       maxZoom:19,
       className:"osm-base",
@@ -2726,11 +1788,12 @@
       const date=$("departureDate").value;
       const upcoming=destinations.filter(key=>SCHEDULES[key]?.some(schedule=>schedule.etd.slice(0,10)>=date));
       const defaultDestination=upcoming.includes("Tokyo")?"Tokyo":upcoming[0]||destinations[0];
-      $("originSelect").innerHTML=`<option value="${SHANGHAI_ORIGIN}">${escapeHtml(portName(SHANGHAI_ORIGIN))} · ${escapeHtml(PORTS[SHANGHAI_ORIGIN].code)}</option>`;
+      $("originSelect").innerHTML=`<option value="${SHANGHAI_ORIGIN}">${escapeHtml(portName(SHANGHAI_ORIGIN))}</option>`;
+      $("originCode").textContent=PORTS[SHANGHAI_ORIGIN].code;
       $("destinationSelect").innerHTML=DESTINATION_GROUPS.map(group=>{
         const label=state.lang==="zh"?group.zh:group.en;
         return `<optgroup label="${escapeHtml(label)}">${group.ports.map(key=>
-          `<option value="${escapeHtml(key)}" data-search="${escapeHtml([PORTS[key]?.zh,PORTS[key]?.en].filter(Boolean).join(" "))}">${escapeHtml(portName(key))} · ${escapeHtml(PORTS[key]?.code||"")}</option>`
+          `<option value="${escapeHtml(key)}" data-name="${escapeHtml(portName(key))}" data-code="${escapeHtml(PORTS[key]?.code||"")}" data-search="${escapeHtml(PORTS[key]?.[state.lang==="zh"?"en":"zh"]||"")}">${escapeHtml(portName(key))} · ${escapeHtml(PORTS[key]?.code||"")}</option>`
         ).join("")}</optgroup>`;
       }).join("");
       if(!destinations.length)$("destinationSelect").innerHTML='<option value="" disabled>—</option>';
@@ -2751,18 +1814,20 @@
       queueMapLabels();
       const key=getCartoKey();
       const layers=key&&!state.cartoFailed?ensureCartoLayers(key):null;
-      const targetLayer=layers?.[state.theme]||osmTiles;
+      const targetLayer=map.getZoom()<TILE_ZOOM?null:layers?.[state.theme]||osmTiles;
       if(state.tileLayer===targetLayer)return;
       if(state.tileLayer)map.removeLayer(state.tileLayer);
       state.tileLayer=targetLayer;
-      targetLayer.addTo(map);
+      targetLayer?.addTo(map);
     }
     function switchTheme(){
       state.theme=state.theme==="dark"?"light":"dark";
       localStorage.setItem("sitc-theme",state.theme);
       document.documentElement.dataset.theme=state.theme;
+      document.querySelector('meta[name="theme-color"]').content=getComputedStyle(document.documentElement).getPropertyValue("--surface").trim();
       updatePreferenceControls();
       setTiles();
+      repaintMap();
     }
     function updatePreferenceControls(){
       document.querySelectorAll('[data-preference="theme"]').forEach(button=>{
@@ -2784,6 +1849,10 @@
       $("clearAgreementButton").setAttribute("aria-label",t("clearAgreement"));
       $("clearAgreementButton").title=t("clearAgreement");
       $("closeFloatButton").setAttribute("aria-label",t("closeSailing"));
+      for(const [id,key] of [["fitButton","fitRoute"],["zoomInButton","zoomIn"],["zoomOutButton","zoomOut"]]){
+        $(id).setAttribute("aria-label",t(key));
+        $(id).title=t(key);
+      }
       document.querySelectorAll("[data-i18n]").forEach(el=>el.textContent=t(el.dataset.i18n));
       document.querySelectorAll("[data-i18n-placeholder]").forEach(el=>el.placeholder=t(el.dataset.i18nPlaceholder));
       refreshAgreementExportButton();
@@ -2807,9 +1876,12 @@
       $("toast").classList.add("show");
       state.toastTimer=setTimeout(()=>$("toast").classList.remove("show"),2200);
     }
-    function setStatus(message,working=false){
-      $("routeStatus").querySelector("span:last-child").textContent=message;
-      $("routeStatus").querySelector(".dot").style.background=working?"var(--orange)":"var(--green)";
+    function setStatus(message=""){
+      $("routeStatus").textContent=message;
+      $("routeStatus").hidden=!message;
+    }
+    function routeStatus(){
+      setStatus(desktopMapEnabled()&&!state.routePoints.length?t("noRouteGeometry"):"");
     }
 
     function routeFromSchedule(schedule){
@@ -2835,8 +1907,8 @@
     function shipIcon(){
       return L.divIcon({
         className:"",
-        iconSize:[36,36],
-        iconAnchor:[18,18],
+        iconSize:[30,30],
+        iconAnchor:[15,15],
         html:'<div class="ship-marker"><svg viewBox="0 0 48 48"><path d="M7 29h34l-6 9H13l-6-9Z"/><path d="M15 15h7v12h-7zM24 9h7v18h-7zM33 17h5v10h-5z"/></svg></div>'
       });
     }
@@ -2867,15 +1939,14 @@
         state.lineLayers[1].setLatLngs(points);
       }else{
         state.lineLayers.forEach(layer=>map.removeLayer(layer));
-        const glow=L.polyline(points,{color:"#67b3ff",weight:14,opacity:.22,smoothFactor:0,lineCap:"round",lineJoin:"round",interactive:false}).addTo(map);
-        const line=L.polyline(points,{color:"#087cff",weight:4,opacity:.97,smoothFactor:0,dashArray:"10 12",lineCap:"round",lineJoin:"round",className:"route-shadow",interactive:false}).addTo(map);
-        state.lineLayers=[glow,line];
+        state.lineLayers=[["glow",11],["route",3]].map(([paint,weight])=>
+          L.polyline(points,{...mapPaint(paint),paint,weight,opacity:1,smoothFactor:0,lineCap:"round",lineJoin:"round",interactive:false}).addTo(map));
       }
       state.routePoints=points;
     }
     function updateRouteShip(points){
       if(!state.ship||!map.hasLayer(state.ship)){
-        state.ship=L.marker(points[0],{icon:shipIcon(),zIndexOffset:900,interactive:false}).addTo(map);
+        state.ship=L.marker(points[0],{icon:shipIcon(),zIndexOffset:900,interactive:false,keyboard:false}).addTo(map);
       }else{
         state.ship.setLatLng(points[0]);
       }
@@ -2910,15 +1981,7 @@
         state.selectedPriceOnly=null;
       }
 
-      const workspace=document.querySelector(".workspace-body");
-      workspace?.classList.add("route-switching");
-      try{
-        await searchSchedules({source:"map"});
-      }finally{
-        requestAnimationFrame(()=>workspace?.classList.remove("route-switching"));
-      }
-
-      if(window.innerWidth<840&&workspace)workspace.scrollTo({top:0,behavior:"auto"});
+      await searchSchedules({source:"map"});
       showToast(`${portName(key)} · ${t("portSelected")}`);
     }
 
@@ -2936,26 +1999,22 @@
       return [0,10];
     }
 
-    function portColor(key){
-      if(key===SHANGHAI_ORIGIN)return "#0a84ff";
-      if(destinationKeys().includes(key))return "#ff9f0a";
-      return "#34c759";
-    }
-
     function renderAllPortMarkers(){
       clearPermanentPortMarkers();
       if(!desktopMapEnabled()||$("map").matches(".live-route-active,.live-network"))return;
 
       const destinations=new Set(destinationKeys());
+      const colors={origin:mapPaint("origin"),port:mapPaint("port"),other:mapPaint("other")};
       MAP_PORT_KEYS.forEach(key=>{
         const p=PORTS[key];
         if(!Number.isFinite(p?.lat)||!Number.isFinite(p?.lng))return;
         const available=destinations.has(key);
+        const paint=key===SHANGHAI_ORIGIN?"origin":available?"port":"other";
         const marker=L.circleMarker([p.lat,p.lng],{
-          radius:6,
-          color:"#ffffff",
-          weight:3,
-          fillColor:portColor(key),
+          ...colors[paint],
+          paint,
+          radius:4,
+          weight:1.5,
           fillOpacity:1,
           opacity:1,
           className:"port-hit-area",
@@ -2967,7 +2026,7 @@
           interactive:true,
           direction:tooltipDirection(key),
           offset:tooltipOffset(key),
-          className:`port-click-tooltip ${available?"available":"unavailable"}`,
+          className:"port-click-tooltip",
           opacity:1
         });
 
@@ -2979,7 +2038,6 @@
         if(element){
           element.dataset.port=key;
           element.setAttribute("role","button");
-          element.setAttribute("tabindex","0");
           element.setAttribute("aria-label",key===SHANGHAI_ORIGIN?`${portName(key)} · ${t("origin")}`:portName(key));
           marker.on("mouseover",()=>element.classList.add("port-hover"));
           marker.on("mouseout",()=>element.classList.remove("port-hover"));
@@ -2989,36 +2047,58 @@
       });
       updateMapPortLabels();
     }
+    // What lies on the map: a name that one of these would cut is left out.
+    function mapCovers(){
+      return [".workspace",".topbar",".floating-card",".route-status",".map-tools"].map(part=>document.querySelector(part))
+        .filter(part=>part.getClientRects().length&&getComputedStyle(part).visibility==="visible")
+        .map(part=>part.getBoundingClientRect());
+    }
     function updateMapPortLabels(){
       if(!desktopMapEnabled())return;
       const destination=$("destinationSelect").value;
       const viewport=map.getContainer().getBoundingClientRect();
-      const occupied=[];
       const portDots=[];
       const portNames=new Set();
+      const addDot=marker=>{
+        const point=map.latLngToContainerPoint(marker.getLatLng());
+        portDots.push(L.bounds(point.subtract([8,8]),point.add([8,8])));
+      };
+      const boxOf=rect=>L.bounds(
+        [rect.left-viewport.left-3,rect.top-viewport.top-2],
+        [rect.right-viewport.left+3,rect.bottom-viewport.top+2]
+      );
+      const labelBox=element=>boxOf(element.getBoundingClientRect());
+      const covers=mapCovers().map(boxOf);
+      const occupied=[...covers];
       const candidates=state.permanentMarkers.flatMap(marker=>{
         const element=marker.getTooltip()?.getElement();
         if(!element)return [];
         const key=element.dataset.port;
         portNames.add((PORTS[key]?.en||key).toLowerCase());
-        const point=map.latLngToContainerPoint(marker.getLatLng());
-        portDots.push(L.bounds(point.subtract([8,8]),point.add([8,8])));
+        addDot(marker);
         const endpoint=key===SHANGHAI_ORIGIN||key===destination;
-        element.classList.toggle("route-endpoint",endpoint);
-        const rect=element.getBoundingClientRect();
-        const box=L.bounds(
-          [rect.left-viewport.left-3,rect.top-viewport.top-2],
-          [rect.right-viewport.left+3,rect.bottom-viewport.top+2]
-        );
-        return [{key,element,box,endpoint,priority:SCHEDULES[key]?.length||0}];
+        if(element.classList.contains("route-endpoint")!==endpoint){
+          element.classList.toggle("route-endpoint",endpoint);
+          marker.getTooltip().update();
+        }
+        return [{key,element,box:labelBox(element),endpoint,priority:SCHEDULES[key]?.length||0}];
       });
       candidates.sort((a,b)=>Number(b.endpoint)-Number(a.endpoint)||b.priority-a.priority);
       const size=map.getSize();
       const bounds=L.bounds([0,0],size);
       for(const {element,box,endpoint} of candidates){
-        const visible=bounds.intersects(box)&&(endpoint||!occupied.some(other=>other.overlaps(box)));
+        const free=bounds.contains(box)&&!covers.some(other=>other.overlaps(box));
+        const visible=endpoint?bounds.intersects(box):free&&!occupied.some(other=>other.overlaps(box));
         element.classList.toggle("port-visible",visible);
+        // The keyboard also reaches a name that is only hidden by its neighbour: the focus brings it to the top.
+        element.tabIndex=free?0:-1;
         if(visible)occupied.push(box);
+      }
+      // A live search arranges the labels of its own ports. The place names keep clear of those too.
+      for(const marker of state.markers){
+        addDot(marker);
+        const element=marker.getTooltip()?.getElement();
+        if(element&&!element.classList.contains("live-dim"))occupied.push(labelBox(element));
       }
       placeLabels?.render(state.lang,occupied.concat(portDots),portNames);
     }
@@ -3065,21 +2145,55 @@
       }
       state.animation=requestAnimationFrame(frame);
     }
+    // How far the names of the two ports, or the ship, reach from the ends of the route.
+    function endpointReach(){
+      const reach={left:16,right:16,top:16,bottom:16};
+      const frame=map.getContainer().getBoundingClientRect();
+      for(const marker of [...state.permanentMarkers,...state.markers]){
+        const name=marker.getTooltip()?.getElement();
+        if(!name?.classList.contains("route-endpoint"))continue;
+        const dot=map.latLngToContainerPoint(marker.getLatLng()),box=name.getBoundingClientRect();
+        reach.left=Math.max(reach.left,frame.left+dot.x-box.left);
+        reach.right=Math.max(reach.right,box.right-frame.left-dot.x);
+        reach.top=Math.max(reach.top,frame.top+dot.y-box.top);
+        reach.bottom=Math.max(reach.bottom,box.bottom-frame.top-dot.y);
+      }
+      return reach;
+    }
+    // The free part of the map: right of the panel, below the header, and clear of the details card.
+    // The card stands beside the route in wide windows and below it in medium ones. A route to another
+    // port is always fitted, and any other one only if it has left the free part.
+    let fittedEnd="",movedByHand=false,zooming=false;
+    map.on("movestart",()=>{movedByHand=true});
+    // A mouse press focuses the map too. Its ring is for the keyboard and comes back with the next key.
+    map.getContainer().addEventListener("mousedown",event=>L.DomUtil.preventOutline(event.currentTarget));
+    map.on("zoomstart zoomend",event=>{zooming=event.type==="zoomstart"});
     function fitRoute(force=false){
       if(!state.routePoints.length||!desktopMapEnabled())return;
-      const size=map.getSize();
+      // Leaflet ignores a new view while a zoom is still running.
+      if(zooming){
+        map.once("moveend",()=>fitRoute(force));
+        return;
+      }
+      const size=map.getSize(),reach=endpointReach();
       const panel=document.querySelector(".workspace").getBoundingClientRect();
       const header=document.querySelector(".topbar").getBoundingClientRect();
-      const result=$("floatingCard").getBoundingClientRect();
-      const left=Math.min(size.x*.47,Math.max(panel.right+80,24));
-      const right=state.view==="schedule"?Math.min(size.x*.44,Math.max(size.x-result.left+44,56)):56;
-      const top=Math.max(header.bottom+24,42);
-      const visible=L.bounds([left,top],[size.x-right,size.y-64]);
-      if(!force&&state.routePoints.every(point=>visible.contains(map.latLngToContainerPoint(point))))return;
+      const card=$("floatingCard"),box=card.getBoundingClientRect();
+      const details=state.view==="schedule"&&getComputedStyle(card).visibility==="visible";
+      const below=details&&box.top>header.bottom+40;
+      const left=panel.right+12+reach.left,top=header.bottom+12+reach.top;
+      const tools=document.querySelector(".map-tools").getBoundingClientRect();
+      const right=Math.min(details&&!below?size.x-box.left+12+reach.right:Math.max(size.x-tools.left+12,12+reach.right),size.x-left-160);
+      const bottom=Math.min((below?size.y-box.top+8:28)+reach.bottom,size.y-top-90);
+      const visible=L.bounds([left,top],[size.x-right,size.y-bottom]);
+      const end=String(state.routePoints.at(-1));
+      if(!force&&end===fittedEnd&&state.routePoints.every(point=>visible.contains(map.latLngToContainerPoint(point))))return;
+      fittedEnd=end;
       map.stop().fitBounds(L.latLngBounds(state.routePoints),{
-        paddingTopLeft:[left,top],paddingBottomRight:[right,64],
+        paddingTopLeft:[left,top],paddingBottomRight:[right,bottom],
         maxZoom:6.5,animate:false
       });
+      movedByHand=false;
     }
     function drawScheduleRoute(schedule,{fit=true,force=false}={}){
       const signature=`schedule:${schedule.id}`;
@@ -3180,7 +2294,7 @@
       }else if(rate.locked){
         box.className="agreement-state show";
         $("agreementStateTitle").textContent=t("agreementLocked");
-        $("agreementStateText").textContent=`${rate.code} · ${rate.customer}`;
+        $("agreementStateText").textContent=[rate.code,rate.customer].filter(Boolean).join(" · ");
         $("agreementPriceText").textContent=formatRateTrio(rate);
       }else{
         box.className="agreement-state is-hidden";
@@ -3204,6 +2318,44 @@
     }
     function scheduleServices(schedule){
       return [...new Set(schedule.legs.map(leg=>leg.service).filter(Boolean))].join(" → ");
+    }
+    function transportText(schedule){
+      const count=Number(schedule.transfers)||0;
+      if(!count)return t("direct");
+      if(state.lang==="zh")return count>1?`${count} 次中转`:"中转";
+      return `${count} ${count>1?"transfers":"transfer"}`;
+    }
+    function dayText(days){
+      if(days==null)return "";
+      return state.lang==="zh"?`${days} 天`:`${days} ${Number(days)===1?"day":"days"}`;
+    }
+    // Month and day with the weekday. The full date stays in the title and in the name of the row's button.
+    function dateHtml(value){
+      const day=String(value||"").slice(0,10),date=new Date(`${day}T00:00:00Z`);
+      if(Number.isNaN(date.valueOf()))return "<time>—</time>";
+      const weekday=new Intl.DateTimeFormat(state.lang==="zh"?"zh-CN":"en-GB",{weekday:"short",timeZone:"UTC"}).format(date);
+      return `<time datetime="${escapeHtml(value)}" title="${escapeHtml(value)}">${escapeHtml(day.slice(5))} <small>${escapeHtml([weekday,value.slice(11,16)].filter(Boolean).join(" "))}</small></time>`;
+    }
+    // Departure, days and arrival on one line, in this list and in the booking drawer.
+    function sailingDates(etd,eta,days){
+      return `${dateHtml(etd)}<span class="schedule-days">${escapeHtml(dayText(days))}</span>${dateHtml(eta)}`;
+    }
+    // Where the ship loads, calls, transfers and arrives. After a transfer the onward vessel is named at its port.
+    function stopItems(schedule){
+      return scheduleTimeline(schedule).map(node=>{
+        const item=document.createElement("li");
+        item.className=`stop-${node.role}`;
+        item.innerHTML=`<span>${escapeHtml(portName(node.port))}<small></small></span>${dateHtml(node.time)}`;
+        const note=item.querySelector("small");
+        note.textContent=[node.role==="transit"&&t("transfer"),!portName(node.port).includes(node.terminal)&&node.terminal].filter(Boolean).join(" · ");
+        if(node.role==="transit"){
+          const vessel=document.createElement("b");
+          vessel.append(vesselLink(node.leg,schedule.etd,scheduleLegVessel(node.leg)||t("vesselUnconfirmed")));
+          note.append(" · ",vessel);
+        }
+        if(!note.hasChildNodes()||!note.textContent)note.remove();
+        return item;
+      });
     }
     function vesselLink(leg,day,label){
       if(!leg?.vessel)return document.createTextNode(label);
@@ -3231,11 +2383,11 @@
       const label=Number.isNaN(month.valueOf())?period:new Intl.DateTimeFormat(zh?"zh-CN":"en-GB",{year:"numeric",month:"long",timeZone:"UTC"}).format(month);
       const last=Object.values(SCHEDULES).flat().map(schedule=>schedule.etd.slice(0,10)).sort().at(-1);
       const over=last<SitcRates.chinaDay();
-      $("scheduleSource").textContent=[
+      $("scheduleSource").innerHTML=[
         period&&(zh?`上海出口船期 · ${label}`:`Shanghai export schedule · ${label}`),
         last&&(zh?`${over?"已全部开航，最后开船日":"开船日截至"} ${last}`:`${over?"all departed, last sailing":"sailings until"} ${last}`),
         state.cloudMode==="error"&&t("cloudError")
-      ].filter(Boolean).join(" · ");
+      ].filter(Boolean).map(part=>`<span>${escapeHtml(part)}</span>`).join(" · ");
       $("scheduleSource").hidden=!period&&!last;
       const agreements=hasCloudCredentials()||SitcTestData.agreements().length>0;
       $("agreementField").hidden=!agreements;
@@ -3265,61 +2417,74 @@
         $("scheduleList").innerHTML=`<div class="empty-schedule-card"><strong>${destination?`${escapeHtml(portName(destination))} · `:""}${escapeHtml(title)}</strong>${hint?`<p>${escapeHtml(hint)}</p>`:""}${live}</div>`;
         return;
       }
-      $("scheduleList").innerHTML=list.map(s=>{
-        const nodes=scheduleTimeline(s).map(node=>`<div class="timeline-stop ${node.role}"><time>${escapeHtml(node.time||"—")}</time><strong>${escapeHtml(portName(node.port))}</strong><p>${escapeHtml(node.terminal)}</p>${node.leg?`<div class="leg-box"><div><b>${escapeHtml(scheduleLegVessel(node.leg)||t("vesselUnconfirmed"))}</b><small>${escapeHtml(node.leg.duration||"")}</small></div>${node.leg.service?`<div class="leg-service"><small>${state.lang==="zh"?"航线":"Service"}</small><b>${escapeHtml(node.leg.service)}</b></div>`:""}</div>`:""}</div>`).join("");
-        const services=scheduleServices(s);
-        const firstLeg=s.legs[0];
-        const vessel=[firstLeg?.vessel,firstLeg?.voyage].filter(Boolean).join(" ");
-        const transport=s.transfers?`${s.transfers} ${t("transit")}`:t("direct");
-        return `<article class="schedule-card ${state.selectedSchedule?.id===s.id?"active open":""}" data-id="${escapeHtml(s.id)}"><div class="schedule-meta"><strong class="schedule-vessel">${escapeHtml(vessel)}</strong><span class="tag route-tag">${escapeHtml(services)}</span></div><div class="schedule-top"><div class="port-block"><small>${escapeHtml(portName(s.origin))} · ETD</small><strong>${escapeHtml(s.etd.slice(0,10))}</strong></div><div class="mini-ship"><svg viewBox="0 0 48 48"><path d="M7 29h34l-6 9H13l-6-9Z"/><path d="M15 15h7v12h-7zM24 9h7v18h-7zM33 17h5v10h-5z"/></svg></div><div class="port-block"><small>${escapeHtml(portName(s.destination))} · ETA</small><strong>${escapeHtml(s.eta.slice(0,10))}</strong></div><div class="duration"><strong>${s.days} ${state.lang==="zh"?"天":"days"}</strong><small>${escapeHtml(transport)}</small></div></div><div class="route-detail"><div class="timeline">${nodes}</div></div></article>`;
-      }).join("");
-      document.querySelectorAll(".schedule-card").forEach(card=>card.addEventListener("click",()=>selectSchedule(card.dataset.id,true)));
-      document.querySelectorAll(".schedule-card").forEach(card=>{
-        const schedule=findSchedule(card.dataset.id);
-        if(!schedule)return;
-        const first=card.querySelector(".schedule-vessel");
-        first.replaceChildren(vesselLink(schedule.legs[0],schedule.etd,first.textContent));
-        card.querySelectorAll(".leg-box > div:first-child > b").forEach((node,i)=>{
-          node.replaceChildren(vesselLink(schedule.legs[i],schedule.etd,node.textContent));
-        });
-        const scope=rateContext(schedule.destination,schedule);
-        const scheduleRate=selectedRate(scope);
-        const pricing=document.createElement("div");
-        pricing.className="schedule-rate-summary";
-        const priced=rateView.hasPrice(scheduleRate);
-        if(priced){
-          const amounts=rateView.types.map(type=>`<div><span>${type}</span><strong>${rateAmount(scheduleRate.of[type])}</strong></div>`).join("");
-          pricing.innerHTML=`<div class="rate-trio">${amounts}</div><div class="rate-caption">${escapeHtml(rateTerms(scheduleRate))}</div>`;
-        }else{
-          pricing.classList.add("no-published-rate");
-          pricing.textContent=rateTerms(scheduleRate)||t("noRate");
-        }
-        const actions=document.createElement("div");
-        actions.className="schedule-card-actions";
-        const quote=document.createElement("button");
-        quote.type="button";quote.className="schedule-quote-button";quote.textContent=t(priced?"copyQuote":"copySailing");
-        quote.addEventListener("click",async event=>{event.stopPropagation();selectSchedule(schedule.id,false,{fit:false});await copyQuote()});
-        const book=document.createElement("button");
-        book.type="button";book.className="schedule-book-button";book.textContent=t("estimateFreight");
-        book.setAttribute("aria-haspopup","dialog");
-        book.addEventListener("click",event=>{
+      $("scheduleList").replaceChildren(...list.map(sailingRow));
+    }
+    function sailingRow(schedule){
+      const card=document.createElement("article");
+      card.className="schedule-card";
+      card.dataset.id=schedule.id;
+      const vessel=scheduleLegVessel(schedule.legs[0]),days=dayText(schedule.days),transport=transportText(schedule);
+      const label=state.lang==="zh"
+        ?[vessel,`${schedule.etd} 离港`,`${schedule.eta} 抵港`,days,transport].filter(Boolean).join("，")
+        :[vessel,`departs ${schedule.etd}`,`arrives ${schedule.eta}`,days,transport.toLowerCase()].filter(Boolean).join(", ");
+      const scope=rateContext(schedule.destination,schedule);
+      const rate=selectedRate(scope);
+      const priced=rateView.hasPrice(rate);
+      card.innerHTML=`<button type="button" class="schedule-pick sailing-dates" aria-label="${escapeHtml(label)}">${sailingDates(schedule.etd,schedule.eta,schedule.days)}</button>
+        <div class="schedule-meta"><strong class="schedule-vessel"></strong><span class="schedule-service">${escapeHtml(scheduleServices(schedule))}</span><span>${escapeHtml(transport)}</span></div>
+        ${priced?`<div class="rate-trio">${rateView.types.map(type=>`<span>${type}<strong>${rateAmount(rate.of[type])}</strong></span>`).join("")}</div>`:""}
+        <div class="schedule-more"></div>`;
+      card.querySelector(".schedule-vessel").append(vesselLink(schedule.legs[0],schedule.etd,vessel||t("vesselUnconfirmed")));
+      // Phones have no map with its details card, so the chosen row opens instead.
+      const more=card.querySelector(".schedule-more");
+      const berth=state.lang==="zh"?schedule.origin_berth:schedule.origin_berth_en;
+      if(schedule.legs.length>1||schedule.legs.some(leg=>leg.calls?.length)){
+        const stops=document.createElement("ol");
+        stops.className="sailing-stops";
+        stops.append(...stopItems(schedule));
+        more.append(stops);
+      }else if(berth){
+        const line=document.createElement("p");
+        line.textContent=`${t("loadsAt")} ${berth}`;
+        more.append(line);
+      }
+      const terms=document.createElement("p");
+      terms.textContent=rateTerms(rate)||(priced?"":t("noRate"));
+      if(terms.textContent)more.append(terms);
+      const actions=document.createElement("div");
+      actions.className="schedule-card-actions";
+      const button=(className,key,run)=>{
+        const node=document.createElement("button");
+        node.type="button";
+        node.className=className;
+        node.textContent=t(key);
+        node.addEventListener("click",event=>{
           event.stopPropagation();
           selectSchedule(schedule.id,false,{fit:false});
-          openEstimate(scope);
+          run();
         });
-        actions.append(quote,book);
-        card.append(pricing,actions);
-      });
+        actions.append(node);
+        return node;
+      };
+      button("official-booking-secondary",priced?"copyQuote":"copySailing",copyQuote);
+      button("official-booking-primary","estimateFreight",()=>openEstimate(scope)).setAttribute("aria-haspopup","dialog");
+      more.append(actions);
+      card.addEventListener("click",()=>selectSchedule(schedule.id,true));
+      markSelected(card,schedule.id===state.selectedSchedule?.id);
+      return card;
     }
     function findSchedule(id){
       return Object.values(SCHEDULES).flat().find(schedule=>schedule.id===id);
     }
+    function markSelected(card,selected){
+      card.classList.toggle("active",selected);
+      card.classList.toggle("open",selected);
+      const pick=card.querySelector(".schedule-pick");
+      if(selected)pick.setAttribute("aria-current","true");
+      else pick.removeAttribute("aria-current");
+    }
     function updateSelectedScheduleCard(id){
-      document.querySelectorAll(".schedule-card").forEach(card=>{
-        const selected=card.dataset.id===id;
-        card.classList.toggle("active",selected);
-        card.classList.toggle("open",selected);
-      });
+      document.querySelectorAll(".schedule-card").forEach(card=>markSelected(card,card.dataset.id===id));
     }
     function showSailingDetails(){
       const panel=$("floatingCard");
@@ -3334,40 +2499,24 @@
       state.selectedSchedule=schedule;
       state.selectedPriceOnly=null;
       setBookingButtonState();
-      setStatus(t("searching"),true);
-      if(changed)drawScheduleRoute(schedule,{fit});
-      else if(fit)fitRoute();
       updateSelectedScheduleCard(schedule.id);
       renderFloatingSchedule(schedule);
       if(showCard)showSailingDetails();
-      setStatus(t(desktopMapEnabled()&&!state.routePoints.length?"noRouteGeometry":"routeShown"));
+      if(changed)drawScheduleRoute(schedule,{fit});
+      else if(fit)fitRoute();
+      routeStatus();
     }
     function renderFloatingSchedule(schedule){
       const rate=selectedRate(rateContext(schedule.destination,schedule));
-      const routePorts=scheduleRouteKeys(schedule);
-      const intermediate=schedule.legs.slice(0,-1).map(leg=>leg.to);
       $("floatKicker").textContent=rate.locked?`${t("agreementLocked")} · ${rate.code}`:t("schedulePlan");
-      $("floatTitle").textContent=`${portName(schedule.origin)} → ${portName(schedule.destination)}`;
-      $("floatSub").textContent=intermediate.length
-        ?`${state.lang==="zh"?"经":"Via"} ${intermediate.map(portName).join(" · ")} · ${schedule.transfers} ${t("transit")}`
-        :t("direct");
+      $("floatTitle").innerHTML=`${escapeHtml(portName(schedule.origin))} → <span>${escapeHtml(portName(schedule.destination))}</span>`;
+      $("floatSub").textContent=transportText(schedule);
+      $("floatDays").textContent=dayText(schedule.days);
       $("floatService").textContent=scheduleServices(schedule);
       $("floatRoute").hidden=false;
-      $("floatEtd").textContent=schedule.etd;
-      $("floatEta").textContent=schedule.eta;
-      const dayUnit=state.lang==="zh"?"天":Number(schedule.days)===1?"day":"days";
-      $("floatDays").textContent=schedule.days==null?"":`${schedule.days} ${dayUnit}`;
       renderFloatingRate(rate);
-      const names=new Set(), vessels=$("floatVessel");
-      vessels.replaceChildren();
-      for(const leg of schedule.legs){
-        const name=scheduleLegVessel(leg)||t("vesselUnconfirmed");
-        if(names.has(name))continue;
-        if(names.size)vessels.append(" → ");
-        names.add(name);
-        vessels.append(vesselLink(leg,schedule.etd,name));
-      }
-      $("floatRouteText").textContent=routePorts.map(portName).join(" → ");
+      $("floatVessel").replaceChildren(vesselLink(schedule.legs[0],schedule.etd,scheduleLegVessel(schedule.legs[0])||t("vesselUnconfirmed")));
+      $("floatStops").replaceChildren(...stopItems(schedule));
     }
     function renderFloatingPriceOnly(destination){
       setBookingButtonState();
@@ -3376,6 +2525,7 @@
       $("floatKicker").textContent=rate.locked?`${t("agreementLocked")} · ${rate.code}`:t("schedulePlan");
       $("floatTitle").textContent=nodes.map(portName).join(" → ");
       $("floatSub").textContent=t(SCHEDULES[destination]?.length?"noScheduleAfterDate":"noScheduleData");
+      $("floatDays").textContent="";
       $("floatService").textContent="";
       $("floatRoute").hidden=true;
       renderFloatingRate(rate);
@@ -3399,37 +2549,23 @@
 
       const destination=$("destinationSelect").value;
       const date=$("departureDate").value;
-      const all=SCHEDULES[destination]||[];
-
       if(!destination){renderSchedules();return}
 
-      if(!all.length){
+      const chosen=(SCHEDULES[destination]||[]).find(schedule=>schedule.etd.slice(0,10)>=date);
+      if(!chosen){
         state.selectedSchedule=null;
         state.selectedPriceOnly=destination;
-        setBookingButtonState();
         renderSchedules();
-        drawPriceOnlyRoute(destination,{fit:true});
         renderFloatingPriceOnly(destination);
         showSailingDetails();
-        setStatus(`${portName(destination)} · ${t("noScheduleData")}`);
+        drawPriceOnlyRoute(destination,{fit:true});
+        routeStatus();
         return;
       }
 
       state.selectedPriceOnly=null;
-      const filtered=all.filter(schedule=>schedule.etd.slice(0,10)>=date);
-      if(!filtered.length){
-        state.selectedSchedule=null;
-        state.selectedPriceOnly=destination;
-        setBookingButtonState();
-        renderSchedules();
-        drawPriceOnlyRoute(destination,{fit:true});
-        renderFloatingPriceOnly(destination);
-        showSailingDetails();
-        setStatus(`${portName(destination)} · ${t("noScheduleAfterDate")}`);
-        return;
-      }
-      const chosen=filtered[0];
       renderSchedules();
+      $("scheduleList").scrollTop=0;
       selectSchedule(chosen.id,true,{fit:true});
     }
 
@@ -3495,13 +2631,14 @@ ${pricing||t("noRate")}
       $("floatingCard").classList.toggle("show",view==="schedule"&&Boolean(state.selectedSchedule||state.selectedPriceOnly));
       setBookingButtonState();
       if(!changed)return;
-      document.querySelector(".workspace-body").scrollTop=0;
+      for(const node of [document.querySelector(".workspace-body"),$(view+"View")])node.scrollTop=0;
       clearMapRoute();
-      setStatus(t("mapReady"));
+      setStatus();
       if(view==="schedule"&&redraw){
         if(state.selectedSchedule)drawScheduleRoute(state.selectedSchedule,{fit:true});
         else if(state.selectedPriceOnly)drawPriceOnlyRoute(state.selectedPriceOnly,{fit:true});
         else if($("destinationSelect").value)searchSchedules();
+        routeStatus();
       }
       liveUi?.activate(view);
     }
@@ -3935,6 +3072,7 @@ ${pricing||t("noRate")}
       // Only the local preview signs in to SITC and books so far. Other servers answer 404.
       if(response.status===404||payload?.code==="ebooking-unavailable"){
         document.documentElement.dataset.booking="none";
+        onlineBooking?.refresh();
         throw new Error(t("signInUnavailable"));
       }
       if(!payload)throw new Error(t("signInUnavailable"));
@@ -4303,6 +3441,13 @@ ${pricing||t("noRate")}
     $("languageButton").addEventListener("click",()=>{state.lang=state.lang==="zh"?"en":"zh";localStorage.setItem("sitc-lang",state.lang);applyLanguage()});
     $("themeButton").addEventListener("click",switchTheme);
     $("fitButton").addEventListener("click",()=>fitRoute(true));
+    $("zoomInButton").addEventListener("click",()=>map.zoomIn());
+    $("zoomOutButton").addEventListener("click",()=>map.zoomOut());
+    // Prices and long names make the details card larger, and the window can change its size.
+    // The route stays in the free part of the map unless the person has moved the map.
+    const keepRouteInView=()=>{if(!movedByHand)fitRoute()};
+    new ResizeObserver(()=>{keepRouteInView();queueMapLabels()}).observe($("floatingCard"));
+    map.on("resize",keepRouteInView);
     $("fitRouteButton").addEventListener("click",()=>fitRoute(true));
     $("closeFloatButton").addEventListener("click",()=>{$("floatingCard").classList.remove("show")});
     $("copyQuoteButton").addEventListener("click",copyQuote);
@@ -4339,6 +3484,7 @@ ${pricing||t("noRate")}
 
     onlineBooking=window.SitcOnlineBooking?.mount({
       estimateBooking,
+      sailingDates,
       async getAccessToken(){
         const client=createCloudClient();
         if(!client)return null;
@@ -4346,15 +3492,17 @@ ${pricing||t("noRate")}
         return data.session?.access_token;
       },
       getView(){
-        return {active:state.view==="schedule",locale:state.lang};
+        // Without booking the sailing card keeps no room for its button and closes with the details.
+        const booking=document.documentElement.dataset.booking!=="none";
+        return {active:booking&&state.view==="schedule",locale:state.lang};
       }
     });
     $("departureDate").value=SitcRates.chinaDay();
-    const liveReady=hasService&&import("./assets/live-ui.js?v=3").then(({mount})=>{
+    const liveReady=hasService&&import("./assets/live-ui.js?v=5").then(({mount})=>{
       liveUi=mount({
         map, state, getDataset:()=>rateDataset, openEstimate, today:SitcRates.chinaDay,
         desktopMapEnabled, clearMapRoute, updateRoutePath, updateRouteShip, fitRoute, setStatus,
-        clearPermanentPortMarkers, renderAllPortMarkers, animateShip
+        clearPermanentPortMarkers, renderAllPortMarkers, animateShip, mapPaint, mapCovers, queueMapLabels
       });
       liveUi.activate(state.view);
       $("scheduleSources").hidden=!["schedule","live"].includes(state.view);
@@ -4376,7 +3524,7 @@ ${pricing||t("noRate")}
     if(state.view==="schedule")await searchSchedules();
   })();
   </script>
-  <script src="./assets/homepage-ports.js?v=1"></script>
-  <script src="./assets/mobile-v2.js?v=18.16"></script>
+  <script src="./assets/homepage-ports.js?v=3"></script>
+  <script src="./assets/mobile-v2.js?v=18.17"></script>
 </body>
 </html>

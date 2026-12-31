@@ -4,7 +4,7 @@
 
 SITC JIAXIANG helps shippers check sailing schedules from Shanghai, estimate freight charges, and track bills of lading. Booking teams can review customer instructions, check space on the SITC website, and send locked bookings and their shipping instructions to an authorized iLog organization.
 
-**V18.2.0 · 23 December 2026** · [View sailing schedules](https://zbc123067.github.io/SITC-JIAXIANG-/) · [Release notes](CHANGELOG.md) · [Booking assistant 0.8.47](docs/assistant-parity.md) · [Deployment guide](docs/server-deployment.md)
+**V18.2.0 · 23 December 2026** · [View sailing schedules](https://zbc123067.github.io/SITC-JIAXIANG-/) · [Release notes](CHANGELOG.md) · [Booking assistant 0.8.49](docs/assistant-parity.md) · [Deployment guide](docs/server-deployment.md)
 
 The release notes and detailed guides are available in Simplified Chinese.
 
@@ -62,7 +62,7 @@ In preview, use a sample account in [system settings](http://127.0.0.1:4173/admi
 
 ## Server deployment
 
-For static hosting, see the [GitHub Pages checklist](GITHUB_PAGES_DEPLOY.md). Enterprise integrations require a separate [Node.js service](server/index.mjs).
+For static hosting, see the [GitHub Pages checklist](GITHUB_PAGES_DEPLOY.md). Enterprise integrations require a separate [Node.js service](server/index.mjs). The commands for cloning, starting at boot, and updating are in [Install and update from Git](docs/server-deployment.md#从-git-仓库安装和更新) (Chinese).
 
 1. Prepare a PostgreSQL database and a Supabase project, and run the [cloud setup script](database/cloud.sql) in Supabase. Use the [environment template](.env.example) to configure the database connection, encryption key, public HTTPS origin, and Supabase settings on the server.
 2. Set the matching Supabase URL and publishable key in the [frontend configuration](assets/config.js). Keep the database connection string, integration keys, iLog credentials, and local data on the server.

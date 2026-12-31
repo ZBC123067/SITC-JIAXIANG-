@@ -1,5 +1,5 @@
 import runtime from '../vendor/sitc-materials/runtime.cjs';
-import { planAssistantQuery, searchAssistantSailings } from '../assistant-booking-rules.mjs';
+import { letterTransit, planAssistantQuery, searchAssistantSailings } from '../assistant-booking-rules.mjs';
 import { normalizeAvailability } from '../sitc-booking.mjs';
 import { localDay } from './extract.mjs';
 
@@ -92,7 +92,7 @@ export async function reviewRequirements(slots, account, provider) {
 }
 
 export async function searchRoutes(slots, account, provider, now) {
-  const { fields, routing = {}, requested_etd } = slots;
+  const { fields, routing = {}, requested_etd } = slots, transitPort = letterTransit(slots);
   const startDate = requested_etd === 'earliest' ? localDay(now, account.region) : requested_etd;
   const plan = planAssistantQuery({
     origin: fields.pol,
@@ -105,7 +105,7 @@ export async function searchRoutes(slots, account, provider, now) {
     mode: routing.hint,
     service: routing.service,
     receiptPort: routing.providedPOR,
-    transitPort: routing.providedPOT,
+    transitPort,
   });
   if (plan.origin !== fields.pol || plan.destination !== fields.pod) throw new Error('Conflicting service');
   const result = await searchAssistantSailings(plan, async (query) => {
@@ -128,7 +128,7 @@ export async function searchRoutes(slots, account, provider, now) {
     };
   });
   const selected =
-    result.autoPick && (!routing.providedPOT || core.completeVesselVoyage(fields.vessel))
+    result.autoPick && (!transitPort || core.completeVesselVoyage(fields.vessel))
       ? cleanRoute(result.autoPick)
       : null;
   return { selected, options: result.sailings.map(cleanRoute).slice(0, 5) };

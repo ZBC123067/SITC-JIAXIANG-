@@ -16,7 +16,7 @@
     const today = manual.observedAt;
     if (today) host.append(node("p", "official-field-help", [
       t("人工核实资料", "Operator-verified document"), manual.reference || manual.siteBookingNo || manual.carrierBookingNo,
-      new Date(today).toLocaleString(), manual.status,
+      new Date(today).toLocaleString(), globalThis.SitcBookingQuery.statusName(manual.status, document.documentElement.lang),
       manual.pending?.length ? t("资料待补全", "Incomplete details") : "",
     ].filter(Boolean).join(" · ")));
     function section(title, help) {

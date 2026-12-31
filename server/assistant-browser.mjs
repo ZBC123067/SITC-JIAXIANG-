@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pickAssistantSailing, planAssistantQuery, searchAssistantSailings } from './assistant-booking-rules.mjs';
+import { letterTransit, pickAssistantSailing, planAssistantQuery, searchAssistantSailings } from './assistant-booking-rules.mjs';
 import { createAssistantSubmissionStore, submissionFingerprint } from './assistant-submission-store.mjs';
 import { lookupReference, officialReceipt, receiptResult, reconcileReceipt, recordManualReceipt, trackingRequest } from './assistant-receipts.mjs';
 import { createAssistantTasks } from './assistant-tasks.mjs';
@@ -14,7 +14,9 @@ import materialRuntime from './vendor/sitc-materials/runtime.cjs';
 import { sitcEquipmentType, sitcPackageCode } from './package-types.mjs';
 import { lockedRecord, verifiedVoyageRecords, voyageQuery } from './sitc-booking.mjs';
 import { editCargo, editGeneralField, normalizeUNs, reviewCargo, reviewCatalog, reviewIssues, saveEvidence } from './assistant-cargo.mjs';
+import '../assets/booking-query.js';
 
+const { statusName } = globalThis.SitcBookingQuery;
 const origin = 'https://ebusiness.sitcline.com';
 const listURL = `${origin}/#/bookingSpace/bookingSpaceList`;
 const myBookingsURL = origin + '/#/bookingSpace/bookingSpaceMy';
@@ -198,11 +200,14 @@ function routeConflict(document, request) {
   const { route, query } = request;
   const matchesPort = (value, code, evidence) => [code, evidence?.code, evidence?.name, evidence?.localName]
     .some(allowed => Boolean(clean(allowed)) && clean(value).toUpperCase() === clean(allowed).toUpperCase());
+  const destination = route.delCode || route.podCode;
   const portFields = [
     [fields.pol, route.polCode, route.evidence.query?.pol, '起运港'],
-    [fields.pod, route.delCode || route.podCode, route.evidence.query?.pod, '最终目的港'],
-    [routing.providedPOR, route.porCode, route.evidence.query?.por, '接货地 POR'],
-    [routing.providedPOT, request.document.routing?.providedPOT || query.pot, route.evidence.query?.pot, '中转港 POT'],
+    [fields.pod, destination, route.evidence.query?.pod, '最终目的港'],
+    // A direct sailing has no place of receipt of its own. The cargo is received where it is loaded.
+    [routing.providedPOR, route.porCode || route.polCode, route.evidence.query?.por || route.evidence.query?.pol, '接货地 POR'],
+    [letterTransit(document, { origin: route.polCode, destination }), request.document.routing?.providedPOT || query.pot,
+      route.evidence.query?.pot, '中转港 POT'],
   ];
   const mismatch = portFields.find(([value, code, evidence]) => clean(value) && !matchesPort(value, code, evidence));
   if (mismatch) return mismatch[3];
@@ -408,7 +413,7 @@ function checkedBooking(selection, route) {
 // before confirming.
 function dateWarnings({ legs = [], headerArrival: header } = {}) {
   return [...(header ? [`SITC 表头的 ${header.port} 抵港日为 ${header.date}，与航段的 ${header.leg} 不一致。` +
-    '表头日期由 SITC 锁定，会随本票保存。实际抵港日请看中转航段。'] : []),
+    '表头日期由 SITC 锁定，会随本票提交。实际抵港日请看中转航段。'] : []),
   ...legs.flatMap(({ from, to, etd, eta }, index) => {
     const arrived = legs[index - 1]?.eta, problem = etd && eta && eta < etd ? `抵港日 ${eta} 早于开航日 ${etd}`
       : etd && arrived && etd < arrived ? `开航日 ${etd} 早于前一程抵港日 ${arrived}` : '';
@@ -425,11 +430,11 @@ function cargoToFind({ document: { fields = {}, containers = [] }, route }) {
 }
 
 function sameCargoText({ ok, bookings = [], compared, unread } = {}) {
-  if (ok !== true) return '暂时无法读取「我的订舱」，未能核对是否已有货物资料相同的订舱，保存前请先查看「我的订舱」。';
+  if (ok !== true) return '暂时无法读取「我的订舱」，未能核对是否已有货物资料相同的订舱，提交前请先查看「我的订舱」。';
   const partly = unread ? `同航线、同箱量的订舱较多，只比对了最近创建的 ${compared} 票` : '';
   if (!bookings.length) return partly && `「我的订舱」中${partly}，未见货物资料相同的订舱。`;
   const rows = bookings.slice(0, 3).map(({ vessel, voyage, etd, createdAt, status, bookingNo, otherCommodity }) => [
-    clean(`${vessel} ${voyage}`, 80), etd && `${readDay(etd)} 开航`, `${readDay(createdAt)} 创建`, status && `状态 ${clean(status, 40)}`,
+    clean(`${vessel} ${voyage}`, 80), etd && `${readDay(etd)} 开航`, `${readDay(createdAt)} 创建`, status && `状态 ${statusName(clean(status, 40), 'zh')}`,
     bookingNo && `订舱号 ${clean(bookingNo, 40)}`, otherCommodity && '货描不同'].filter(Boolean).join('，'));
   const alike = [bookings.some(row => !row.otherCommodity) && '相同', bookings.some(row => row.otherCommodity) && '相近'].filter(Boolean).join('或');
   const latest = bookings.length > rows.length ? `，以下为最近创建的 ${rows.length} 票` : '';
@@ -1158,7 +1163,12 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
     fileNames: (imported.fileNames || []).slice(0, 10).map(name => clean(name, 160)).filter(Boolean),
     warnings: (imported.warnings || []).slice(0, 30).map(item => clean(typeof item === 'string' ? item : item?.message, 200)).filter(Boolean) };
   }
-  const publicMaterial = ({ document, route, fileNames, warnings }) => ({ route, document: reviewDocument(document), fileNames, warnings });
+  // Tasks saved before the assistant's 0.8.49 rule still hold a repeated port as their transshipment port, so it is judged here.
+  const publicMaterial = ({ document, route: { transitPort, transitPorts, ...route }, fileNames, warnings }) => {
+    const stops = (transitPorts || [transitPort]).filter(Boolean), repeated = stops.length > 0 && !letterTransit(document);
+    return { route: repeated ? { ...route, repeatedPorts: stops } : { ...route, transitPort, ...(transitPorts ? { transitPorts } : {}) },
+      document: reviewDocument(document), fileNames, warnings };
+  };
   function rememberMaterial(materialId, region, item) {
     const now = Date.now();
     for (const [key, entry] of materials) if (key === materialId || entry.expires < now) materials.delete(key);
@@ -1458,6 +1468,8 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
       checkRouteConflicts(document);
       const service = clean(document.routing?.service);
       const requestedVessel = clean(document.fields?.vessel);
+      // Without its repeated port the letter is booked like one that names no transshipment, along the legs SITC lists.
+      if (document.routing) document.routing.providedPOT = letterTransit(document, input);
       const via = Array.from(materialRuntime.core.transferPortNames(document.routing?.providedPOT), name => {
         const code = clean(name).toUpperCase();
         if (portPattern.test(code)) return code;

@@ -62,11 +62,25 @@ try {
     } };
   }
   const shot = async (page, name) => process.env.SITC_TEST_SCREENSHOTS &&
-    page.screenshot({ path: process.env.SITC_TEST_SCREENSHOTS + "/" + name + ".png" });
+    page.screenshot({ path: process.env.SITC_TEST_SCREENSHOTS + "/" + name + ".png", animations: "disabled" });
   const source = page => page.textContent("#scheduleSource");
   async function choose(page, destination, date) {
     await page.selectOption("#destinationSelect", destination, { force: true });
     await page.fill("#departureDate", date);
+  }
+
+  // The sailing card with its details open, and what stays on the map once they are closed.
+  async function sailingCard(page) {
+    await page.click("#scheduleList .schedule-card");
+    await page.waitForSelector("#floatingCard.show");
+    const row = await page.evaluate(() => {
+      const [estimate, actions, body] = ["#bookingButton", ".float-actions", ".float-body"]
+        .map(selector => document.querySelector("#floatingCard " + selector).getBoundingClientRect());
+      return { width: estimate.width / actions.width, gap: estimate.top - body.bottom };
+    });
+    await page.click("#closeFloatButton");
+    await page.waitForSelector("#floatingCard:not(.show)", { state: "attached" });
+    return { ...row, stays: await page.evaluate(() => getComputedStyle(document.querySelector("#floatingCard")).visibility === "visible") };
   }
 
   async function publishedSchedule() {
@@ -83,6 +97,10 @@ try {
     assert.equal(await page.isVisible("#agreementInput"), false);
     assert.equal(await page.textContent("#agreementHelp"), "协议价查询未开通。");
     await page.waitForSelector("#scheduleSources", { state: "visible" });
+    const shared = await sailingCard(page);
+    assert.ok(shared.width > .4 && shared.width < .5, "Booking and estimate share a row: " + shared.width);
+    assert.equal(shared.stays, true, "Booking stays at hand on the map");
+    assert.equal(await page.isVisible("#officialBookingButton"), true);
     await choose(page, "Sendai", "2027-01-20");
     await page.waitForSelector("#searchLiveButton");
     assert.equal(await page.textContent(".empty-schedule-card"), "仙台 · 所选起始日期后暂无船期查询 SITC 实时船期");
@@ -97,6 +115,23 @@ try {
     assert.equal(await page.isChecked('[name="schedule-source"][value="live"]'), true);
     assert.equal(queries.length, 1);
     assert.deepEqual([queries[0].origin, queries[0].destination, queries[0].dateFrom], ["CNSHA", "JPSDJ", "2027-01-20"]);
+    await close();
+  }
+
+  // Every port can be read in full beside the origin, on the narrowest phone too.
+  async function portNames() {
+    const { page, close } = await visit({ width: 320 });
+    for (const language of ["zh", "en"]) {
+      if (language === "en") await page.locator("#languageButton").evaluate(button => button.click());
+      assert.deepEqual(await page.evaluate(() => {
+        const select = document.querySelector("#destinationSelect"), field = document.querySelector("#destinationSearch");
+        return [...select.options].filter(option => option.value).filter(option => {
+          select.value = option.value;
+          select.dispatchEvent(new Event("change", { bubbles: true }));
+          return !field.value || field.value !== option.dataset.name || field.scrollWidth > field.clientWidth;
+        }).map(option => option.value);
+      }), [], language);
+    }
     await close();
   }
 
@@ -182,6 +217,13 @@ try {
     await close();
   }
 
+  // Where nothing can be booked, the estimate has the row for itself and no empty box is left on the map.
+  async function estimateOnly(page) {
+    const { width, gap, stays } = await sailingCard(page);
+    assert.ok(width > .99 && gap >= 12, JSON.stringify({ width, gap }));
+    assert.equal(stays, false);
+  }
+
   async function staticSite() {
     const entries = ['.nav-tab[data-view="vessel"]', '.nav-tab[data-view="tracking"]', "#ebookingButton", "#officialBookingAction",
       "#mobileOfficialBookingAction", "#scheduleSources", ".mobile-primary-nav"];
@@ -190,6 +232,7 @@ try {
       assert.match(await source(page), /2026年12月/);
       await page.waitForFunction(() => document.querySelectorAll("#scheduleList .schedule-card").length > 0);
       for (const entry of entries) assert.equal(await page.isVisible(entry), false, entry);
+      if (width > 840) await estimateOnly(page);
       await choose(page, "Osaka", "2027-01-20");
       await page.waitForSelector(".empty-schedule-card");
       assert.equal(await page.locator("#searchLiveButton").count(), 0);
@@ -210,6 +253,8 @@ try {
         return route.fulfill({ json: network, headers: { "access-control-allow-origin": "https://demo.github.io" } });
       } } });
     await page.waitForSelector("#scheduleSources", { state: "visible" });
+    await page.waitForFunction(() => document.documentElement.dataset.booking === "none");
+    await estimateOnly(page);
     await page.click('#scheduleSources label:has([value="live"])');
     await page.waitForFunction(() => document.querySelector("#liveSource").textContent);
     assert.equal(reached.length, 1);
@@ -218,7 +263,7 @@ try {
     await close();
   }
 
-  await Promise.all([publishedSchedule(), exports(), localTestData(), expiredTestData(), cloud(), staticSite()]);
+  await Promise.all([publishedSchedule(), portNames(), exports(), localTestData(), expiredTestData(), cloud(), staticSite()]);
   console.log("Home page data checks passed.");
 } finally {
   await browser?.close();

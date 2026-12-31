@@ -104,7 +104,8 @@
         const row = el("article", "", "assistant-history-row");
         const ids = item.receipt || {};
         row.append(el("strong", [ids.carrierBookingNo || ids.siteBookingNo || ids.applicationNo || ids.draftId || item.vessel, describe(item)].filter(Boolean).join(" · ")));
-        const evidence = [item.vessel, item.etd && "ETD " + item.etd, ids.status,
+        const evidence = [item.vessel, item.etd && "ETD " + item.etd,
+          globalThis.SitcBookingQuery.statusName(ids.status, document.documentElement.lang),
           ids.applicationNo && ids.applicationNo !== (ids.carrierBookingNo || ids.siteBookingNo || ids.applicationNo) && ids.applicationNo,
           ids.billOfLadingNo && "B/L " + ids.billOfLadingNo, ids.siteCreatedAt || timestamp(item.attemptedAt), trackingText(item)];
         row.append(el("p", evidence.filter(Boolean).join(" · "), "official-field-help"));

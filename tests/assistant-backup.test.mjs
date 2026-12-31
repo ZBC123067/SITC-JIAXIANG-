@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { createAssistantBrowser } from '../server/assistant-browser.mjs';
 import { createAssistantSubmissionStore } from '../server/assistant-submission-store.mjs';
 import { checkOriginal } from '../server/assistant-attachments.mjs';
+import { assistantVersion } from '../server/version.mjs';
 import runtime from '../server/vendor/sitc-materials/runtime.cjs';
 
 const password = 'backup demonstration only';
@@ -67,6 +68,17 @@ test('v2 import is account scoped, skips duplicate IDs and cannot manufacture a 
   assert.match(record.receipts[0].en, /BKSIT99999/);
   assert.deepEqual(await browser.lockedQueue(), []);
   assert.equal((await browser.receiptHistory()).nextId, undefined);
+});
+
+test('takes backups of every released assistant version, and none of an unknown one', async t => {
+  const browser = await account(t), backup = backupV2();
+  assert.equal(backup.version, assistantVersion);
+  const saved = version => ({ ...backup, version, state: { ...backup.state, version } });
+  await assert.rejects(restore(browser, saved('9.9.9')), { status: 422 });
+  for (const [index, version] of ['0.8.47', '0.8.48', assistantVersion].entries()) {
+    const { added, skipped } = await restore(browser, saved(version));
+    assert.deepEqual([added, skipped], index ? [0, 2] : [2, 0], version);
+  }
 });
 
 test('encrypted native backup works with a new local key for the same login only and preserves originals and paused records', async t => {

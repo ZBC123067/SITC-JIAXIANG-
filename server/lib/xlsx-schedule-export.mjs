@@ -12,6 +12,7 @@
  */
 
 import { zipSync } from "fflate";
+import { chinaDay, chinaTime } from "./china-day.mjs";
 import { sanitizeSpreadsheetText } from "./tracking/xlsx-tracking-export.mjs";
 
 function escapeXml(str = "") {
@@ -188,10 +189,7 @@ const SCHEDULE_STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="ye
 </styleSheet>`;
 
 export function buildScheduleExportFilename(originCode = "POL", destinationCode = "POD", date = new Date()) {
-  const d = date instanceof Date ? date : new Date(date);
-  const pad2 = (n) => String(n).padStart(2, "0");
-  const stamp = `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}`;
-  return `SITC_Schedule_${originCode || "POL"}_${destinationCode || "POD"}_${stamp}.xlsx`;
+  return `SITC_Schedule_${originCode || "POL"}_${destinationCode || "POD"}_${chinaDay(date).replaceAll("-", "")}.xlsx`;
 }
 
 /**
@@ -235,9 +233,11 @@ export function buildScheduleXlsxBuffer({
   // Sort groups: Direct first, then 1-T/S, then 2-T/S
   const sortedGroups = [...groups.values()].sort((a, b) => a.transfers - b.transfers || b.items.length - a.items.length);
 
+  // Sailing times stay as SITC gives them, on the port's clock. When they were read is given in China time.
+  const updated = chinaTime(fetchedAt);
   const sheet1Rows = [];
-  if (dateFrom || dateTo || fetchedAt) {
-    const metaBanner = `SITC SCHEDULE · ${polFull} - ${podFull}${dateFrom && dateTo ? ` (${dateFrom} ~ ${dateTo})` : ""}${fetchedAt ? ` · Updated ${fmtDateTime(fetchedAt)}` : ""}`;
+  if (dateFrom || dateTo || updated) {
+    const metaBanner = `SITC SCHEDULE · ${polFull} - ${podFull}${dateFrom && dateTo ? ` (${dateFrom} ~ ${dateTo})` : ""}${updated ? ` · Updated ${updated}` : ""}`;
     sheet1Rows.push({ styleId: 3, height: 24, cells: [metaBanner] });
   }
 

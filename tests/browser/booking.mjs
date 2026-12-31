@@ -154,7 +154,7 @@ const get = id => page.locator('#official' + id);
 const tasks = get('TaskList').locator('.official-task-row');
 const drawer = get('BookingDialog');
 const screenshot = async name => {
-  if (process.env.SITC_TEST_SCREENSHOTS) await page.screenshot({ path: join(process.env.SITC_TEST_SCREENSHOTS, name + '.png') });
+  if (process.env.SITC_TEST_SCREENSHOTS) await page.screenshot({ path: join(process.env.SITC_TEST_SCREENSHOTS, name + '.png'), animations: 'disabled' });
 };
 async function checkWidths(label) {
   for (const [width, theme] of [[1360, 'light'], [841, 'dark'], [390, 'light'], [390, 'dark']]) {
@@ -211,8 +211,9 @@ try {
   assert.match(await get('ScheduleStatus').textContent(), /SITC 官网订舱查询.*直达 → 中转/);
   assert.deepEqual(calls.slice(-3).map(([method]) => method), ['search', 'prepare', 'search']);
   assert.deepEqual(calls.at(-1)[1], calls.at(-3)[1]);
-  assert.match(await get('ScheduleList').innerText(), /SITC UPDATED.*15:30/);
-  assert.match(await get('ScheduleList').innerText(), /SGSIN ETA 2029-01-10 12:00.*舱位紧张/);
+  const updated = await get('ScheduleList').innerText();
+  assert.match(updated, /15:30[\s\S]*SITC UPDATED/);
+  assert.match(updated, /舱位紧张[\s\S]*SGSIN ETA 2029-01-10 12:00/);
   assert.equal(await get('ScheduleList').locator('[data-sailing-id=updated]').count(), 1);
   await checkWidths('live-sailings');
   await get('BookingBack').click();

@@ -1,21 +1,25 @@
-/* Customer homepage, shared by the desktop and mobile shells. */
-.topbar,
-.mobile-app-header {
-  background: var(--glass-strong);
-}
+/* Customer home page: header, search panel, sailings, details card and map tools.
+   Colours and radii come from the tokens in index.html. Rules for medium windows and for phones follow at the end. */
+:root { --panel-width: 440px; }
 
+/* Header */
 .topbar {
+  position: absolute;
+  z-index: 1200;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  height: var(--topbar-height);
+  padding: env(safe-area-inset-top) 18px 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
   container-type: inline-size;
-  gap: 12px;
-  border-radius: 16px;
 }
 
-.topbar .brand {
-  min-width: auto;
-}
-
-.topbar .nav-tab {
-  line-height: var(--leading-title);
+.topbar .sitc-brand-mark {
+  width: 36px;
+  height: 36px;
 }
 
 /* Keep the ship mark and all actions visible at enlarged browser font sizes. */
@@ -27,27 +31,107 @@
   }
 }
 
-.topbar .signed-in #customerAccountLabel {
+.nav-tabs {
+  align-self: stretch;
+  display: flex;
+  gap: 2px;
+}
+
+.nav-tab {
+  padding: 0 14px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-title);
+  transition: color 150ms ease, box-shadow 150ms ease;
+}
+
+.nav-tab:hover,
+.nav-tab.active {
+  color: var(--text);
+}
+
+.nav-tab.active {
+  box-shadow: inset 0 -3px var(--blue);
+  font-weight: var(--weight-semibold);
+}
+
+.nav-tab:focus-visible {
+  outline-offset: -5px;
+}
+
+.top-actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+
+.header-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: none;
+  font-size: var(--text-label);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-title);
+}
+
+.header-button:hover {
+  background: var(--bg);
+}
+
+.header-button svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#adminButton {
+  padding: 0;
+}
+
+#ebookingButton {
+  margin-right: 6px;
+  border-color: var(--blue);
+  color: var(--blue);
+  font-weight: var(--weight-semibold);
+}
+
+.customer-account-status-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.signed-in .customer-account-status-dot {
+  background: var(--green);
+}
+
+.signed-in #customerAccountLabel {
   max-width: clamp(6rem, 100vw - 60rem, 15rem);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.nav-tabs {
-  background: color-mix(in srgb, var(--bg) 72%, var(--surface));
-}
-
-.nav-tab.active {
-  background: #0068d6;
-  box-shadow: none;
-  font-weight: var(--weight-semibold);
-}
-
 .preference-controls {
   display: flex;
   align-items: center;
-  gap: 6px;
 }
 
 .preference-switch {
@@ -56,26 +140,24 @@
   isolation: isolate;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: center;
-  flex: 0 0 auto;
-  width: 68px;
+  flex: none;
+  width: 64px;
   min-height: 44px;
-  padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: 13px;
-  background: color-mix(in srgb, var(--bg) 80%, var(--surface));
-  transition: background-color 180ms ease, border-color 180ms ease;
+  padding: 6px 3px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
 }
 
 .preference-switch::before {
   position: absolute;
   z-index: -1;
-  inset: 4px auto 4px 4px;
-  width: calc(50% - 4px);
-  border-radius: 9px;
-  background: var(--surface);
-  box-shadow: 0 2px 5px rgba(12, 38, 59, .17);
+  inset: 7px auto 7px 3px;
+  width: calc(50% - 3px);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--muted) 18%, var(--surface));
   content: "";
-  transition: transform 220ms cubic-bezier(.2, .8, .3, 1), background-color 180ms ease;
+  transition: transform 220ms cubic-bezier(.2, .8, .3, 1);
 }
 
 .preference-option {
@@ -84,9 +166,7 @@
   min-width: 0;
   color: var(--muted);
   font-size: var(--text-caption);
-  font-weight: var(--weight-regular);
   line-height: 1;
-  transition: color 180ms ease;
 }
 
 .preference-option svg {
@@ -106,96 +186,213 @@ html[data-theme="dark"] [data-preference="theme"]::before {
 html:not([lang="en"]) [data-preference="language"] .preference-option:first-child,
 html[lang="en"] [data-preference="language"] .preference-option:last-child,
 html:not([data-theme="dark"]) [data-preference="theme"] .preference-option:first-child,
-html[data-theme="dark"] [data-preference="theme"] .preference-option:last-child {
+html[data-theme="dark"] [data-preference="theme"] .preference-option:last-child,
+.preference-switch:hover .preference-option {
   color: var(--text);
+}
+
+html:not([lang="en"]) [data-preference="language"] .preference-option:first-child,
+html[lang="en"] [data-preference="language"] .preference-option:last-child {
   font-weight: var(--weight-semibold);
 }
 
-.preference-switch:hover {
-  border-color: var(--blue);
-}
-
-.preference-switch:focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: 3px;
-}
-
-html[data-theme="dark"] .preference-switch::before {
-  background: color-mix(in srgb, var(--text) 14%, var(--surface));
-}
-
-html[data-theme] .workspace {
-  border-radius: 18px;
-  background: var(--glass-strong);
-  box-shadow: 0 16px 46px rgba(13, 38, 58, .13);
-}
-
-html[data-theme] .workspace-head {
-  flex: 0 0 auto;
-  padding: 18px 20px 14px;
-  background: var(--glass-strong);
-}
-
-.workspace-head h1 {
-  margin: 0;
-}
-
-html[data-theme] .workspace-body {
-  padding: 16px;
-  background: color-mix(in srgb, var(--bg) 68%, var(--surface));
-}
-
-html[data-theme] .schedule-query-card {
-  border-color: var(--line);
-  border-radius: 16px;
+/* Search panel. Only the sailings scroll; in a very low window the whole panel does. */
+.workspace {
+  position: absolute;
+  z-index: 1000;
+  top: var(--topbar-height);
+  bottom: 0;
+  left: 0;
+  width: var(--panel-width);
+  border-right: 1px solid var(--line);
   background: var(--surface);
-  box-shadow: none;
 }
 
-.schedule-query-card .route-stack {
-  border-color: var(--line);
-  border-radius: 14px;
+.workspace-head {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
-.destination-field:focus-within {
+.workspace-body {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: auto;
+}
+
+.workspace-body > * {
+  flex: none;
+}
+
+#scheduleView.active {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.test-data-note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--orange) 8%, var(--surface));
+}
+
+.test-data-note p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-note);
+  line-height: var(--leading-tight);
+  text-wrap: pretty;
+}
+
+.test-data-note button {
+  flex: none;
+}
+
+/* The route is the headline of the panel: port names large, their codes beside the labels. */
+.schedule-query-card {
+  padding: 16px 20px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.route-stack {
+  display: grid;
+  grid-template-columns: auto 34px minmax(0, 1fr);
+  column-gap: 14px;
+}
+
+.route-field {
+  position: relative;
+  min-width: 0;
+}
+
+.route-field:focus-within {
   z-index: 2;
+  box-shadow: 0 2px var(--blue);
 }
 
+.route-label {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 2px;
+  color: var(--muted);
+  font-size: var(--text-note);
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+}
+
+.port-code {
+  font-variant-numeric: tabular-nums;
+}
+
+.route-field select,
 .destination-search {
+  display: block;
   width: 100%;
-  min-height: 24px;
   padding: 0;
-  border: none;
-  font-size: var(--text-body);
-  font-weight: var(--weight-semibold);
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  appearance: none;
+  background: none;
   color: var(--text);
-  background: transparent;
+  font-family: var(--font-display);
+  font-size: var(--text-title);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-title);
+  line-height: var(--leading-title);
+  text-overflow: ellipsis;
+}
+
+#originSelect {
+  width: auto;
+}
+
+/* Room for the arrow. It is a border, so that the script can compare the name with the rest of the field. */
+.destination-field > :is(select, input) {
+  border-right: 26px solid transparent;
+}
+
+.route-field :is(select, input):lang(en) {
+  font-size: var(--text-dialog);
+}
+
+/* The script picks the size for a long name. The space above keeps both names on one line. */
+.destination-field .destination-search[data-size="dialog"] {
+  padding-top: calc(var(--text-title) - var(--text-dialog));
+  font-size: var(--text-dialog);
+}
+
+.destination-field .destination-search[data-size="section"] {
+  padding-top: calc(var(--text-title) - var(--text-section));
+  font-size: var(--text-section);
+}
+
+.destination-field .destination-search[data-size="ui"] {
+  padding-top: calc(var(--text-title) - var(--text-ui));
+  font-size: var(--text-ui);
 }
 
 .destination-search::placeholder {
   color: var(--muted);
+  font-size: var(--text-section);
   font-weight: var(--weight-regular);
 }
 
-.destination-field:has(.destination-search:not([hidden])) .route-chevron {
-  transform: rotate(90deg);
+.route-arrow {
+  align-self: end;
+  width: 100%;
+  height: calc(var(--text-title) * var(--leading-title));
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.route-arrow:lang(en) {
+  height: calc(var(--text-dialog) * var(--leading-title));
+}
+
+.route-chevron {
+  position: absolute;
+  right: 0;
+  bottom: calc(var(--text-title) * var(--leading-title) / 2 - 9px);
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
   pointer-events: none;
+}
+
+.route-chevron:lang(en) {
+  bottom: calc(var(--text-dialog) * var(--leading-title) / 2 - 9px);
 }
 
 .destination-suggestions {
   position: absolute;
   z-index: 3;
-  inset: calc(100% - 2px) 5px auto 36px;
+  inset: calc(100% + 8px) 0 auto -14px;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: var(--surface);
-  box-shadow: 0 8px 22px rgba(13, 38, 58, .14);
+  box-shadow: var(--shadow);
 }
 
 .destination-suggestions ul {
   position: relative;
-  max-height: min(220px, 34vh);
+  max-height: min(264px, 40vh);
   margin: 0;
   padding: 0;
   overflow: auto;
@@ -203,10 +400,9 @@ html[data-theme] .schedule-query-card {
   list-style: none;
 }
 
-.destination-suggestions li,
-.destination-suggestions p {
+.destination-suggestions :is(li, p) {
   margin: 0;
-  padding: 11px 12px;
+  padding: 12px 14px;
   font-size: var(--text-label);
   line-height: var(--leading-tight);
 }
@@ -219,15 +415,14 @@ html[data-theme] .schedule-query-card {
   border-top: 1px solid var(--line);
 }
 
-.destination-suggestions li[aria-selected="true"],
-.destination-suggestions li:hover {
-  background: color-mix(in srgb, var(--blue) 12%, var(--surface));
+.destination-suggestions li:is(:hover, [aria-selected="true"]) {
+  background: var(--pick);
 }
 
 .destination-suggestions mark {
   border-radius: 2px;
+  background: color-mix(in srgb, var(--blue) 22%, var(--surface));
   color: var(--text);
-  background: color-mix(in srgb, var(--blue) 25%, var(--surface));
   font-weight: var(--weight-semibold);
 }
 
@@ -235,74 +430,530 @@ html[data-theme] .schedule-query-card {
   color: var(--muted);
 }
 
-/* Sailing details. Leave room for the search panel and the map controls. */
+.query-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  margin-top: 12px;
+}
+
+.compact-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.compact-field label {
+  color: var(--muted);
+  font-size: var(--text-note);
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+}
+
+.compact-shell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.compact-shell:focus-within {
+  border-color: var(--blue);
+  background: var(--surface);
+}
+
+.compact-shell input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.agreement-input-help {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-note);
+  line-height: var(--leading-tight);
+  text-wrap: pretty;
+}
+
+/* With contract numbers in use the two fields stand side by side, each below its label. */
+.query-options:has(#agreementField:not([hidden])) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  align-items: end;
+}
+
+.query-options:has(#agreementField:not([hidden])) .compact-field {
+  display: grid;
+  gap: 5px;
+}
+
+.query-options:has(#agreementField:not([hidden])) .agreement-input-help {
+  grid-column: 1 / -1;
+}
+
+.agreement-shell input:not(:placeholder-shown) {
+  padding-inline-end: 32px;
+}
+
+.agreement-shell input:placeholder-shown + .agreement-clear {
+  display: none;
+}
+
+.agreement-clear {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+  transform: translateY(-50%);
+}
+
+.agreement-clear svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+  margin: auto;
+  fill: currentColor;
+}
+
+.agreement-clear:hover {
+  color: var(--blue);
+}
+
+.agreement-clear:focus-visible {
+  outline-offset: -8px;
+}
+
+.agreement-state {
+  display: none;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 14px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: var(--text-note);
+  line-height: var(--leading-tight);
+}
+
+.agreement-state.show {
+  display: grid;
+}
+
+.agreement-copy b {
+  display: block;
+  color: var(--green);
+  font-size: var(--text-label);
+}
+
+.agreement-state.invalid b {
+  color: var(--red);
+}
+
+.agreement-copy span,
+.agreement-rate small {
+  display: block;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.agreement-rate {
+  text-align: right;
+}
+
+.agreement-rate strong {
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* Sailings: one row each, dates and days above, vessel and service below. */
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 10px 20px 0;
+}
+
+.section-title strong {
+  font-size: var(--text-section);
+}
+
+#scheduleCount {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: var(--text-note);
+}
+
+.schedule-source {
+  margin: 0;
+  padding: 1px 20px 9px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  line-height: var(--leading-body);
+}
+
+/* Too long for one line, the text breaks between its parts and never inside a date. */
+.schedule-source span {
+  display: inline-block;
+}
+
+.schedule-list {
+  flex: 1 1 0;
+  min-height: 13rem;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  scrollbar-width: thin;
+}
+
+.schedule-card {
+  position: relative;
+  padding: 11px 20px 12px;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+
+.schedule-card:hover {
+  background: var(--bg);
+}
+
+.schedule-card.active {
+  background: var(--pick);
+  box-shadow: inset 3px 0 var(--blue);
+}
+
+.sailing-dates {
+  display: grid;
+  grid-template-columns: auto minmax(40px, 1fr) auto;
+  align-items: baseline;
+  gap: 0 14px;
+}
+
+.schedule-pick {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: start;
+}
+
+/* The whole row is the button's target; links and buttons of the row lie above it. */
+.schedule-pick::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.schedule-pick:focus-visible {
+  outline: 0;
+}
+
+.schedule-pick:focus-visible::after {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+
+.sailing-dates time,
+.sailing-stops time {
+  font-size: var(--text-section);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+}
+
+.sailing-dates small,
+.sailing-stops time small {
+  color: var(--muted);
+  font-size: var(--text-note);
+  font-weight: var(--weight-regular);
+}
+
+.schedule-days {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--text-note);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.schedule-days::before,
+.schedule-days::after {
+  height: 1px;
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+  content: "";
+}
+
+.schedule-card.active .schedule-days {
+  color: var(--blue);
+  font-weight: var(--weight-semibold);
+}
+
+.schedule-card.active .schedule-days::before,
+.schedule-card.active .schedule-days::after {
+  background: var(--blue);
+}
+
+.schedule-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: var(--text-note);
+  line-height: var(--leading-tight);
+}
+
+.schedule-vessel {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  font-size: var(--text-label);
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+
+/* A first click anywhere in a row chooses the sailing; then its vessel name leads to the port calls. */
+.schedule-card .live-link {
+  position: relative;
+  z-index: 1;
+  color: inherit;
+}
+
+.schedule-card:not(.active) .live-link {
+  pointer-events: none;
+}
+
+.schedule-card.active .live-link {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 3px;
+}
+
+.schedule-card.active .live-link:hover {
+  color: var(--blue);
+}
+
+/* The opened part repeats what the details card on the map shows, for screens without a map. */
+.schedule-more {
+  display: none;
+}
+
+.empty-schedule-card {
+  padding: 32px 20px;
+  text-align: center;
+}
+
+.empty-schedule-card strong {
+  display: block;
+  font-size: var(--text-ui);
+}
+
+.empty-schedule-card p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: var(--text-note);
+}
+
+.empty-schedule-card button {
+  margin-top: 14px;
+}
+
+.sailing-stops {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-label);
+  line-height: var(--leading-tight);
+  list-style: none;
+}
+
+.sailing-stops li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: 0 11px;
+  padding: 6px 0;
+}
+
+.sailing-stops li::before {
+  z-index: 1;
+  width: 9px;
+  height: 9px;
+  margin: 5px 0 0 3px;
+  border: 2px solid var(--blue);
+  border-radius: 50%;
+  background: var(--surface);
+  content: "";
+}
+
+.sailing-stops li:last-child::before {
+  background: var(--blue);
+}
+
+.sailing-stops li:not(:last-child)::after {
+  position: absolute;
+  top: 15px;
+  bottom: -11px;
+  left: 7px;
+  width: 1px;
+  background: var(--blue);
+  content: "";
+}
+
+.sailing-stops span small {
+  display: block;
+  color: var(--muted);
+}
+
+.sailing-stops .stop-call time {
+  font-size: var(--text-label);
+  font-weight: var(--weight-regular);
+}
+
+/* Excel export: the last line of the panel. */
+.export-tools {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px 3px 20px;
+  border-top: 1px solid var(--line);
+  font-size: var(--text-label);
+  line-height: 1.3;
+}
+
+.export-tools :is(strong, small) {
+  display: block;
+}
+
+.export-tools small {
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+
+.sheet-export {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 3px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--blue);
+  font-size: var(--text-label);
+  line-height: 1.3;
+  text-align: start;
+}
+
+.sheet-export svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sheet-export:enabled:hover {
+  background: var(--pick);
+}
+
+.sheet-export:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.sheet-export:disabled svg {
+  display: none;
+}
+
+/* Details of the chosen sailing, on the map. Closed, it keeps only the booking shortcut. */
 .floating-card {
-  --sea-panel: #fff;
-  --sea-ink: #102f52;
-  --sea-muted: #4e6983;
-  --sea-link: #065fbd;
-  --sea-line: #d7e6f4;
-  --sea-tint: #eff7ff;
-  --sea-gap: clamp(14px, 2vw, 20px);
   position: absolute;
   z-index: 900;
-  top: 88px;
-  right: 18px;
-  width: min(420px, calc(100% - 504px));
-  max-height: calc(100% - 118px);
-  padding: var(--sea-gap);
+  top: calc(var(--topbar-height) + 16px);
+  right: 16px;
+  width: 384px;
+  max-height: calc(100% - var(--topbar-height) - 190px);
+  padding: 20px;
   overflow: auto;
   overscroll-behavior: contain;
-  border-radius: 20px;
-  background: var(--sea-panel);
-  color: var(--sea-ink);
-  box-shadow: 0 16px 50px rgb(7 54 107 / 22%), 0 0 0 1px rgb(20 76 126 / 10%);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow), 0 0 0 1px var(--line);
   overflow-wrap: anywhere;
   opacity: 0;
   visibility: hidden;
   transition: opacity 180ms ease;
 }
 
-html[data-theme="dark"] .floating-card {
-  --sea-panel: #0c2036;
-  --sea-ink: #f1f8ff;
-  --sea-muted: #b1c9e1;
-  --sea-link: #84c8ff;
-  --sea-line: #294866;
-  --sea-tint: #132f4b;
-  box-shadow: 0 16px 50px rgb(0 12 30 / 42%), 0 0 0 1px #21446c;
+.floating-card:lang(en) {
+  width: 408px;
 }
 
-.floating-card.official-booking-available,
-.floating-card.show {
-  visibility: visible;
+.floating-card:is(.show, .official-booking-available) {
   opacity: 1;
+  visibility: visible;
 }
 
 .floating-card.show {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: 10px;
-  padding-top: 0;
-  padding-bottom: 6px;
+  padding-block: 0 6px;
 }
 
-.floating-card > * { grid-column: 1 / -1; min-width: 0; }
+.floating-card > * {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.floating-card:not(.show) > :not(#officialBookingAction) {
+  display: none;
+}
 
 /* Long fare terms can scroll while the actions remain in view. On short
    screens the whole panel scrolls so that the itinerary has room. */
 @media (min-height: 650px) {
-  .floating-card.show { grid-template-rows: auto minmax(84px, 1fr); }
+  .floating-card.show {
+    grid-template-rows: auto minmax(84px, 1fr);
+  }
+
   .float-body {
+    margin-inline: -20px;
+    padding-inline: 20px;
     overflow: auto;
     scrollbar-width: thin;
-    scrollbar-color: var(--sea-muted) transparent;
-    margin-inline: calc(-1 * var(--sea-gap));
-    padding-inline: var(--sea-gap);
   }
 }
 
-.floating-card .float-icon {
+.float-icon {
   flex: none;
   width: 19px;
   height: 19px;
@@ -316,277 +967,606 @@ html[data-theme="dark"] .floating-card {
 .float-head {
   position: relative;
   isolation: isolate;
-  margin-inline: calc(-1 * var(--sea-gap));
-  padding: 17px var(--sea-gap) 19px;
-  background: linear-gradient(115deg, #05336e, #075cb4 52%, #1995de);
-  color: white;
+  margin-inline: -20px;
+  padding: 14px 20px 15px;
+  background: #0b76b8;
+  color: #fff;
 }
 
 .float-harbour {
   position: absolute;
   z-index: -1;
-  bottom: 0;
   right: 0;
-  width: 55%;
+  bottom: 0;
+  width: 50%;
   mask-image: linear-gradient(90deg, transparent, #000 20%);
+  mix-blend-mode: luminosity;
+  opacity: .55;
   pointer-events: none;
 }
 
-.float-kicker, .float-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: #d9efff;
+.float-kicker,
+.float-meta {
+  margin: 0;
   font-size: var(--text-note);
   font-weight: var(--weight-medium);
   line-height: var(--leading-tight);
 }
-.float-kicker { padding-right: 44px; }
+
+.float-kicker {
+  padding-right: 44px;
+}
+
 .float-head h2 {
-  max-width: 55%;
-  margin: 9px 0 8px;
+  max-width: 62%;
+  margin: 6px 0 5px;
   word-break: keep-all;
-  text-wrap: balance;
 }
-.float-meta { margin: 0; max-width: 54%; flex-wrap: wrap; gap: 5px 10px; }
+
+/* A long destination starts a new line instead of breaking inside its name. */
+.float-head h2 span {
+  display: inline-block;
+}
+
+.float-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  max-width: 60%;
+}
+
 #floatService:not(:empty) {
-  border-left: 1px solid rgb(255 255 255 / 46%);
   padding-left: 10px;
+  border-left: 1px solid rgb(255 255 255 / 46%);
 }
+
 #closeFloatButton {
   position: absolute;
-  right: 12px;
-  top: 10px;
-  width: 36px;
-  height: 36px;
-  background: rgb(2 45 98 / 25%);
-  border-color: rgb(255 255 255 / 44%);
-}
-#closeFloatButton::before { content: ""; position: absolute; inset: -5px; }
-#closeFloatButton svg { width: 18px; }
-#closeFloatButton:hover { background: rgb(2 45 98 / 55%); }
-
-.float-route { margin-top: 16px; }
-.float-dates {
+  top: 6px;
+  right: 8px;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 14px;
-  padding-bottom: 13px;
-  border-bottom: 1px solid var(--sea-line);
-  color: var(--sea-muted);
-  font-size: var(--text-note);
-  line-height: var(--leading-tight);
-}
-.float-dates > :last-child { text-align: right; }
-.float-dates time {
-  display: block;
-  margin-top: 3px;
-  color: var(--sea-ink);
-  font-size: var(--text-section);
-  font-weight: var(--weight-semibold);
-}
-.float-duration {
-  text-align: center;
-  color: var(--sea-link);
-  font-weight: var(--weight-medium);
-}
-.float-duration i {
-  position: relative;
-  display: block;
-  height: 10px;
-  border-top: 1px dashed currentColor;
-  margin: 7px 3px 0;
-}
-.float-duration i::before, .float-duration i::after {
-  position: absolute;
-  content: "";
-  top: 0;
-  transform: translateY(-55%);
-}
-.float-duration i::before {
-  left: -2px;
-  width: 6px;
-  height: 6px;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
   border-radius: 50%;
-  background: currentColor;
-}
-.float-duration i::after {
-  right: -2px;
-  border-block: 4px solid transparent;
-  border-left: 7px solid currentColor;
+  background: none;
 }
 
-.float-voyage, .float-stops, .rate-terms {
+#closeFloatButton svg {
+  width: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+#closeFloatButton:hover {
+  background: rgb(0 40 70 / 35%);
+}
+
+#closeFloatButton:focus-visible {
+  outline-color: #fff;
+  outline-offset: -5px;
+}
+
+.float-voyage {
   display: flex;
-  align-items: flex-start;
   gap: 10px;
+  margin: 16px 0 10px;
+  color: var(--blue);
   line-height: var(--leading-tight);
 }
-.float-voyage { margin-top: 13px; }
+
 .float-voyage .live-link {
-  color: var(--sea-link);
-  font-weight: var(--weight-semibold);
-  overflow-wrap: anywhere;
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
   text-underline-offset: 3px;
 }
-.float-voyage .live-link:hover { text-decoration-color: currentColor; }
-.float-stops {
-  margin-top: 7px;
-  font-size: var(--text-label);
-  color: var(--sea-muted);
+
+.float-voyage .live-link:hover {
+  text-decoration-color: currentColor;
 }
-.float-route .float-icon, .rate-terms .float-icon { color: var(--sea-link); margin-top: 1px; }
 
 .float-fare {
-  margin-top: 15px;
+  margin-top: 14px;
   padding: 12px 14px;
-  background: var(--sea-tint);
-  border: 1px solid var(--sea-line);
-  border-radius: 12px;
-}
-#floatRateLabel, .price-box span {
-  color: var(--sea-link);
-  font-weight: var(--weight-medium);
-  font-size: var(--text-note);
-}
-#floatPriceNote {
-  display: block;
-  margin-top: 3px;
-  font-size: var(--text-label);
-  font-weight: var(--weight-medium);
-}
-#floatPriceGrid:not([hidden]) { display: grid; margin-top: 10px; }
-#floatPriceGrid .price-box {
-  display: flex;
-  flex-direction: column;
-  background: var(--sea-panel);
-  text-align: center;
+  border-radius: var(--radius);
+  background: var(--bg);
 }
 
-/* Keep the booking shortcut available when the details are dismissed. */
-.floating-card.show .official-booking-action:not([hidden]) { display: contents; }
-#officialBookingRoute {
-  grid-column: 1 / -1;
-  text-align: center;
-  text-wrap: balance;
-  color: var(--sea-muted);
+#floatRateLabel,
+.price-box span {
+  color: var(--muted);
   font-size: var(--text-note);
 }
-.floating-card.show #officialBookingRoute { margin: 16px 0 10px; }
-#officialBookingButton, #bookingButton, .float-actions button {
+
+#floatPriceNote {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--text-label);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-tight);
+}
+
+#floatPriceGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 12px;
+  margin-bottom: 10px;
+}
+
+#floatPriceGrid strong {
+  display: block;
+  font-size: var(--text-section);
+  font-variant-numeric: tabular-nums;
+}
+
+.official-booking-action {
+  display: grid;
+  gap: 10px;
+}
+
+.floating-card.show .official-booking-action {
+  display: contents;
+}
+
+#officialBookingRoute {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-note);
+  line-height: var(--leading-tight);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.floating-card.show #officialBookingRoute {
+  margin: 14px 0 10px;
+}
+
+.floating-card > button,
+.floating-card .official-booking-primary,
+.float-actions button {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
   min-height: 46px;
   padding: 8px;
-  border-radius: 11px;
 }
-#officialBookingButton { grid-column: 1; background: #0065ce; }
-#officialBookingButton:hover { background: #0056b8; }
-#bookingButton { color: var(--sea-link); border-color: var(--sea-link); background: var(--sea-panel); }
-#officialBookingAction:not([hidden]) + #bookingButton { grid-column: 2; }
-#officialBookingAction[hidden] + #bookingButton { margin-top: 14px; }
+
+#bookingButton {
+  border-color: var(--blue);
+  color: var(--blue);
+}
+
+#officialBookingAction:not([hidden]) + #bookingButton {
+  grid-column: 2;
+}
+
+#officialBookingAction[hidden] + #bookingButton {
+  margin-top: 14px;
+}
+
 .float-actions {
   position: relative;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: 10px;
-  margin-top: 5px;
+  margin-top: 4px;
 }
+
 .float-actions::before {
-  content: "";
   position: absolute;
   left: 50%;
-  height: 18px;
   align-self: center;
-  border-left: 1px solid var(--sea-line);
+  height: 18px;
+  border-left: 1px solid var(--line);
+  content: "";
 }
+
 .float-actions button {
-  background: transparent;
   border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--blue);
   font-size: var(--text-label);
   font-weight: var(--weight-medium);
-  color: var(--sea-link);
-}
-#bookingButton:hover:not(:disabled), .float-actions button:hover { background: var(--sea-tint); }
-.floating-card button:focus-visible { outline: 2px solid var(--sea-link); outline-offset: 2px; }
-#closeFloatButton:focus-visible { outline-color: white; }
-
-@media (min-width: 841px) and (max-width: 1180px) {
-  .floating-card { top: auto; bottom: 30px; }
 }
 
-@media (min-width: 841px) and (max-width: 900px) {
-  #officialBookingButton:lang(en), #bookingButton:lang(en) { font-size: var(--text-label); }
-  :is(#officialBookingButton, #bookingButton):lang(en) .float-icon { display: none; }
+:is(#bookingButton, .float-actions button):hover:not(:disabled) {
+  background: var(--pick);
 }
 
-@media (min-width: 841px) and (max-width: 1110px) {
-  .topbar, .topbar .top-actions { gap: 6px; }
-  .topbar .preference-switch { width: 60px; }
-  .topbar .nav-tab, .topbar .customer-account-button {
-    padding-inline: 8px;
-    font-size: var(--text-note);
-    line-height: var(--leading-title);
+/* Map tools and the message beside the panel. */
+.map-tools {
+  position: absolute;
+  z-index: 850;
+  right: 16px;
+  bottom: 34px;
+  display: grid;
+  gap: 8px;
+}
+
+.map-zoom {
+  display: grid;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-soft), 0 0 0 1px var(--line);
+}
+
+.map-tool {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.map-tools > .map-tool {
+  box-shadow: var(--shadow-soft), 0 0 0 1px var(--line);
+}
+
+.map-zoom .map-tool:first-child {
+  border-bottom: 1px solid var(--line);
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+
+.map-zoom .map-tool:last-child {
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+
+.map-tool:hover {
+  color: var(--blue);
+}
+
+.map-tool:focus-visible {
+  z-index: 1;
+}
+
+.map-tool:disabled {
+  color: color-mix(in srgb, var(--muted) 55%, var(--surface));
+  cursor: default;
+}
+
+.map-tool svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.route-status {
+  position: absolute;
+  z-index: 850;
+  top: calc(var(--topbar-height) + 16px);
+  left: calc(var(--panel-width) + 16px);
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-soft), 0 0 0 1px var(--line);
+  font-size: var(--text-note);
+  line-height: var(--leading-tight);
+}
+
+/* In a low window the details need the full height, so the map tools stand beside them. */
+@media (min-width: 1181px) and (max-height: 800px) {
+  .floating-card {
+    max-height: calc(100% - var(--topbar-height) - 32px);
+  }
+
+  .floating-card.show ~ .map-tools {
+    right: 416px;
+  }
+
+  .floating-card.show:lang(en) ~ .map-tools {
+    right: 440px;
   }
 }
 
-@media (min-width: 841px) and (max-width: 960px) {
+/* Medium windows: a narrower panel, and the details below the route instead of beside it. */
+@media (max-width: 1180px) {
+  :root { --panel-width: 372px; }
+
+  .topbar {
+    gap: 12px;
+    padding-inline: 12px;
+  }
+
+  .nav-tab,
+  .topbar .header-button {
+    padding-inline: 9px;
+    font-size: var(--text-label);
+  }
+
+  .test-data-note,
+  .schedule-query-card,
+  .section-title,
+  .schedule-source,
+  .schedule-card {
+    padding-inline: 16px;
+  }
+
+  .export-tools {
+    padding-inline: 16px 6px;
+  }
+
+  .route-field :is(select, input):lang(en) {
+    font-size: var(--text-section);
+  }
+
+  .route-stack:lang(en) {
+    grid-template-columns: auto 20px minmax(0, 1fr);
+    column-gap: 10px;
+  }
+
+  /* The English heading and its button fill the line, so the count moves below them. */
+  .section-title:lang(en) {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    row-gap: 0;
+  }
+
+  #scheduleCount:lang(en) {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .floating-card,
+  .floating-card:lang(en) {
+    top: auto;
+    right: 12px;
+    bottom: 34px;
+    width: 320px;
+    max-height: max(52%, 386px);
+  }
+
+  .floating-card.show {
+    left: calc(var(--panel-width) + 12px);
+    width: auto;
+  }
+
+  .float-harbour {
+    width: 42%;
+  }
+
+  .float-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(176px, .8fr);
+    align-items: start;
+    gap: 18px;
+    margin-bottom: 10px;
+    padding-bottom: 4px;
+  }
+
+  /* Beside the stops there is room for one price per line. */
+  #floatPriceGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
+
+  .price-box {
+    display: grid;
+    grid-template-columns: 4.6em minmax(0, 1fr);
+    align-items: baseline;
+  }
+
+  .price-box span,
+  #floatPriceGrid strong {
+    white-space: nowrap;
+  }
+
+  #floatPriceGrid strong {
+    font-size: var(--text-ui);
+  }
+
+  .float-route[hidden] + .float-fare {
+    grid-column: 1 / -1;
+  }
+
+  .floating-card.show #officialBookingRoute {
+    display: none;
+  }
+
+  .map-tools {
+    top: calc(var(--topbar-height) + 16px);
+    right: 12px;
+    bottom: auto;
+  }
+}
+
+/* In a low one the details come first: both buttons stay in view, and the route takes what is left above. */
+@media (max-width: 1180px) and (max-height: 649px) {
+  .floating-card,
+  .floating-card:lang(en) {
+    max-height: min(100% - var(--topbar-height) - 46px, max(386px, 100% - var(--topbar-height) - 130px));
+  }
+
+  .map-tools,
+  .map-zoom {
+    grid-auto-flow: column;
+  }
+
+  .map-tools {
+    top: calc(var(--topbar-height) + 4px);
+  }
+
+  .map-zoom .map-tool:first-child {
+    border-right: 1px solid var(--line);
+    border-bottom: 0;
+    border-radius: var(--radius) 0 0 var(--radius);
+  }
+
+  .map-zoom .map-tool:last-child {
+    border-radius: 0 var(--radius) var(--radius) 0;
+  }
+}
+
+@media (max-width: 1110px) {
+  .topbar,
+  .topbar .top-actions {
+    gap: 6px;
+  }
+
+  .nav-tab,
+  .topbar .header-button {
+    padding-inline: 8px;
+    font-size: var(--text-note);
+  }
+}
+
+@media (max-width: 960px) {
   .topbar .brand strong { max-width: min-content; }
-  .topbar .customer-account-button { padding-inline: 6px; }
-  .topbar .nav-tab { padding-inline: 4px; }
+  .topbar .header-button { padding-inline: 6px; }
+  .nav-tab { padding-inline: 5px; }
+}
+
+/* Phones and touch tablets: the panel fills the screen below the phone header, and the chosen row opens. */
+#mobileOfficialBookingAction {
+  display: none;
 }
 
 @media (max-width: 840px), (pointer: coarse) and (hover: none) and (max-width: 1180px) {
-  .mobile-header-row {
-    min-height: 46px;
+  .workspace {
+    position: fixed;
+    z-index: 1700;
+    top: calc(var(--v2-mobile-header-height) + env(safe-area-inset-top));
+    right: 0;
+    width: auto;
+    border: 0;
   }
 
-  .mobile-header-actions {
-    flex: 0 0 auto;
+  .workspace-body {
+    display: block;
+    padding-bottom: calc(24px + env(safe-area-inset-bottom));
+    overscroll-behavior: contain;
+    scroll-behavior: smooth;
+    scrollbar-width: none;
   }
 
-  .mobile-header-actions .preference-switch {
-    width: 60px;
+  #scheduleView.active {
+    display: block;
   }
 
-  .mobile-header-actions .mobile-header-button {
-    min-width: 44px;
-    height: 44px;
+  .test-data-note {
+    margin-top: 12px;
+    border-top: 1px solid var(--line);
   }
 
-  .mobile-primary-tab.active {
-    background: #0068d6;
-    box-shadow: none;
-    font-weight: var(--weight-semibold);
+  .schedule-query-card {
+    padding: 14px 16px 16px;
   }
 
-  html.sitc-v2-ready .workspace {
-    top: calc(var(--v2-mobile-header-height) + env(safe-area-inset-top)) !important;
-    bottom: 0 !important;
-    border-radius: 0 !important;
-    box-shadow: none !important;
+  .route-stack,
+  .route-stack:lang(en) {
+    grid-template-columns: auto 30px minmax(0, 1fr);
+    column-gap: 14px;
   }
 
-  html[data-theme] .workspace-head {
-    padding: 13px 16px 10px;
+  .route-field :is(select, input):lang(en) {
+    font-size: var(--text-dialog);
   }
 
-  html[data-theme] .workspace-body {
-    padding: 12px 12px max(24px, env(safe-area-inset-bottom)) !important;
+  .compact-shell {
+    min-height: 44px;
+  }
+
+  #mobileOfficialBookingAction {
+    display: grid;
+    margin-top: 14px;
+  }
+
+  .section-title {
+    padding-top: 16px;
+  }
+
+  .schedule-list {
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .schedule-card {
+    padding-block: 12px 13px;
+  }
+
+  .schedule-card:hover:not(.active) {
+    background: none;
+  }
+
+  .schedule-card.open .schedule-more {
+    display: grid;
+    gap: 10px;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+  }
+
+  .schedule-more p {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-note);
+    line-height: var(--leading-tight);
+  }
+
+  .schedule-card-actions {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .export-tools {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 16px 16px 0;
+    border: 0;
+  }
+
+  .export-tools-title {
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .sheet-export {
+    justify-content: space-between;
+    min-height: 52px;
+    padding: 6px 12px;
+    border: 1px solid var(--line);
   }
 }
 
 @media (max-width: 374px) {
+  .route-stack,
+  .route-stack:lang(en) {
+    grid-template-columns: auto 20px minmax(0, 1fr);
+    column-gap: 10px;
+  }
+
+  .route-field :is(select, input):lang(en) {
+    font-size: var(--text-section);
+  }
+
+  .section-title strong:lang(en) {
+    font-size: var(--text-ui);
+  }
+
+  .section-title .rate-launch svg {
+    display: none;
+  }
+
   .mobile-brand-copy {
     position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
   }

@@ -1,4 +1,4 @@
-/* SITC JIAXIANG · Customer Agreement Rate Engine & Admin Store
+/* SITC JIAXIANG · Customer Agreement Rate Engine
  * Supports:
  *   - Multi-agreement code pricing (POL -> POD) with strict customer isolation
  *   - Single-container contracts (e.g. 40HC-only or 20GP-only)
@@ -8,7 +8,6 @@
  *   - Private source files and editable .xlsx export
  */
 
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { zipSync } from "fflate";
@@ -305,31 +304,6 @@ export function parseAgreementsFromXlsxBuffer(buffer, opts = {}) {
     skipped.push(...res.skipped);
   }
   return { ...auditAndDedupeAgreements(all), skipped };
-}
-
-export function loadAgreementsStore(filePath = DEFAULT_AGREEMENTS_FILE) {
-  try {
-    if (fs.existsSync(filePath)) {
-      const raw = JSON.parse(fs.readFileSync(filePath, "utf8"));
-      const { items, warnings } = auditAndDedupeAgreements(Array.isArray(raw.items) ? raw.items : []);
-      return {
-        version: raw.version || 1,
-        updated_at: raw.updated_at || new Date().toISOString(),
-        source_label: raw.source_label || "客户协议价表",
-        items,
-        warnings
-      };
-    }
-  } catch (err) {
-    console.warn("[agreement-engine] Failed to read agreements store:", err.message);
-  }
-  return {
-    version: 1,
-    updated_at: new Date().toISOString(),
-    source_label: "未初始化",
-    items: [],
-    warnings: []
-  };
 }
 
 export function summarizeAgreements(items = []) {

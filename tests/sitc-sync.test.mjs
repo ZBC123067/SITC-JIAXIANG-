@@ -15,7 +15,6 @@ import {
   mergePortCalls,
   splitVoyagePortCallBranches,
   classifyVoyageCarrier,
-  isSitcOperatedVoyage,
   createSitcSyncService
 } from "../server/lib/sitc-sync.mjs";
 import { createSitcClient, SitcApiError } from "../server/lib/sitc-client.mjs";
@@ -46,15 +45,6 @@ test("normalizePortCalls sorts by itemNo, normalizes portId, and deduplicates mi
   assert.equal(calls[0].etd, "2026-12-09T22:00:00");
   assert.equal(calls[0].ata, null);
   assert.equal(calls[0].atd, null);
-});
-
-test("isSitcOperatedVoyage distinguishes SITC from third-party carriers", () => {
-  assert.equal(isSitcOperatedVoyage({ carrierName: "SITC", shipName: "NYK FUTAGO" }), true);
-  assert.equal(isSitcOperatedVoyage({ carrierName: "SITC CONTAINER LINES", shipName: "SITC XIN" }), true);
-  assert.equal(isSitcOperatedVoyage({ carrierName: "EVERGREEN SHIPPING", shipName: "EVER CLEVER" }), false);
-  assert.equal(isSitcOperatedVoyage({ carrierName: "深圳外订舱", shipName: "SITC HAKATA" }), false);
-  assert.equal(isSitcOperatedVoyage({ carrierName: "青岛海利安", shipName: "SITC RENDE" }), false);
-  assert.equal(isSitcOperatedVoyage({ carrierName: "海伦达贸易", shipName: "SITC YOKKAICHI" }), false);
 });
 
 test("SitcClient enforces 90-day voyages window and unconfigured check", async () => {
@@ -870,7 +860,6 @@ test("P9-R2 Fix C: carrier classification covers all 4 categories and removes SI
     const cls = classifyVoyageCarrier({ carrierName: blankVal, shipName: "SITC HAKATA" });
     assert.equal(cls.isSitcOperated, false);
     assert.equal(cls.status, "UNVERIFIED_CARRIER");
-    assert.equal(isSitcOperatedVoyage({ carrierName: blankVal, shipName: "SITC HAKATA" }), false);
   }
 
   // 2. End-to-end syncNow & buildSchedulesQuery reject unverified/blank-carrier SITC-named ships

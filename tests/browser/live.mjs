@@ -40,7 +40,7 @@ const syncService = {
   getNetworkSnapshot: async () => ({ snapshot, meta: { is_stale: false } }),
   buildSchedulesQuery: createSitcSyncService({ client: {} }).buildSchedulesQuery
 };
-const calls = [], requests = [], errors = [], logs = [];
+const calls = [], requests = [], errors = [], logs = [], tiles = [];
 const ebusinessClient = createEbusinessClient({ fetchImpl: async url => {
   const { pathname, searchParams } = new URL(url);
   if (pathname.endsWith("queryListMainVessel")) return Response.json({
@@ -105,6 +105,7 @@ try {
   const context = await browser.newContext({ locale: "zh-CN", serviceWorkers: "block", viewport: { width: 1366, height: 850 } });
   await context.route("**/*", route => {
     const url = new URL(route.request().url());
+    if (url.hostname === "tile.openstreetmap.org") tiles.push(url.pathname);
     if (![origin, websiteOrigin].includes(url.origin)) return route.abort();
     if (url.pathname === "/assets/config.js") return route.fulfill({ contentType: "application/javascript", body: "" });
     if (url.pathname === "/api/ebooking/session") return route.fulfill({ json: {} });
@@ -141,6 +142,15 @@ try {
       return el?.clientWidth && el.scrollWidth - el.clientWidth <= 2;
     }, selector);
   }
+  // The two ports of a route and their names stay clear of the header, the panel and the details card.
+  const routeInView = () => page.waitForFunction(() => {
+    const box = selector => document.querySelector(selector).getBoundingClientRect();
+    const [header, panel, card] = [".topbar", ".workspace", "#floatingCard"].map(box);
+    const names = [...document.querySelectorAll("#map .route-endpoint")].map(name => name.getBoundingClientRect());
+    return names.length === 2 && names.every(name => name.left >= panel.right && name.top >= header.bottom &&
+      name.right <= innerWidth && name.bottom <= innerHeight &&
+      (name.right <= card.left || name.bottom <= card.top || name.top >= card.bottom));
+  });
   async function checkSailingDetails() {
     await page.goto(origin, { waitUntil: "domcontentloaded" });
     await visible("#floatingCard.show");
@@ -149,16 +159,43 @@ try {
     await $("#destinationSearch").press("Enter");
     await visible(".schedule-card.active");
     const selected = $(".schedule-card.active");
-    assert.deepEqual(await $("#floatRoute time").allTextContents(), await selected.locator(".port-block strong").allTextContents());
-    assert.equal(await $("#floatService").innerText(), await selected.locator(".route-tag").innerText());
-    assert.equal(await $("#floatDays").innerText(), await selected.locator(".duration strong").innerText());
+    // The stops begin with the departure of the chosen row and end with its arrival.
+    const stops = await $("#floatRoute time").allTextContents();
+    assert.deepEqual([stops.at(0), stops.at(-1)], await selected.locator(".schedule-pick time").allTextContents());
+    assert.equal(await $("#floatService").innerText(), await selected.locator(".schedule-service").innerText());
+    assert.equal(await $("#floatDays").innerText(), await selected.locator(".schedule-days").innerText());
     await visible("#floatVessel button");
     await fit("#floatingCard");
     await shot("sailing-details");
     if (process.env.SITC_TEST_SCREENSHOTS) {
       await $("#floatingCard").screenshot({ path: join(process.env.SITC_TEST_SCREENSHOTS, "sailing-panel.png"), animations: "disabled" });
     }
-    await click("#fitRouteButton");
+    await routeInView();
+    // The site's own coastline carries the route. Map tiles are asked for only close to a port.
+    assert.deepEqual(tiles, []);
+    for (let step = 0; step < 30 && !tiles.length; step++) {
+      await click("#zoomInButton");
+      await page.waitForTimeout(100);
+    }
+    assert.match(tiles[0] || "none", /^\/[89]\//);
+    // The button also works while the last zoom is still running.
+    assert.equal(await page.evaluate(async () => {
+      const running = () => !!document.querySelector("#map .leaflet-zoom-anim");
+      document.querySelector("#zoomOutButton").click();
+      for (let frame = 0; frame < 60 && !running(); frame++) await new Promise(requestAnimationFrame);
+      const during = running();
+      document.querySelector("#fitRouteButton").click();
+      return during;
+    }), true);
+    await $("#map .osm-base").waitFor({ state: "detached" });
+    await routeInView();
+    // The Tab key reaches port names, but none that the panel, the header or the details card covers.
+    await page.waitForFunction(() => {
+      const covers = [".workspace", ".topbar", "#floatingCard", ".map-tools"].map(part => document.querySelector(part).getBoundingClientRect());
+      const stops = [...document.querySelectorAll('#map [tabindex="0"]')].map(stop => stop.getBoundingClientRect());
+      return stops.length > 5 && stops.every(stop => stop.left >= 0 && stop.top >= 0 && stop.right <= innerWidth && stop.bottom <= innerHeight &&
+        covers.every(cover => stop.right <= cover.left || stop.left >= cover.right || stop.bottom <= cover.top || stop.top >= cover.bottom));
+    });
     await click("#bookingButton");
     await visible("#rateQuoteDialog");
     await click("#rateQuoteDialog .rq-close");
@@ -168,7 +205,7 @@ try {
     await click("#officialBookingButton");
     await visible("#customerAccountBackdrop.show");
     await click("#closeCustomerAccountButton");
-    await click(".schedule-card .schedule-top");
+    await click(".schedule-card .schedule-pick");
     await visible("#floatRoute");
     await page.evaluate(() => localStorage.setItem("sitc-jiaxiang-test-agreements-v12", JSON.stringify([{
       code: "DEMO-TEST", active: true, published_at: new Date().toISOString(), published_rates: {
@@ -180,6 +217,7 @@ try {
     await page.setViewportSize({ width: 841, height: 680 });
     await fit("#floatingCard");
     await visible('#closeFloatButton[aria-label="Close sailing details"]');
+    await routeInView();
     await shot("sailing-details-en-dark");
     await $("#agreementInput").fill("DEMO-TEST");
     await visible("#floatPriceGrid");
@@ -192,7 +230,9 @@ try {
     assert.ok(actions.y + actions.height <= panel.y + panel.height, "Long terms must leave room for the actions");
     await $("#floatPriceGrid").scrollIntoViewIfNeeded();
     await shot("sailing-details-terms");
-    await $(".schedule-card .schedule-top").nth(1).click();
+    await $(".schedule-card .schedule-pick").nth(1).press("Enter");
+    assert.equal(await $(".schedule-card").nth(1).locator('[aria-current="true"]').count(), 1);
+    assert.equal(await $('.schedule-pick[aria-current="true"]').count(), 1);
     assert.equal(await $("#floatBody").evaluate(body => body.scrollTop), 0);
     await click("#clearAgreementButton");
     await waitText("#copyQuoteButton", "Copy sailing");
@@ -209,8 +249,9 @@ try {
     await $("#destinationSearch").press("Enter");
     await $("#departureDate").fill("2026-12-06");
     await waitText("#floatTitle", "曼谷");
-    const legs = await $(".schedule-card.active .leg-box > div:first-child b").allInnerTexts();
-    assert.equal(await $("#floatVessel").innerText(), [...new Set(legs)].join(" → "));
+    assert.equal(await $("#floatVessel").innerText(), await $(".schedule-card.active .schedule-vessel").innerText());
+    // The onward vessel is named where the cargo changes ships.
+    assert.match(await $("#floatStops .stop-transit").innerText(), /中转 · \S/);
     await fit("#floatingCard");
     await shot("sailing-details-transfer");
     await $("#departureDate").fill("2099-12-31");
@@ -479,6 +520,9 @@ try {
   await click("#liveSubmit");
   await visible("#liveResult .live-leg");
   assert.deepEqual(asked, ["SHANGHAI", "SHANGHAI"]);
+  // The exported file says when SITC was asked, on the clock in China.
+  const [[title]] = (await xlsx("#liveExport"))[0].rows;
+  assert.ok(Math.abs(Date.parse(title.split(" · Updated ")[1]?.replace(" ", "T") + "+08:00") - Date.now()) < 120000, title);
   await $("#liveDestination").fill("JPNGO");
   await click("#liveSubmit");
   await waitText("#liveInfo", "SITC 要求人工验证，请先到官网查询。本站约 10 分钟后恢复查询。");

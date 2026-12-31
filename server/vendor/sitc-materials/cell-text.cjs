@@ -1,5 +1,5 @@
 // What a number cell of a booking letter says: a date as a date, "18.0 T" with its unit, a code with its leading zeros.
-// This file belongs to the website. Booking assistant 0.8.47 takes the stored number, see docs/assistant-parity.md.
+// This file belongs to the website. Booking assistant 0.8.49 takes the stored number, see docs/assistant-parity.md.
 'use strict';
 const XLSX = require('./vendor/xlsx.full.min.cjs');
 const { SSF } = XLSX;

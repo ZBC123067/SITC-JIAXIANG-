@@ -3,7 +3,7 @@
   const bookingOptions=typeof module==='object'&&module.exports?require('./booking-options.js'):root.SitcBookingOptions;
   const thaiDG=typeof module==='object'&&module.exports?require('./thai-dg.js'):root.SitcThaiDG;
   const letterText=typeof module==='object'&&module.exports?require('./letter-text.js'):root.SitcLetterText;
-  const VERSION = '0.8.47';
+  const VERSION = '0.8.49';
   const SCHEDULE_RANGE_WEEKS=Object.freeze([1,2,3,4]),DEFAULT_SCHEDULE_RANGE_WEEKS=2,DEFAULT_WORKBENCH_RANGE_WEEKS=4;
   const REGIONS = Object.freeze({
     TH: {label:'泰国', name:'泰国', source:'微信群消息',dateOrder:'AUTO'},
@@ -516,6 +516,16 @@
     }
     append(source.length);
     return names;
+  }
+  // Letters for direct sailings often repeat the final port in the POT cell.
+  // Only a port other than POL and POD makes the booking a transshipment.
+  function hasTransshipment(doc) {
+    const ports=typeof module==='object'&&module.exports?require('./sitc-ports.js'):root.SitcPorts;
+    const key=value=>ports?.resolve(value).port?.code||norm(value);
+    const names=transferPortNames(doc?.routing?.providedPOT);
+    if(!names.length)return false;
+    const ends=[doc.fields?.pol,doc.fields?.pod].filter(nonempty).map(key);
+    return names.some(name=>!ends.includes(key(name)));
   }
   const dateValue=letterText.readDate;
   function cargoCategory(value,choice=resolveContainerCargoType(value)) {
@@ -1160,6 +1170,36 @@
   function firstLegArrivalNotice(page){
     return 'SITC 表头仍为抵沪日 '+page.transferLegs[0].eta+'，抵厦日应为 '+page.transferLegs[1].eta+'。已暂停提交。表头更新后点「复核表头日期」，通过后才能提交。';
   }
+  // Legs of an open transfer out of Indonesia, only when every leg is a real
+  // sailing and they still run from the header's POL to its DEL on its vessel.
+  function indonesianItinerary(page){
+    const legs=page?.transferLegs,same=(a,b)=>!!a&&norm(a)===norm(b);
+    if(!page?.transfer||!/^ID[A-Z0-9]{3}$/i.test(string(page.pol))||!Array.isArray(legs)||legs.length<2)return null;
+    const connected=legs.every((leg,i)=>leg&&!leg.feeder&&isTransferSailing(leg.vessel)&&
+      validDate(leg.etd)&&validDate(leg.eta)&&leg.etd<=leg.eta&&
+      (!i||same(legs[i-1].to,leg.from)&&legs[i-1].eta<=leg.etd));
+    return connected&&same(legs[0].from,page.pol)&&same(legs.at(-1).to,page.del)&&
+      same(legs[0].vessel,page.vessel)&&legs[0].etd===string(page.etd).slice(0,10)?legs:null;
+  }
+  // SITC can move the header POD to another leg's port while the form is open.
+  // Return that leg only when both ports belong to the same itinerary.
+  function movedDischarge(route,page){
+    const legs=route?.mode==='TRANSFER'?indonesianItinerary(page):null;
+    const arrival=code=>legs?.find(leg=>norm(leg.to)===norm(code));
+    return norm(route?.podCode)!==norm(page?.pod)&&arrival(route?.podCode)&&arrival(page.pod)||null;
+  }
+  // After that move POD ETA can still be the first arrival. The legs hold the
+  // real dates, so this one difference is reported and does not stop a booking.
+  function keepsFirstArrival(page){
+    const legs=indonesianItinerary(page),day=stamp=>string(stamp).slice(0,10);
+    if(!legs||norm(page.pod)!==norm(page.del))return false;
+    const first=legs[0].eta,last=legs.at(-1).eta;
+    return first<last&&day(page.podEta)===first&&(!page.eta||[first,last].includes(day(page.eta)));
+  }
+  function headerArrivalNotice(page){
+    const legs=page.transferLegs,first=legs[0],last=legs.at(-1);
+    return `SITC 表头抵港日显示 ${first.eta}，是首程抵 ${first.to} 的日期。第 ${legs.length} 程抵 ${last.to} 为 ${last.eta}，本票按航段日期继续。`;
+  }
   // Date-only rule for the third leg. The first two sailings have already
   // been read back from SITC. Never replace a time returned by the carrier.
   function estimateXiamenFeederDates(legs){
@@ -1735,11 +1775,12 @@
   api.estimateXiamenFeederDates=estimateXiamenFeederDates;
   api.matchesFirstLegPodEta=matchesFirstLegPodEta;
   api.firstLegArrivalNotice=firstLegArrivalNotice;
+  Object.assign(api,{movedDischarge,keepsFirstArrival,headerArrivalNotice});
   api.skippedTransferMessage=(number,from,to)=>{
     const kept=number>1?`已保留 ${number-1} 程，`:'';
     return `第 ${number} 程 ${from}→${to} 未找到可衔接的实船，已跳过。${kept}请补齐航段后再保存。`;
   };
-  api.transferPortNames=transferPortNames;
+  Object.assign(api,{transferPortNames,hasTransshipment});
   root.ShipmentCore=api;
   if(typeof module==='object'&&module.exports)module.exports=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

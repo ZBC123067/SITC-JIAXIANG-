@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
   const KIND = 'SITC_ASSISTANT_V2';
-  const VERSION = '0.8.47';
+  const VERSION = '0.8.49';
   // SITC-JIAXIANG loads this module in its dedicated carrier-page browser world.
   const Core=typeof module==='object'&&module.exports?require('./core.js'):root.ShipmentCore;
   const BookingOptions=typeof module==='object'&&module.exports?require('./booking-options.js'):root.SitcBookingOptions;
@@ -159,13 +159,14 @@
     if (previousAttempt) throw Error('本票已有保存尝试，须先查单核实；禁止重复保存。');
     if (route.evidence?.source !== 'sitc-visible' || !route.evidence.url || !route.evidence.observedAt || !route.bookable) throw Error('路线缺少真实可订船期的可见页面来源。');
     const f = doc.fields,transfer=route.mode==='TRANSFER';
-    if(!transfer&&text(doc.routing?.providedPOT)&&Core.transferPortNames(doc.routing.providedPOT).length>1)
+    if(!transfer&&Core.hasTransshipment(doc)&&Core.transferPortNames(doc.routing.providedPOT).length>1)
       throw Error('托书有多个中转港，请按中转模式重新查询船期。');
     const intent=searchIntent(doc),query=route.evidence.query||{};
     if (!intentMatchesPort(intent.pod,route.delCode||route.podCode,query.pod)) throw Error('客户最终 POD 与实际查询目的地及运输方案不符，请重新查询。');
     if (!intentMatchesPort(intent.pol,route.polCode,query.pol)) throw Error('客户 POL 与实际查询起运港及运输方案不符，请重新查询。');
     if(transfer&&intent.por&&route.porCode&&!intentMatchesPort(intent.por,route.porCode,query.por))throw Error('实际服务 POR 与明确客户接货地或泰国服务接货地不符。');
-    for (const [key,expected] of [['pol',route.polCode],['pod',route.podCode],['del',route.delCode || route.podCode]]) {
+    const delCode=route.delCode||route.podCode,discharge=Core.movedDischarge(route,context),podCode=discharge?.to||route.podCode;
+    for (const [key,expected] of [['pol',route.polCode],['pod',podCode],['del',delCode]]) {
       if (!equal(context[key],expected)) throw Error(`网页 ${key.toUpperCase()} 与所选路径不一致，停止填写。`);
     }
     if(transfer&&route.legs?.length&&!sameTransferLegs(context.transferLegs,route.legs))throw Error('网页中转船段与选择船期时的港口或日期不一致，停止填写。');
@@ -198,7 +199,7 @@
        !route.legs?.length||!matchesSelectedFirstLeg(firstLeg,route.legs[0])||
        request.letterEtd&&request.letterEtd!==firstLeg.etd))
       throw Error('首程表单与本票不一致，请核对船名航次、开航日和最终交货地。');
-    const plan={ taskId:request.taskId, mode, fillAvailable, document:clone(doc), route:clone(route), ports:{pol:route.polCode,pod:route.podCode,del:route.delCode||route.podCode,por}, transfer, porRequired, testOnly:isTest(request), attachments:request.attachments||[], letterVessel,requireExactLetterVessel };
+    const plan={ taskId:request.taskId, mode, fillAvailable, document:clone(doc), route:{...clone(route),...(discharge?{podCode,podEta:discharge.eta,delCode}:{})}, ports:{pol:route.polCode,pod:podCode,del:delCode,por}, transfer, porRequired, testOnly:isTest(request), attachments:request.attachments||[], letterVessel,requireExactLetterVessel };
     // ETD on a selected through service is not necessarily a customer instruction.
     // Only a confirmed undated letter with a full first voyage may use a later ETD.
     plan.allowFirstLegDateShift=!firstLeg&&transfer&&request.allowFirstLegDateShift===true&&request.letterEtd===''&&
@@ -316,7 +317,7 @@
     const explicit=feeder[service];
     if(explicit&&doc.routing?.providedPOR&&!equal(explicit,doc.routing.providedPOR))throw Error('客户明确 POR 与所选泰国服务接货地冲突，请核对。');
     const intent={pol:explicit?'THLCH':service==='PAT'?'THBKK':doc.fields.pol,pod:doc.fields.pod,por:service==='PAT'?'':text(doc.routing?.providedPOR||explicit),modes:explicit?['TRANSFER']:service==='PAT'?['DIRECT']:['DIRECT','TRANSFER']};
-    if(scheduleQuery===undefined&&text(doc.routing?.providedPOT)){
+    if(scheduleQuery===undefined&&Core.hasTransshipment(doc)){
       if(service==='PAT')throw Error('PAT 服务应选择直达。');
       intent.pot=text(doc.routing.providedPOT);intent.modes=['TRANSFER'];intent.por||=intent.pol;
     }
@@ -561,7 +562,11 @@
         page.headerArrival={port:page.pod,date:page.podEta,leg:page.transferLegs.find(leg=>equal(leg.to,page.pod)).eta};
       }
       const warnings=transferDateConflicts(page);
-      if(warnings.length)page.transferDateWarnings=warnings;
+      if(warnings.length===1&&Core.keepsFirstArrival(page)){
+        page.arrivalNotice=Core.headerArrivalNotice(page);
+        // SITC-JIAXIANG shows both dates before the submission and takes the last leg's date for the receipt.
+        page.headerArrival={port:page.pod,date:page.podEta,leg:page.transferLegs.at(-1).eta};
+      }else if(warnings.length)page.transferDateWarnings=warnings;
     }
     return page;
   }
@@ -1765,7 +1770,8 @@
         if(itinerary.arrivalPort){
           const index=legs.findIndex(leg=>equal(leg.to,itinerary.arrivalPort)),expected=legs[index].eta;
           const actual=legDates('',context.podEta).eta;
-          if(actual!==expected&&!reviewHeader&&isLockedFirstArrival(context,selection,itinerary)){
+          if(context.arrivalNotice)logs.push({stage:'中转航段',message:context.arrivalNotice});
+          else if(actual!==expected&&!reviewHeader&&isLockedFirstArrival(context,selection,itinerary)){
             // Retain the actual header and the entire original itinerary.
             // The person sees this exact read-only mismatch before saving.
             itinerary.lockedPodEta=context.podEta;
@@ -2135,14 +2141,16 @@
     checks.push({input,expected,key,label,owned:!current||!!replacement||previousWrite(checks,input,label),...(replacement?{replacement}:{})});
     if(fullHsCode)notes?.push({stage:'SITC 字段格式',message:`HS CODE 使用八位中国税则号列「${expected}」，原商品编码「${fullHsCode}」保留在本票资料。`});
   }
-  async function revealCommodityName(scope) {
+  async function revealCommodityName(scope,optional=false) {
     const findCommodityName=()=>findItem(LABELS.commodityName,scope,true);
     if(findCommodityName())return;
     const openers=all('#cargoInfo button.openClick',scope).filter(button=>visible(button)&&!button.disabled&&
       button.querySelector('i.el-icon-arrow-down')&&matchingLabel(button.textContent,['Expand/Collapse','Pack other information','展开其他信息']));
     if(openers.length!==1)return;
     openers[0].click();
-    await wait(findCommodityName,'展开其他信息后仍未找到 Commodity Name，请核对页面。');
+    const shown=wait(findCommodityName,'展开其他信息后仍未找到 Commodity Name，请核对页面。');
+    // 「填写并回读」 lists a field that stays missing and still fills the rest.
+    await (optional?shown.catch(()=>{}):shown);
   }
   async function revealParties(scope) {
     const findShipper=()=>findItem(LABELS.shipperName,scope,true);
@@ -2166,7 +2174,7 @@
       if(checkpoint)await checkpoint();
       return writeField(key,expected,checks,kind,{plan,skipped,notes});
     };
-    if(plan.document.region==='ID'&&f.commodityName&&newBookingPlans.has(plan))await revealCommodityName(form());
+    if(f.commodityName&&newBookingPlans.has(plan))await revealCommodityName(form(),!!skipped);
     let packageDescBefore=null;
     let skipPackage=false;
     if(f.packageDesc!==undefined&&f.packageDesc!==''){
@@ -2506,9 +2514,10 @@
     if(context.podEtaFromFirstLeg&&(plan.mode!=='fill'||plan.arrivalPort!=='CNXMN'))
       throw Error(Core.firstLegArrivalNotice(context));
     if(plan.arrivalPort&&(!equal(context.pod,plan.arrivalPort)||
-       !context.podEtaFromFirstLeg&&legDates('',context.podEta).eta!==legs.find(leg=>equal(leg.to,plan.arrivalPort))?.eta))
+       !context.podEtaFromFirstLeg&&!context.arrivalNotice&&
+       legDates('',context.podEta).eta!==legs.find(leg=>equal(leg.to,plan.arrivalPort))?.eta))
       throw Error('请在原订舱明细复核表头日期。');
-    const conflicts=transferDateConflicts(context);
+    const conflicts=context.arrivalNotice?[]:transferDateConflicts(context);
     if(conflicts.length)throw Error(conflicts.join('\n'));
     return legs;
   }
@@ -2818,7 +2827,7 @@
         if(Date.now()-start>=2000)return read();
         const page=read(true),stamp=page.pod+'|'+page.podEta;
         if(previous!==stamp){previous=stamp;stableSince=Date.now();}
-        if(page.pod&&!equal(page.pod,first.to)&&page.podEta&&!page.transferDateWarnings&&
+        if(page.pod&&!equal(page.pod,first.to)&&page.podEta&&!page.transferDateWarnings&&!page.arrivalNotice&&
            Date.now()-stableSince>=600)return page;
       },'SITC 首程信息仍在更新。');
     };
@@ -2833,7 +2842,8 @@
     const firstTime=originalEta.etaTime||first.etaTime;
     if(originalEta.eta!==first.eta||currentEta.eta!==first.eta||
        currentEta.etaTime&&currentEta.etaTime!==firstTime)return page;
-    const stale=current=>current.podEta===page.podEta&&first.eta!==leg.eta&&current.transferDateWarnings?.length===1;
+    const stale=current=>current.podEta===page.podEta&&first.eta!==leg.eta&&
+      (current.transferDateWarnings?.length===1||!!current.arrivalNotice);
     if(!allowWrite||!stale(page)||datePickerIsOpen())return page;
     const header=podArrivalInput(),row=transferDateInput(index,'eta');
     const direct=editableArrival(header)&&header.tagName==='INPUT'&&['text','date','datetime-local'].includes(header.type);
@@ -3162,6 +3172,15 @@
         plan=createPlan(request,context);
       }
       if(plan.route.evidence.firstLeg)verifyPreparedItinerary(plan,context);
+      // The header POD can still move after the legs are verified. Return the
+      // port it finally shows, so the task and its receipt match the booking.
+      const verifyPage=page=>{
+        const {podCode,podEta}=createPlan(request,page).route;
+        if(extra.potLegs&&!equal(podCode,extra.potPodCode)){
+          Object.assign(plan.route,{podCode,podEta});
+          Object.assign(extra,{potPodCode:podCode,potPodEta:podEta});
+        }
+      };
       verifiedForm=form();verifiedUrl=root.location.href;
       if(verifiedForm!==boundPreparedForm(request,inspectPage()))throw Error('SITC 表单已经切换，请重新选择航次。');
       const prior=writtenForms.get(verifiedForm);
@@ -3205,7 +3224,7 @@
         const readback=await wait(()=>{
           if(form()!==verifiedForm||root.location.href!==verifiedUrl)throw Error('SITC 当前订舱表单已变化，请重新匹配船期。');
           const page=inspectPage({scheduleOnly:true}),first=page.transferLegs?.[0];
-          if(Date.now()-started>=2000||first&&!page.transferDateWarnings&&
+          if(Date.now()-started>=2000||first&&!page.transferDateWarnings&&!page.arrivalNotice&&
              (!plan.transferVessel||vesselKey(page.vessel)===vesselKey(plan.transferVessel)))return page;
         },'SITC 首程信息仍在更新。');
         const legs=clone(plan.route.evidence.firstLeg?verifyPreparedItinerary(plan,readback):verifyTransferLegs(plan,readback));
@@ -3246,7 +3265,7 @@
       if(pending.length)logs.push({stage:'SITC 表单待核对',message:pending.map(item=>item.message).join('\n')});
       const filledCount=checks.filter(item=>item.key!=='remark').length;
       logs.push({stage:'回读检查',message:`已填写并回读 ${filledCount} 个字段。`});
-      createPlan(request,finalContext);
+      verifyPage(finalContext);
       writtenForms.set(verifiedForm,{taskId:request.taskId,inputs,skipped});
       return {ok:true,beforeSave:true,partial:issues.length>0||pending.length>0,pending,skipped,filledCount,logs,context:finalContext,...extra};
     } catch(error){
@@ -3375,7 +3394,7 @@
       const errors=()=>all('.el-message--error,.el-form-item__error').filter(visible);
       const priorErrors=new Map(errors().map(node=>[node,text(node.textContent)]));
       const submittedDetails={routeName:plan.route.lane,vessel:context.vessel,etd:context.etd,
-        eta:context.eta||plan.route.eta,containers:readTableContainers(currentForm)};
+        eta:context.arrivalNotice?context.transferLegs.at(-1).eta:context.eta||plan.route.eta,containers:readTableContainers(currentForm)};
       if(form()!==currentForm||root.location.href!==context.url||button.isConnected===false)
         throw Error('SITC 表单已变化，请重新选择航次。');
       openedSchedule.submissionAttempted=true;

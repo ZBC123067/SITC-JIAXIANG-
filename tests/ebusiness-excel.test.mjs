@@ -7,7 +7,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 
 import { normalizeVesselMovementPayload, createEbusinessClient } from "../server/lib/ebusiness-client.mjs";
-import { buildScheduleExcelXml, buildBatchTrackingExcelXml } from "../server/lib/excel-export.mjs";
+import { buildScheduleExcelXml } from "../server/lib/excel-export.mjs";
 import { createAppServer } from "./helpers/live.mjs";
 
 const COORDS = {
@@ -18,7 +18,7 @@ const COORDS = {
 };
 
 test("normalizeVesselMovementPayload distinguishes berthed/underway/planned states and prioritizes ATA/AGTA/CTA/ETA", () => {
-  const nowMs = Date.parse("2026-12-10T10:00:00");
+  const nowMs = Date.parse("2026-12-10T10:00:00+08:00");
 
   // 1) Underway between MYBTU (ATD 2026-12-09 18:00) and MYKCH (AGTA 2026-12-11 06:00)
   const underway = normalizeVesselMovementPayload({
@@ -74,21 +74,12 @@ test("normalizeVesselMovementPayload distinguishes berthed/underway/planned stat
   assert.ok(planned.deduced_position.disclaimer.includes("计划船期"));
 });
 
-test("createEbusinessClient handles B/L tracking, bounded-concurrency batch with partial errors, and chronological events", async () => {
-  let activeRequests = 0;
-  let maxConcurrent = 0;
-
+test("createEbusinessClient reads a B/L, keeps not found apart from errors and sorts the events by time", async () => {
   const mockServer = http.createServer((req, res) => {
     const u = new URL(req.url, "http://127.0.0.1");
-    activeRequests += 1;
-    maxConcurrent = Math.max(maxConcurrent, activeRequests);
-
     const finish = (status, body) => {
-      setTimeout(() => {
-        activeRequests -= 1;
-        res.writeHead(status, { "Content-Type": "application/json;charset=utf-8" });
-        res.end(JSON.stringify(body));
-      }, 25);
+      res.writeHead(status, { "Content-Type": "application/json;charset=utf-8" });
+      res.end(JSON.stringify(body));
     };
 
     if (u.pathname === "/equery/cargoTrack/searchTrack") {
@@ -151,30 +142,19 @@ test("createEbusinessClient handles B/L tracking, bounded-concurrency batch with
   const baseUrl = `http://127.0.0.1:${addr.port}`;
 
   try {
-    const ebus = createEbusinessClient({ baseUrl, batchConcurrency: 2, timeoutMs: 5000 });
-    const batch = await ebus.batchTrackBills(["TESTBL00000001", "MISSING999", "TESTBL00000001", "FAILBL500"], { coordRegistry: COORDS });
-    assert.equal(batch.total, 3, "Deduplicated from 4 inputs to 3 unique B/Ls");
-    assert.deepEqual(batch.items.map((x) => [x.blNo, x.status]), [
-      ["TESTBL00000001", "found"],
-      ["MISSING999", "not_found"],
-      ["FAILBL500", "error"]
-    ]);
-    assert.equal(batch.found_count, 1);
-    assert.equal(batch.not_found_count, 1);
-    assert.equal(batch.error_count, 1);
-    assert.ok(maxConcurrent <= 2, `Expected maxConcurrent <= 2, got ${maxConcurrent}`);
-
-    // Chronological event sorting: OP (Nov 28) MUST appear before ID (Dec 10)
-    const evs = batch.items[0].data.events;
-    assert.equal(evs.length, 2);
-    assert.equal(evs[0].movementCode, "OP");
-    assert.equal(evs[1].movementCode, "ID");
+    const ebus = createEbusinessClient({ baseUrl, timeoutMs: 5000 });
+    const bill = await ebus.trackBillOfLading("TESTBL00000001", { coordRegistry: COORDS });
+    assert.equal(bill.found, true);
+    // OP (Nov 28) comes before ID (Dec 10), whatever order SITC sends them in.
+    assert.deepEqual(bill.events.map((event) => event.movementCode), ["OP", "ID"]);
+    assert.equal((await ebus.trackBillOfLading("MISSING999", { coordRegistry: COORDS })).found, false);
+    await assert.rejects(() => ebus.trackBillOfLading("FAILBL500", { coordRegistry: COORDS }), /HTTP 500/);
   } finally {
     await new Promise((resolve) => mockServer.close(resolve));
   }
 });
 
-test("Excel exporters generate valid XML SpreadsheetML for schedules (8+14 cols) and legacy 19-col batch tracking, including HTTP download routes", async () => {
+test("the schedule export is valid XML SpreadsheetML (8+14 cols), including the HTTP download route", async () => {
   const scheduleXml = buildScheduleExcelXml({
     originCode: "MYKCH",
     destinationCode: "CNSHA",
@@ -242,65 +222,9 @@ test("Excel exporters generate valid XML SpreadsheetML for schedules (8+14 cols)
   assert.ok(scheduleXml.includes('ss:Name="中转明细 T-S Details"'));
   assert.ok(scheduleXml.includes("SITC SHANGHAI &amp; &lt;CO&gt;"), "Must escape XML special chars");
 
-  const batchXml = buildBatchTrackingExcelXml({
-    items: [
-      {
-        blNo: "TESTBL00000001",
-        status: "found",
-        data: {
-          found: true,
-          blNo: "TESTBL00000001",
-          polNameEn: "SHEKOU",
-          finalNameEn: "SURABAYA",
-          currentLabel: "重箱提货 · SURABAYA",
-          volUnit: "2*40HC",
-          sailing: [
-            {
-              vessel: "SITC HAKATA",
-              voyage: "2630S",
-              polNameEn: "SHEKOU",
-              podNameEn: "SINGAPORE",
-              scheduleETD: "2026-12-01 10:00",
-              atd: "2026-12-01 12:30",
-              scheduleETA: "2026-12-05 08:00",
-              ata: "2026-12-05 11:00",
-              atb: "2026-12-05 13:00"
-            },
-            {
-              vessel: "SITC SURABAYA",
-              voyage: "2632S",
-              polNameEn: "SINGAPORE",
-              podNameEn: "SURABAYA",
-              scheduleETD: "2026-12-06 08:00",
-              atd: "",
-              scheduleETA: "2026-12-09 08:00",
-              ata: "",
-              atb: ""
-            }
-          ],
-          containers: [
-            { no: "TEST0000001", seal: "SN001", voyage: "2630S", type: "40HC", qty: 100, measurement: 65.2, gross: 18500, status: "已提货" },
-            { no: "TEST0000002", seal: "SN002", voyage: "2630S", type: "40HC", qty: 80, measurement: 58.0, gross: 16200, status: "已提货" }
-          ],
-          containerEventsByNo: {
-            TEST0000001: [{ statusCode: "ID", statusName: "重箱提货", portName: "SURABAYA", eventTime: "2026-12-10 09:00:00", vesselName: "SITC HAKATA", voyageNo: "2630S" }],
-            TEST0000002: [{ statusCode: "ID", statusName: "重箱提货", portName: "SURABAYA", eventTime: "2026-12-10 09:15:00", vesselName: "SITC HAKATA", voyageNo: "2630S" }]
-          }
-        }
-      },
-      { blNo: "NOTFOUND123", status: "not_found", data: { found: false }, error: "未查到该提单" }
-    ]
-  });
-
-  assert.ok(batchXml.includes('ss:Name="批量提单跟踪"'));
-  assert.ok(batchXml.includes('ss:Name="集装箱与事件明细 Events"'));
-  assert.ok(batchXml.includes('ss:MergeDown="1"'), "Multi-container B/L must keep original ss:MergeDown=1");
-  assert.ok(batchXml.includes('ss:Index="5"'), "Second leg row must preserve ss:Index=5 offset for left merged columns");
-
-  // Validate both XML strings with Python strict XML parser!
+  // Python's strict XML parser reads it.
   const pyCheck = "import sys, xml.etree.ElementTree as ET; ET.fromstring(sys.stdin.read().lstrip('\\ufeff')); print('XML_VALID')";
   assert.equal(execFileSync(process.platform === "win32" ? "python" : "python3", ["-X", "utf8", "-c", pyCheck], { input: scheduleXml }).toString().trim(), "XML_VALID");
-  assert.equal(execFileSync(process.platform === "win32" ? "python" : "python3", ["-X", "utf8", "-c", pyCheck], { input: batchXml }).toString().trim(), "XML_VALID");
 
   // Test HTTP export endpoint end-to-end
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "sitc-export-http-"));

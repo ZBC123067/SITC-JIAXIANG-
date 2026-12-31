@@ -1,6 +1,7 @@
 // One new booking at SITC, worked through the endpoints behind its booking page instead of the page itself.
 // The functions answer like their namesakes in vendor/sitc-assistant, so the assistant reads both the same way.
 // Nothing here repeats a save that SITC may have received.
+import { chinaDay, chinaTime } from './lib/china-day.mjs';
 import { SitcApiError, sitcOrigin, siteText } from './sitc-api-client.mjs';
 import { applyDepots, checkedTexts, formContext, formNotices, freshForm, isThai, missingItems, openForm, sameData, savePayload, siteTime,
   wireForm, writeDocument } from './sitc-api-form.mjs';
@@ -79,9 +80,6 @@ const historyQuery = { pol: '', pod: '', bkNo: '', etd: '', etdTo: '', currentPa
 const statusLabel = value => /^\d+$/.test(text(value)) ? statusLabels[Number(value)] || text(value) : text(value);
 const voyageText = (voyage, leg) => voyage && /^[NSEW]$/i.test(leg) && !/^[A-Z0-9-]+[A-Z]$/i.test(voyage) ? voyage + leg.toUpperCase() : voyage;
 const taskRemark = taskId => `ASSISTANT TASK: ${taskId.toUpperCase()}`;
-const padded = (parts, separator) => parts.map(part => String(part).padStart(2, '0')).join(separator);
-const localDay = date => padded([date.getFullYear(), date.getMonth() + 1, date.getDate()], '-');
-const localTime = date => `${localDay(date)} ${padded([date.getHours(), date.getMinutes(), date.getSeconds()], ':')}`;
 
 // A row of the list in the words of the page's own columns, read by the rules the page reader uses.
 function listRow(row, route, tracking) {
@@ -95,9 +93,9 @@ function listRow(row, route, tracking) {
 
 // The task marker finds a booking whose number is not known yet. Its creation day narrows the search.
 function markerQuery(taskId, referenceDay) {
-  const created = new Date(referenceDay ?? Date.now()), query = { remark: taskRemark(taskId) };
-  if (!Number.isFinite(+created)) return query;
-  const [createdFrom, createdTo] = [-1, 1].map(days => localDay(new Date(created.getFullYear(), created.getMonth(), created.getDate() + days)));
+  const created = new Date(referenceDay ?? Date.now()).getTime(), query = { remark: taskRemark(taskId) };
+  if (!Number.isFinite(created)) return query;
+  const [createdFrom, createdTo] = [-1, 1].map(days => chinaDay(created + days * 86400000));
   return { ...query, createdFrom, createdTo };
 }
 
@@ -423,7 +421,7 @@ export function createSitcBooking({ client, kit, account, navigate }) {
         const { base64, ...original } = attachment, bytes = Buffer.from(base64, 'base64');
         if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw new Error('MSDS 原件为空或超过 SITC 的 10 MB 限制。');
         const { fileId, fileName } = await client.upload({ bytes, name: attachment.name, type: attachment.mimeType });
-        const time = localTime(new Date());
+        const time = chinaTime(Date.now(), true);
         state.form.webBkImoComFiles = [{ fileName, createdDtmLoc: time, fileKey: fileId }];
         state.upload = original;
         state.checks = undefined;
@@ -516,7 +514,7 @@ export function createSitcBooking({ client, kit, account, navigate }) {
         { method: 'POST', body: savePayload(state.form), timeout: 120000 });
       saved = { id: recordId(data?.bookingHeadWebComId), bookingNo: text(data?.bkNo) };
       // Without a number the booking can only be found by its task marker.
-      if (success !== true || !saved.id && !saved.bookingNo) throw new SitcApiError('unavailable', 'SITC 未确认本次保存结果。');
+      if (success !== true || !saved.id && !saved.bookingNo) throw new SitcApiError('unavailable', 'SITC 未确认本次提交结果。');
     } catch (error) {
       // SITC turned the request away before reading the booking, or never received it.
       if (['login', 'verification', 'busy'].includes(error.kind) || error.unsent) {
@@ -526,7 +524,7 @@ export function createSitcBooking({ client, kit, account, navigate }) {
       const rows = await marked().then(found => found.filter(row => !known.has(rowKey(row)))).catch(() => null);
       if (error.kind === 'refused' && rows && !rows.length) {
         state.attempted = false;
-        return failed(`SITC 未接受本次保存：${error.message}`);
+        return failed(`SITC 未接受本次提交：${error.message}`);
       }
       if (rows?.length !== 1) return unknown(error.message);
       saved = { id: rows[0].id, bookingNo: rows[0].siteBookingNo };

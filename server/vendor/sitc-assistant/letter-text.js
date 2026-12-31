@@ -1,5 +1,5 @@
 // How customers write numbers, dates, containers and cargo words in a letter.
-// This file belongs to the website. Booking assistant 0.8.47 knows fewer notations, see docs/assistant-parity.md.
+// This file belongs to the website. Booking assistant 0.8.49 knows fewer notations, see docs/assistant-parity.md.
 (function (root) {
   'use strict';
   const plain = value => String(value ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();

@@ -1,4 +1,4 @@
-/* SITC JIAXIANG · Commercial Ocean Freight Rate Engine & Admin Store
+/* SITC JIAXIANG · Commercial Ocean Freight Rate Engine
  * Supports:
  *   - Multi-origin (POL -> POD) public market tariff table (USD 20'GP / 40'GP & 40'HQ)
  *   - Owner's exact Excel / CSV rate format ("启运港 | 目的港/POD | AREA | 运价/表价 | 备注/INCL")
@@ -391,21 +391,6 @@ export function loadRatesStore(filePath = ratesFile()) {
   };
 }
 
-export function saveRatesStore(store, filePath = ratesFile()) {
-  const { items, warnings } = resolveAndAuditRates(dedupeRateItems(store.items || []));
-  const payload = {
-    version: Number(store.version || 1),
-    updated_at: new Date().toISOString(),
-    source_label: store.source_label || "SITC 运价维护表",
-    items
-  };
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const tmpPath = `${filePath}.${process.pid}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), "utf8");
-  fs.renameSync(tmpPath, filePath);
-  return { ...payload, warnings };
-}
-
 export function summarizeOrigins(items = []) {
   const counts = new Map();
   for (const it of items) {
@@ -442,142 +427,6 @@ export function lookupRate(store, originCode, destinationCode) {
     ...exact,
     rate20: Number(exact.rate20),
     rate40: Number(exact.rate40)
-  };
-}
-
-export function upsertRateItem(input, filePath = ratesFile()) {
-  const store = loadRatesStore(filePath);
-  const originCode = portCode(input.originCode || input.origin);
-  if (!originCode) throw new Error("起运港不能为空");
-
-  let podCode = String(input.podCode || "").trim().toUpperCase();
-  let podNameEn = String(input.podNameEn || input.podName || "").trim().toUpperCase();
-  let podNameCn = String(input.podNameCn || "").trim();
-
-  if (!podCode && podNameEn) {
-    const resolved = findPort(podNameEn);
-    if (resolved) {
-      podCode = resolved.code;
-      podNameEn = resolved.nameEn;
-      podNameCn = podNameCn || resolved.nameCn;
-    }
-  } else if (podCode) {
-    const resolved = findPort(podCode);
-    podCode = resolved?.code || podCode;
-    if (!podNameEn) podNameEn = resolved?.nameEn || podCode;
-    if (!podNameCn) podNameCn = resolved?.nameCn || podNameEn;
-  }
-  if (!podCode) throw new Error("目的港不能为空");
-
-  const nowIso = new Date().toISOString();
-  let parsedRate;
-  if (input.rateExpr && String(input.rateExpr).includes("+")) {
-    parsedRate = parseRateExpression(input.rateExpr);
-    if (parsedRate.kind !== "formula") {
-      throw new Error("公式格式无效，示例：QINGDAO+USD10/20");
-    }
-  } else {
-    const r20 = Number(input.rate20);
-    const r40 = Number(input.rate40);
-    if (!Number.isFinite(r20) || r20 < 0 || !Number.isFinite(r40) || r40 < 0) {
-      throw new Error("20GP 与 40HQ 运价必须为有效非负数字");
-    }
-    parsedRate = {
-      kind: "direct",
-      rateExpr: `${r20}/${r40}`,
-      rate20: r20,
-      rate40: r40,
-      formulaBaseName: null,
-      formulaBaseCode: null,
-      formulaAdd20: null,
-      formulaAdd40: null
-    };
-  }
-
-  const nextItem = {
-    originCode,
-    podCode,
-    podNameEn: podNameEn || podCode,
-    podNameCn: podNameCn || podNameEn || podCode,
-    podGroupLabel: String(input.podGroupLabel || podNameEn || podCode).trim(),
-    area: String(input.area || "OTHER").trim().toUpperCase(),
-    currency: "USD",
-    rateExpr: parsedRate.rateExpr,
-    rate20: parsedRate.rate20,
-    rate40: parsedRate.rate40,
-    formulaBaseName: parsedRate.formulaBaseName,
-    formulaBaseCode: parsedRate.formulaBaseCode,
-    formulaAdd20: parsedRate.formulaAdd20,
-    formulaAdd40: parsedRate.formulaAdd40,
-    includes: String(input.includes || "").trim(),
-    tsNote: String(input.tsNote || "").trim(),
-    updatedAt: nowIso
-  };
-
-  const idx = store.items.findIndex((it) => it.originCode === originCode && it.podCode === podCode);
-  if (idx >= 0) store.items[idx] = nextItem;
-  else store.items.push(nextItem);
-
-  const saved = saveRatesStore(store, filePath);
-  const savedItem = saved.items.find((it) => it.originCode === originCode && it.podCode === podCode);
-  return { item: savedItem, store: saved };
-}
-
-export function deleteRateItem(originCodeRaw, podCodeRaw, filePath = ratesFile()) {
-  const store = loadRatesStore(filePath);
-  const originCode = portCode(originCodeRaw);
-  const podCode = samePort(String(podCodeRaw || "").trim().toUpperCase());
-  const before = store.items.length;
-  store.items = store.items.filter((it) => !(it.originCode === originCode && it.podCode === podCode));
-  const deleted = store.items.length < before;
-  const saved = saveRatesStore(store, filePath);
-  return { deleted, store: saved };
-}
-
-export function importRatesIntoStore({ buffer = null, csvText = "", filename = "", mode = "replace_origins" }, filePath = ratesFile()) {
-  const nowIso = new Date().toISOString();
-  const ext = path.extname(String(filename || "")).toLowerCase();
-  let parsed;
-  if (buffer && (ext === ".xlsx" || (buffer[0] === 0x50 && buffer[1] === 0x4b))) {
-    parsed = parseRatesFromXlsxBuffer(buffer, { nowIso });
-  } else {
-    const text = csvText || (buffer ? buffer.toString("utf8") : "");
-    parsed = parseRatesFromCsvText(text, { nowIso });
-  }
-
-  if (!parsed.items.length) {
-    throw new Error("未在上传文件中识别到有效运价行，请检查表头是否包含「启运港、目的港/POD、AREA、运价/表价」");
-  }
-
-  const existing = loadRatesStore(filePath);
-  const importedOrigins = new Set(parsed.items.map((it) => it.originCode));
-  let mergedItems;
-
-  if (mode === "replace_all") {
-    mergedItems = parsed.items;
-  } else if (mode === "merge") {
-    const map = new Map(existing.items.map((it) => [`${it.originCode}|${it.podCode}`, it]));
-    for (const it of parsed.items) {
-      map.set(`${it.originCode}|${it.podCode}`, it);
-    }
-    mergedItems = Array.from(map.values());
-  } else {
-    // Default "replace_origins": replace only the origins present in the uploaded file, keeping other origins intact
-    const kept = existing.items.filter((it) => !importedOrigins.has(it.originCode));
-    mergedItems = [...kept, ...parsed.items];
-  }
-
-  const saved = saveRatesStore({
-    ...existing,
-    source_label: filename ? `已导入 ${path.basename(filename)}` : existing.source_label,
-    items: mergedItems
-  }, filePath);
-
-  return {
-    importedCount: parsed.items.length,
-    originsAffected: Array.from(importedOrigins),
-    warnings: saved.warnings,
-    store: saved
   };
 }
 

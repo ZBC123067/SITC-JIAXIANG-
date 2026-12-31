@@ -78,8 +78,8 @@ const byId = id => page.locator('#' + id), get = id => byId('official' + id);
 const capture = async name => {
   if (process.env.SITC_TEST_SCREENSHOTS) await page.screenshot({ path: join(process.env.SITC_TEST_SCREENSHOTS, name + '.png'), animations: 'disabled' });
 };
-// Reads a customer's letter and searches the route it names.
-async function search(text, transport = 'direct') {
+// Reads a customer's letter into a new booking.
+async function readLetter(text) {
   await page.goto(origin);
   await page.waitForFunction(() => window.SitcEbooking?.selectedAccount?.() && window.SitcOnlineBookingInstance);
   await byId('ebookingButton').click();
@@ -88,9 +88,14 @@ async function search(text, transport = 'direct') {
   await get('CustomerText').fill(text);
   await get('CustomerText').blur();
   await page.waitForFunction(() => document.getElementById('officialOrigin').value.includes('THLCH'));
+}
+const transports = page.locator('#officialBookingDialog input[name="transport"]');
+// Searches the route the letter names, by the given transport or by the one the page chose for it.
+async function search(text, transport = 'direct') {
+  await readLetter(text);
   await get('StartDate').fill(day(9));
   await get('RangeField').locator('input[value="1"]').check();
-  await page.locator(`#officialBookingDialog input[name="transport"][value="${transport}"]`).check();
+  if (transport) await transports.and(page.locator(`[value="${transport}"]`)).check();
   await byId('openOfficialPortal').click();
 }
 async function choose(vessel) {
@@ -116,12 +121,16 @@ try {
   await choose('SITC SHUNDE 2701N');
   assert.deepEqual([await get('Review-shipper').inputValue(), await get('Review-grossWeight').inputValue()], ['ACME EXPORT CO LTD', '12000']);
   assert.equal(await get('AssistantSubmit').isDisabled(), true);
+  // SITC's notice about the lane does not stand in the way of the booking, so the title calls nothing missing.
+  assert.deepEqual([await get('AssistantBannerTitle').textContent(), await get('AssistantSubmit').textContent()],
+    ['订舱资料已齐，另有 1 项提示请核对', '提交订舱']);
   assert.equal(await page.locator('.assistant-question, .assistant-unused').count(), 0);
   await capture('sitc-api-review');
   assert.equal(site.sent('saveWithChild').length, 0);
   await get('AssistantConfirm').check();
   await get('AssistantSubmit').click();
   await get('AssistantReceipt').getByText('EGBK2701001').first().waitFor();
+  assert.match(await get('AssistantReceipt').innerText(), /官网状态\s+申请(?!\S)/);
   await capture('sitc-api-receipt');
   assert.equal(site.sent('saveWithChild').length, 1);
   await byId('closeOfficialBooking').click();
@@ -136,7 +145,8 @@ try {
   await search(letter({ Commodity: 'PAPER BOXES' }));
   await choose('SITC SHUNDE 2703N');
   await get('AssistantPending').getByText(new RegExp('^「我的订舱」已有 1 票货物资料相近的订舱，请核对是否同一票：' +
-    `SITC SHUNDE 2701N，${day(10)} 开航，.+，状态 APPLYING，订舱号 EGBK2701001，货描不同。$`)).waitFor();
+    `SITC SHUNDE 2701N，${day(10)} 开航，.+，状态 申请，订舱号 EGBK2701001，货描不同。$`)).waitFor();
+  assert.equal(await get('AssistantBannerTitle').textContent(), '订舱资料已齐，另有 2 项提示请核对');
   await capture('sitc-api-same-cargo');
   await get('AssistantConfirm').check();
   await get('AssistantSubmit').click();
@@ -166,6 +176,25 @@ try {
   });
   await page.locator('#officialAssistantReviewTitle + .booking-estimate button').click();
   assert.deepEqual(await page.evaluate(() => window.estimated.viaCodes), ['CNNGB']);
+
+  // Letters for direct sailings often repeat the final port as the POT and the loading port as the POR. The page says that the POT does
+  // not count, in the language of the page, and looks for a direct sailing first.
+  const repeating = { Commodity: 'CANDLES', POR: 'LAEM CHABANG', POT: 'SHANGHAI' };
+  await search(letter(repeating), '');
+  await choose('SITC SHUNDE 2701N');
+  await get('BookingBack').click();
+  await get('BookingBack').click();
+  assert.equal(await transports.and(page.locator(':checked')).inputValue(), 'auto');
+  assert.match(await get('MaterialSummary').textContent(), /托书中转港 CNSHA 与起运港或目的港相同，不算中转港。/);
+  await get('MaterialSummary').scrollIntoViewIfNeeded();
+  await capture('sitc-api-repeated-port');
+  await byId('languageButton').evaluate(button => button.click());
+  await readLetter(letter(repeating));
+  assert.match(await get('MaterialSummary').textContent(), /The transshipment port CNSHA in the letter is the loading or final port, so it does not count as one\./);
+  await byId('languageButton').evaluate(button => button.click());
+  // A place of receipt of its own does ask for a transfer.
+  await readLetter(letter({ ...repeating, POR: 'SAHATHAI' }));
+  assert.deepEqual([await transports.and(page.locator(':checked')).inputValue(), await get('ReceiptPort').inputValue()], ['transfer', 'THSHT']);
 
   // SITC ends the sign-in while a booking is being checked. Nothing is sent, and the next search opens SITC's page to sign in
   // again. That page closes afterwards, and the customer's letter is still there.
@@ -210,6 +239,7 @@ try {
   await search(letter({ Commodity: 'TEAK CHAIRS', 'Gross Weight': '18.000 KGS' }) + '\nGross Weight: 20000\n\nVolume: 2x40HC\nContract No: TS-DEMO-1\nTELEX RELEASE');
   await choose('SITC SHUNDE 2703N');
   const notes = page.locator('.assistant-question'), listed = get('AssistantPending').locator('.assistant-choice');
+  assert.match(await get('AssistantBannerTitle').textContent(), /^\d 项需要补全或核对$/);
   assert.deepEqual([await notes.count(), await listed.count()], [2, 2]);
   const doubts = /总毛重 KG：原文「18\.000 KGS」可能是 18000，也可能是 18。.*来源冲突：18\.000 KGS \/ 20000/;
   assert.match(await notes.first().innerText(), doubts);
