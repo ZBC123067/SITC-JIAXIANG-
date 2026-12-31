@@ -28,6 +28,7 @@
       unverified: "无法核实 SITC 官网查询来源，请刷新页面后重新查询。",
       differentEtd: date => `没有匹配要求开航日 ${date} 的可订航次，请核对以下其他日期。`,
       letterPot: code => `托书中转港 ${code} 将在官网订舱明细中核对。`,
+      repeatedPot: code => `托书中转港 ${code} 与起运港或目的港相同，不算中转港。`,
       copyManually: "已选中查询条件，可手动复制。",
       queryLog: "执行记录", logRange: (from, to) => `查询范围 ${from} 周 → ${to} 周`,
       logSearch: v => `查船期 ${v.origin} → ${v.destination} · ${v.startDate} 起 ${v.rangeWeeks} 周 · ${v.mode}${v.transit ? ` · POT ${v.transit}` : ""}${v.receiptPort ? ` · POR ${v.receiptPort}` : ""}${v.vessel ? ` · ${v.vessel}` : ""}`,
@@ -101,6 +102,7 @@
       unverified: "Could not verify the SITC booking results. Refresh the page and try again.",
       differentEtd: date => `No available sailing matches the requested ETD ${date}. Review the other dates below.`,
       letterPot: code => `The requested transshipment port ${code} will be checked on the SITC booking form.`,
+      repeatedPot: code => `The transshipment port ${code} in the letter is the loading or final port, so it does not count as one.`,
       copyManually: "The search criteria are selected and ready to copy.",
       queryLog: "Activity log", logRange: (from, to) => `Search range ${from} → ${to} weeks`,
       logSearch: v => `Sailing search ${v.origin} → ${v.destination} · from ${v.startDate}, ${v.rangeWeeks} weeks · ${v.mode}${v.transit ? ` · POT ${v.transit}` : ""}${v.receiptPort ? ` · POR ${v.receiptPort}` : ""}${v.vessel ? ` · ${v.vessel}` : ""}`,
@@ -296,11 +298,14 @@
         form.elements.transport.value = "transfer";
         notes.push(t("letterPot", viaCodes.join(" → ")));
       }
+      const repeated = [...new Set((route.repeatedPorts || []).map(port => port.code))];
+      if (repeated.length) notes.push(t("repeatedPot", repeated.join(" / ")));
       if (route.receiptPort?.code) {
         receiptPort.value = route.receiptPort.code;
-        followOrigin = false;
-        form.elements.transport.value = "transfer";
-        filled.push(names.receipt);
+        // Received at the loading port itself, the cargo can go on a direct sailing as well.
+        followOrigin = route.receiptPort.code === route.origin?.code;
+        if (!followOrigin) form.elements.transport.value = "transfer";
+        if (form.elements.transport.value === "transfer") filled.push(names.receipt);
       }
       if (route.vessel) {
         fields.vessel.value = route.vessel;
@@ -491,7 +496,7 @@
       renderQueryLog();
       byId("officialBookingExtras").hidden = assistantEnabled;
       byId("officialMaterialSection").hidden = !assistantEnabled;
-      byId("officialAssistantUpdate").hidden = !assistantEnabled || assistantVersion === "0.8.47";
+      byId("officialAssistantUpdate").hidden = !assistantEnabled || assistantVersion === "0.8.49";
       renderAccountChoice(account);
       renderRegionNeeded();
       byId("copyOfficialConditions").hidden = assistantEnabled;

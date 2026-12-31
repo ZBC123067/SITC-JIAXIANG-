@@ -4,7 +4,7 @@
 
 面向海运客户和订舱业务人员的上海出口船期、运价与订舱工作台。客户可以查航线、试算运费、跟踪提单，业务人员可以核对托书、查询 SITC 官网舱位，并把已锁定的正式订舱及补料写入获授权的 iLog 组织。
 
-**V18.2.0 · 2026-12-23**　[更新记录](CHANGELOG.md) · [在线查看船期](https://zbc123067.github.io/SITC-JIAXIANG-/) · [订舱助手 0.8.47 操作指南](docs/assistant-parity.md) · [部署指南](docs/server-deployment.md)
+**V18.2.0 · 2026-12-23**　[更新记录](CHANGELOG.md) · [在线查看船期](https://zbc123067.github.io/SITC-JIAXIANG-/) · [订舱助手 0.8.49 操作指南](docs/assistant-parity.md) · [部署指南](docs/server-deployment.md)
 
 ## 选择运行方式
 

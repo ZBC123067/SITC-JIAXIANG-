@@ -4,7 +4,7 @@
 
 SITC JIAXIANG helps shippers check sailing schedules from Shanghai, estimate freight charges, and track bills of lading. Booking teams can review customer instructions, check space on the SITC website, and send locked bookings and their shipping instructions to an authorized iLog organization.
 
-**V18.2.0 · 23 December 2026** · [View sailing schedules](https://zbc123067.github.io/SITC-JIAXIANG-/) · [Release notes](CHANGELOG.md) · [Booking assistant 0.8.47](docs/assistant-parity.md) · [Deployment guide](docs/server-deployment.md)
+**V18.2.0 · 23 December 2026** · [View sailing schedules](https://zbc123067.github.io/SITC-JIAXIANG-/) · [Release notes](CHANGELOG.md) · [Booking assistant 0.8.49](docs/assistant-parity.md) · [Deployment guide](docs/server-deployment.md)
 
 The release notes and detailed guides are available in Simplified Chinese.
 

@@ -187,6 +187,26 @@ test('multiple bookable sails require a choice, unavailable sailings cannot be c
   assert.equal(choice.stage, 'awaiting_confirmation');
 });
 
+test('a transshipment port that repeats the final port neither forces a transfer nor shows in the review', async () => {
+  const queries = [];
+  const provider = {
+    async search(query) {
+      queries.push([query.mode, query.transitPort]);
+      return { sailings: [{ ...query, id: 'route-1', etd: query.startDate, vessel: 'DEMO', voyage: '001N', bookable: true,
+        status: 'Space', bookingEnabled: true }] };
+    },
+  };
+  const direct = await chat({ provider }).say(english + '\nPOT: SHANGHAI');
+  assert.equal(direct.stage, 'awaiting_confirmation');
+  assert.equal(direct.slots.route.mode, 'direct');
+  assert.match(direct.ask_content, /DEMO 001N 2099-01-08 Direct/);
+  assert.doesNotMatch(direct.ask_content, /Transshipment port/);
+  // Another port still asks for a transfer, and the customer picks the sailing.
+  const transfer = await chat({ provider }).say(english + '\nPOT: HONG KONG');
+  assert.deepEqual(transfer.missing_required, ['route']);
+  assert.deepEqual(queries, [['direct', undefined], ['transfer', 'HKHKG']]);
+});
+
 test('explicit cancellation, human handoff, consecutive dissatisfaction and unrelated text', async () => {
   assert.equal((await chat().say('What is the weather?')).ask_content, '');
   const { say } = chat();

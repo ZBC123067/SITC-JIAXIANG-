@@ -1,5 +1,6 @@
 import runtime from '../vendor/sitc-materials/runtime.cjs';
 import { reviewCatalog } from '../assistant-cargo.mjs';
+import { letterTransit } from '../assistant-booking-rules.mjs';
 
 const { core, ports } = runtime;
 const titles = {
@@ -236,7 +237,7 @@ export function review(state) {
       else push(path, v);
     }
   }
-  details('routing', s.routing);
+  details('routing', { ...s.routing, providedPOT: letterTransit(s) });
   details('cargo', s.cargo);
   details('fields', s.fields);
   lines.push(

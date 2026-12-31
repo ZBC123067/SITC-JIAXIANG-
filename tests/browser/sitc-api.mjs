@@ -78,8 +78,8 @@ const byId = id => page.locator('#' + id), get = id => byId('official' + id);
 const capture = async name => {
   if (process.env.SITC_TEST_SCREENSHOTS) await page.screenshot({ path: join(process.env.SITC_TEST_SCREENSHOTS, name + '.png'), animations: 'disabled' });
 };
-// Reads a customer's letter and searches the route it names.
-async function search(text, transport = 'direct') {
+// Reads a customer's letter into a new booking.
+async function readLetter(text) {
   await page.goto(origin);
   await page.waitForFunction(() => window.SitcEbooking?.selectedAccount?.() && window.SitcOnlineBookingInstance);
   await byId('ebookingButton').click();
@@ -88,9 +88,14 @@ async function search(text, transport = 'direct') {
   await get('CustomerText').fill(text);
   await get('CustomerText').blur();
   await page.waitForFunction(() => document.getElementById('officialOrigin').value.includes('THLCH'));
+}
+const transports = page.locator('#officialBookingDialog input[name="transport"]');
+// Searches the route the letter names, by the given transport or by the one the page chose for it.
+async function search(text, transport = 'direct') {
+  await readLetter(text);
   await get('StartDate').fill(day(9));
   await get('RangeField').locator('input[value="1"]').check();
-  await page.locator(`#officialBookingDialog input[name="transport"][value="${transport}"]`).check();
+  if (transport) await transports.and(page.locator(`[value="${transport}"]`)).check();
   await byId('openOfficialPortal').click();
 }
 async function choose(vessel) {
@@ -171,6 +176,25 @@ try {
   });
   await page.locator('#officialAssistantReviewTitle + .booking-estimate button').click();
   assert.deepEqual(await page.evaluate(() => window.estimated.viaCodes), ['CNNGB']);
+
+  // Letters for direct sailings often repeat the final port as the POT and the loading port as the POR. The page says that the POT does
+  // not count, in the language of the page, and looks for a direct sailing first.
+  const repeating = { Commodity: 'CANDLES', POR: 'LAEM CHABANG', POT: 'SHANGHAI' };
+  await search(letter(repeating), '');
+  await choose('SITC SHUNDE 2701N');
+  await get('BookingBack').click();
+  await get('BookingBack').click();
+  assert.equal(await transports.and(page.locator(':checked')).inputValue(), 'auto');
+  assert.match(await get('MaterialSummary').textContent(), /托书中转港 CNSHA 与起运港或目的港相同，不算中转港。/);
+  await get('MaterialSummary').scrollIntoViewIfNeeded();
+  await capture('sitc-api-repeated-port');
+  await byId('languageButton').evaluate(button => button.click());
+  await readLetter(letter(repeating));
+  assert.match(await get('MaterialSummary').textContent(), /The transshipment port CNSHA in the letter is the loading or final port, so it does not count as one\./);
+  await byId('languageButton').evaluate(button => button.click());
+  // A place of receipt of its own does ask for a transfer.
+  await readLetter(letter({ ...repeating, POR: 'SAHATHAI' }));
+  assert.deepEqual([await transports.and(page.locator(':checked')).inputValue(), await get('ReceiptPort').inputValue()], ['transfer', 'THSHT']);
 
   // SITC ends the sign-in while a booking is being checked. Nothing is sent, and the next search opens SITC's page to sign in
   // again. That page closes afterwards, and the customer's letter is still there.

@@ -326,6 +326,38 @@ test('offers a service that SITC lists via another port than the letter, and boo
   assert.equal(site.sent('saveWithChild').length, 0);
 });
 
+test('books a letter that repeats its loading or final port as the POT, and as the POR of a direct sailing', async t => {
+  const through = transfer({ legs: [sailing({ to: 'HKHKG', voyage: '2703', etd: `${day(12)} 10:00`, eta: `${day(16)} 08:00` }),
+    sailing({ from: 'HKHKG', vessel: 'SITC MACAO', code: 'MCO', voyage: '2705', etd: `${day(17)} 12:00`, eta: `${day(20)} 09:00` })] });
+  const { site, assistant } = await start(t, { sailings: [sailing(), through] });
+  for (const [changes, repeated, modes, voyage] of [
+    [{ POT: 'SHANGHAI' }, ['CNSHA'], ['direct'], '2701N'],
+    [{ POT: 'SHANGHAI', 'Shipping Mode': 'DIRECT' }, ['CNSHA'], ['direct'], '2701N'],
+    [{ POT: 'LAEM CHABANG / SHANGHAI', POR: 'LAEM CHABANG' }, ['THLCH', 'CNSHA'], ['direct'], '2701N'],
+    [{ POT: 'LAEM CHABANG', 'Shipping Mode': 'TRANSFER' }, ['THLCH'], ['transfer'], '2703N'],
+  ]) {
+    const { materialId, route } = await assistant.readMaterials({ region: 'TH', customerText: letter(changes) });
+    assert.deepEqual([route.repeatedPorts.map(port => port.code), route.transitPort, route.transitPorts], [repeated, undefined, undefined]);
+    const found = await search(assistant, { mode: 'auto', customerText: '', materialId });
+    assert.deepEqual([found.queriedModes, found.sailings.map(row => row.voyage)], [modes, [voyage]]);
+    const prepared = await assistant.prepare({ id: found.sailings[0].id });
+    assert.deepEqual([prepared.booking.mode, prepared.pending, prepared.readyToSubmit], [modes[0], [], true]);
+    // The next file of the customer can repeat the same ports. Any other place of receipt is still a question.
+    if (modes[0] === 'direct') {
+      const supplement = 'POL: LAEM CHABANG\nPOR: LAEM CHABANG\nPOT: SHANGHAI\nPOD: SHANGHAI\nHS CODE: 950300';
+      const imported = await assistant.importMaterials({ id: prepared.id, region: 'TH', customerText: supplement });
+      assert.equal(imported.document.fields.hsCode, '950300');
+      await assert.rejects(assistant.importMaterials({ id: prepared.id, region: 'TH', customerText: supplement.replace('POR: LAEM CHABANG', 'POR: BANGKOK') }),
+        /接货地 POR/);
+    }
+  }
+  // Beside another port the letter does ask for a transfer, and its order needs a look.
+  const { materialId, route } = await assistant.readMaterials({ region: 'TH', customerText: letter({ POT: 'SHANGHAI / HONG KONG' }) });
+  assert.deepEqual([route.repeatedPorts, route.transitPorts.map(port => port.code)], [undefined, ['CNSHA', 'HKHKG']]);
+  await assert.rejects(search(assistant, { mode: 'auto', customerText: '', materialId }), /中转港不能与起运港或最终目的港重复/);
+  assert.equal(site.sent('saveWithChild').length, 0);
+});
+
 test('reports a transfer leg without a sailing and saves nothing', async t => {
   const first = sailing({ to: 'HKHKG', eta: `${day(14)} 08:00` });
   const later = sailing({ from: 'HKHKG', vessel: 'SITC MACAO', code: 'MCO', etd: `${day(16)} 12:00`, eta: `${day(20)} 09:00` });

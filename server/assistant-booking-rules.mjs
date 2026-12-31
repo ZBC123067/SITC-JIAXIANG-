@@ -4,6 +4,8 @@ import runtime from './vendor/sitc-materials/runtime.cjs';
 const portCode = /^[A-Z]{2}[A-Z0-9]{3}$/;
 const feederReceiptPorts = new Map([['SHT', 'THSHT'], ['TPT', 'THTPT'], ['LKB', 'THLKB']]);
 const text = value => typeof value === 'string' ? value.normalize('NFKC').trim() : '';
+// Some Thai services load the ocean vessel at a port of their own, whatever port the letter names.
+const loadingPort = (service, origin) => feederReceiptPorts.has(service) ? 'THLCH' : service === 'PAT' ? 'THBKK' : origin;
 
 export class AssistantQueryError extends Error {
   constructor(code, message, status = 400) {
@@ -55,7 +57,7 @@ export function planAssistantQuery(input = {}) {
   if (service === 'PAT' && (modeChoice === 'transfer' || transitPort)) {
     throw new AssistantQueryError('service-conflict', 'PAT 服务采用直达，请核对运输路径。');
   }
-  const origin = feederReceipt ? 'THLCH' : service === 'PAT' ? 'THBKK' : suppliedOrigin;
+  const origin = loadingPort(service, suppliedOrigin);
   if (!origin || !destination || origin === destination) {
     throw new AssistantQueryError('invalid-port', '请选择不同的 SITC 起运港和最终目的港。');
   }
@@ -83,6 +85,13 @@ export function planAssistantQuery(input = {}) {
     origin, destination, startDate, rangeWeeks, requestedEtd, requestedVessel: text(input.requestedVessel), vessel: text(input.vessel),
     mode, receiptPort, transitPort, steps,
   };
+}
+
+// Letters for direct sailings often repeat the final port, or the loading port, as the POT. As in booking assistant 0.8.49 that names
+// no transshipment, so nothing is returned. Any other port beside it still does.
+export function letterTransit({ fields = {}, routing = {} } = {}, { origin, destination, service } = {}) {
+  const pol = loadingPort(text(routing.service || service).toUpperCase(), origin || fields.pol);
+  return runtime.core.hasTransshipment({ fields: { pol, pod: destination || fields.pod }, routing }) ? routing.providedPOT : '';
 }
 
 const vesselKey = value => text(value).replace(/[\s./-]/g, '').toUpperCase();
