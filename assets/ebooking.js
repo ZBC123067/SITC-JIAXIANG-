@@ -130,6 +130,7 @@
     const value = copy[locale()][key] ?? copy.zh[key] ?? "";
     return typeof value === "function" ? value(...args) : value;
   };
+  const { statusName } = globalThis.SitcBookingQuery;
 
   const state = {
     accounts: [], selectedId: localStorage.getItem(storageKey) || "",
@@ -831,7 +832,7 @@
         if (booking.billNo && booking.billNo !== booking.bookingNo) number.append(element("small", "", `${t("billNo")} ${booking.billNo}`));
         const status = cell(t("status"), "");
         status.textContent = "";
-        status.append(element("span", `ebooking-status ${statusTone(booking.status)}`, booking.status || t("none")));
+        status.append(element("span", `ebooking-status ${statusTone(booking.status)}`, statusName(booking.status, locale()) || t("none")));
         cell(t("vesselVoyage"), [booking.vessel, booking.voyage].filter(Boolean).join(" "));
         cell(t("route"), [booking.pol, booking.pod, booking.del && booking.del !== booking.pod ? booking.del : ""].filter(Boolean).join(" → "));
         cell(t("etd"), booking.etd);
@@ -853,11 +854,12 @@
       byId("ebookingNext").disabled = pages != null ? page >= pages : bookings.length < pageSize;
     }
 
+    // Only a cancelled booking is crossed out. SITC also has states for an asked-for cancellation and for a cancelled split.
     function statusTone(status) {
-      const value = String(status || "").toUpperCase();
-      if (/CANCEL|取消/.test(value)) return "is-cancelled";
-      if (/LOCKED|COMPLETED|锁定/.test(value)) return "is-locked";
-      if (/ACCEPTED|CONFIRMED|确认/.test(value)) return "is-accepted";
+      const value = statusName(status, "en").toUpperCase();
+      if (/^(?:BOOKING )?CANCELL?ED$/.test(value)) return "is-cancelled";
+      if (/\bLOCKED|COMPLETED/.test(value)) return "is-locked";
+      if (/ACCEPTED|CONFIRMED/.test(value)) return "is-accepted";
       return "is-pending";
     }
 
@@ -939,7 +941,7 @@
       const body = byId("ebookingDetailBody");
       body.replaceChildren(...[
         group(t("basic"), definitionList([
-          [t("bookingNo"), detail.bookingNo], [t("billNo"), detail.billNo], [t("status"), detail.status],
+          [t("bookingNo"), detail.bookingNo], [t("billNo"), detail.billNo], [t("status"), statusName(detail.status, locale())],
           [t("transshipment"), detail.transshipment ? t("yes") : t("no")],
           [t("specialCargo"), (detail.specialCargo || []).join("、")],
           [t("serviceContract"), s.serviceContract], [t("freeTime"), s.freeTime],

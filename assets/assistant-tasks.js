@@ -86,7 +86,7 @@
         heading.textContent = task.title;
         const caption = document.createElement('small');
         caption.textContent = [[route.origin?.code || '—', route.destination?.code || '—'].join(' → '),
-          route.etd || route.etdRaw, route.vessel, submissionId && t('已尝试保存，请核对回执', 'Save attempted. Check receipt.')].filter(Boolean).join(' · ');
+          route.etd || route.etdRaw, route.vessel, submissionId && t('已尝试提交，请核对回执', 'Submission attempted. Check receipt.')].filter(Boolean).join(' · ');
         summary.append(heading, caption);
         for (const file of task.originals || []) {
           const download = button(t('下载原件 ', 'Download original ') + file.name, () => perform(async () => {

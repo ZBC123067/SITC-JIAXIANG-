@@ -14,7 +14,9 @@ import materialRuntime from './vendor/sitc-materials/runtime.cjs';
 import { sitcEquipmentType, sitcPackageCode } from './package-types.mjs';
 import { lockedRecord, verifiedVoyageRecords, voyageQuery } from './sitc-booking.mjs';
 import { editCargo, editGeneralField, normalizeUNs, reviewCargo, reviewCatalog, reviewIssues, saveEvidence } from './assistant-cargo.mjs';
+import '../assets/booking-query.js';
 
+const { statusName } = globalThis.SitcBookingQuery;
 const origin = 'https://ebusiness.sitcline.com';
 const listURL = `${origin}/#/bookingSpace/bookingSpaceList`;
 const myBookingsURL = origin + '/#/bookingSpace/bookingSpaceMy';
@@ -408,7 +410,7 @@ function checkedBooking(selection, route) {
 // before confirming.
 function dateWarnings({ legs = [], headerArrival: header } = {}) {
   return [...(header ? [`SITC 表头的 ${header.port} 抵港日为 ${header.date}，与航段的 ${header.leg} 不一致。` +
-    '表头日期由 SITC 锁定，会随本票保存。实际抵港日请看中转航段。'] : []),
+    '表头日期由 SITC 锁定，会随本票提交。实际抵港日请看中转航段。'] : []),
   ...legs.flatMap(({ from, to, etd, eta }, index) => {
     const arrived = legs[index - 1]?.eta, problem = etd && eta && eta < etd ? `抵港日 ${eta} 早于开航日 ${etd}`
       : etd && arrived && etd < arrived ? `开航日 ${etd} 早于前一程抵港日 ${arrived}` : '';
@@ -425,11 +427,11 @@ function cargoToFind({ document: { fields = {}, containers = [] }, route }) {
 }
 
 function sameCargoText({ ok, bookings = [], compared, unread } = {}) {
-  if (ok !== true) return '暂时无法读取「我的订舱」，未能核对是否已有货物资料相同的订舱，保存前请先查看「我的订舱」。';
+  if (ok !== true) return '暂时无法读取「我的订舱」，未能核对是否已有货物资料相同的订舱，提交前请先查看「我的订舱」。';
   const partly = unread ? `同航线、同箱量的订舱较多，只比对了最近创建的 ${compared} 票` : '';
   if (!bookings.length) return partly && `「我的订舱」中${partly}，未见货物资料相同的订舱。`;
   const rows = bookings.slice(0, 3).map(({ vessel, voyage, etd, createdAt, status, bookingNo, otherCommodity }) => [
-    clean(`${vessel} ${voyage}`, 80), etd && `${readDay(etd)} 开航`, `${readDay(createdAt)} 创建`, status && `状态 ${clean(status, 40)}`,
+    clean(`${vessel} ${voyage}`, 80), etd && `${readDay(etd)} 开航`, `${readDay(createdAt)} 创建`, status && `状态 ${statusName(clean(status, 40), 'zh')}`,
     bookingNo && `订舱号 ${clean(bookingNo, 40)}`, otherCommodity && '货描不同'].filter(Boolean).join('，'));
   const alike = [bookings.some(row => !row.otherCommodity) && '相同', bookings.some(row => row.otherCommodity) && '相近'].filter(Boolean).join('或');
   const latest = bookings.length > rows.length ? `，以下为最近创建的 ${rows.length} 票` : '';

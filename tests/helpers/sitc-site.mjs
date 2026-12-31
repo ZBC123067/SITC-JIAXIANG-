@@ -1,5 +1,5 @@
 // SITC's e-booking endpoints as this project calls them, answered from memory. No test reaches SITC itself.
-import { chinaDay } from '../../server/lib/china-day.mjs';
+import { chinaDay, chinaTime } from '../../server/lib/china-day.mjs';
 import * as lists from './sitc-lists.mjs';
 
 const origin = 'https://ebusiness.sitcline.com';
@@ -128,8 +128,7 @@ export function createSitcSite({ sailings = [sailing()], replies = {}, loginId =
   // Stores a booking the way a save does, and returns what SITC answers to it. A leg without an arrival gets the one of the booking.
   site.keep = sent => {
     const form = { ...sent, webBkRoutingComs: sent.webBkRoutingComs.map(leg => ({ ...leg, eta: leg.eta || sent.eta })) };
-    const id = String(1234567890123456700n + BigInt(++serial)), now = new Date(), two = value => String(value).padStart(2, '0');
-    const createTime = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}:${two(now.getMinutes())}:00`;
+    const id = String(1234567890123456700n + BigInt(++serial)), createTime = `${chinaTime()}:00`;
     const bkNo = form.status === 10 ? '' : `EGBK270100${serial}`;
     bookings.set(id, { id, bkNo, blNo: '', status: form.status, remark: form.remark, form, createTime });
     return { bookingHeadWebComId: id, bkNo };

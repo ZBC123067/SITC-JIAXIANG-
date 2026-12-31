@@ -479,6 +479,9 @@ try {
   await click("#liveSubmit");
   await visible("#liveResult .live-leg");
   assert.deepEqual(asked, ["SHANGHAI", "SHANGHAI"]);
+  // The exported file says when SITC was asked, on the clock in China.
+  const [[title]] = (await xlsx("#liveExport"))[0].rows;
+  assert.ok(Math.abs(Date.parse(title.split(" · Updated ")[1]?.replace(" ", "T") + "+08:00") - Date.now()) < 120000, title);
   await $("#liveDestination").fill("JPNGO");
   await click("#liveSubmit");
   await waitText("#liveInfo", "SITC 要求人工验证，请先到官网查询。本站约 10 分钟后恢复查询。");

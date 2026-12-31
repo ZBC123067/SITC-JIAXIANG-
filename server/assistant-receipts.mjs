@@ -139,7 +139,7 @@ export function receiptResult(saved, id = saved?.id, { summary = false } = {}) {
   const { proof, ...output } = saved;
   if (output.status === 'attempting') {
     output.status = 'pending-verification';
-    output.message = 'SITC 保存结果待核对。请在「网上订舱 → 我的订舱」核实，避免重复建单。';
+    output.message = 'SITC 提交结果待核对。请在「网上订舱 → 我的订舱」核实，避免重复建单。';
   }
   if (!proof) return { ...output, id };
   const history = [...(proof.operator?.receipts || []), ...(proof.receipts || [])];

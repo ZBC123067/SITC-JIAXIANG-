@@ -116,12 +116,16 @@ try {
   await choose('SITC SHUNDE 2701N');
   assert.deepEqual([await get('Review-shipper').inputValue(), await get('Review-grossWeight').inputValue()], ['ACME EXPORT CO LTD', '12000']);
   assert.equal(await get('AssistantSubmit').isDisabled(), true);
+  // SITC's notice about the lane does not stand in the way of the booking, so the title calls nothing missing.
+  assert.deepEqual([await get('AssistantBannerTitle').textContent(), await get('AssistantSubmit').textContent()],
+    ['订舱资料已齐，另有 1 项提示请核对', '提交订舱']);
   assert.equal(await page.locator('.assistant-question, .assistant-unused').count(), 0);
   await capture('sitc-api-review');
   assert.equal(site.sent('saveWithChild').length, 0);
   await get('AssistantConfirm').check();
   await get('AssistantSubmit').click();
   await get('AssistantReceipt').getByText('EGBK2701001').first().waitFor();
+  assert.match(await get('AssistantReceipt').innerText(), /官网状态\s+申请(?!\S)/);
   await capture('sitc-api-receipt');
   assert.equal(site.sent('saveWithChild').length, 1);
   await byId('closeOfficialBooking').click();
@@ -136,7 +140,8 @@ try {
   await search(letter({ Commodity: 'PAPER BOXES' }));
   await choose('SITC SHUNDE 2703N');
   await get('AssistantPending').getByText(new RegExp('^「我的订舱」已有 1 票货物资料相近的订舱，请核对是否同一票：' +
-    `SITC SHUNDE 2701N，${day(10)} 开航，.+，状态 APPLYING，订舱号 EGBK2701001，货描不同。$`)).waitFor();
+    `SITC SHUNDE 2701N，${day(10)} 开航，.+，状态 申请，订舱号 EGBK2701001，货描不同。$`)).waitFor();
+  assert.equal(await get('AssistantBannerTitle').textContent(), '订舱资料已齐，另有 2 项提示请核对');
   await capture('sitc-api-same-cargo');
   await get('AssistantConfirm').check();
   await get('AssistantSubmit').click();
@@ -210,6 +215,7 @@ try {
   await search(letter({ Commodity: 'TEAK CHAIRS', 'Gross Weight': '18.000 KGS' }) + '\nGross Weight: 20000\n\nVolume: 2x40HC\nContract No: TS-DEMO-1\nTELEX RELEASE');
   await choose('SITC SHUNDE 2703N');
   const notes = page.locator('.assistant-question'), listed = get('AssistantPending').locator('.assistant-choice');
+  assert.match(await get('AssistantBannerTitle').textContent(), /^\d 项需要补全或核对$/);
   assert.deepEqual([await notes.count(), await listed.count()], [2, 2]);
   const doubts = /总毛重 KG：原文「18\.000 KGS」可能是 18000，也可能是 18。.*来源冲突：18\.000 KGS \/ 20000/;
   assert.match(await notes.first().innerText(), doubts);

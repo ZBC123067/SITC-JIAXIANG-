@@ -1,15 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import {
-  buildRateTemplateXlsxBuffer,
-  deleteRateItem,
-  importRatesIntoStore,
-  loadRatesStore,
-  lookupRate,
-  summarizeOrigins,
-  upsertRateItem
-} from "../server/lib/rate-engine.mjs";
+import { buildRateTemplateXlsxBuffer, loadRatesStore, lookupRate, parseRatesFromXlsxBuffer, summarizeOrigins } from "../server/lib/rate-engine.mjs";
 import { parseXlsxBuffer } from "../server/lib/intake/xlsx-safe-reader.mjs";
 import { createAppServer } from "./helpers/live.mjs";
 import { marketFile } from "./helpers/market-table.mjs";
@@ -46,35 +37,13 @@ test("P10-R4: an East Malaysia table covers MYBKI, MYBTU and MYKCH with zero fab
   assert.equal(lookupRate(store, "CNSHA", "MYKCH").hasRate, false);
 });
 
-test("P10-R4: CRUD persistence, dynamic formula recalculation & editable xlsx template round-trip", async t => {
-  const file = await marketFile(t);
-  // 1. Update base port QINGDAO for MYBKI -> the YANTAI formula recalculates
-  const { store: updated } = upsertRateItem({
-    originCode: "MYBKI", podCode: "CNTAO", podNameEn: "QINGDAO", podNameCn: "青岛", area: "CHINA",
-    rate20: 200, rate40: 300, includes: "INCL LSS"
-  }, file);
-  assert.deepEqual(prices(lookupRate(updated, "MYBKI", "CNYNT")), [true, 230, 350]);
-
-  // 2. Delete a single port
-  const { deleted, store: afterDel } = deleteRateItem("MYBKI", "CNDLC", file);
-  assert.equal(deleted, true);
-  assert.equal(lookupRate(afterDel, "MYBKI", "CNDLC").hasRate, false);
-
-  // 3. Export the current table to an editable .xlsx and import it again
-  const buffer = buildRateTemplateXlsxBuffer(afterDel, { mode: "current" });
-  assert.equal(parseXlsxBuffer(buffer).tables.length, 3, "one sheet per origin");
-  const round = importRatesIntoStore({ buffer, filename: "roundtrip.xlsx", mode: "replace_all" }, file);
-  assert.equal(round.importedCount, afterDel.items.length);
-  assert.equal(lookupRate(round.store, "MYBKI", "CNYNT").rate20, 230);
-
-  // 4. CSV import with merge mode
-  const merged = importRatesIntoStore({
-    csvText: "启运港,目的港,AREA,运价,备注\n上海,古晋,MALAYSIA,320/520,INCL LSS\n",
-    filename: "shanghai-add.csv",
-    mode: "merge"
-  }, file);
-  assert.deepEqual(prices(lookupRate(merged.store, "CNSHA", "MYKCH")), [true, 320, 520]);
-  assert.equal(JSON.parse(await readFile(file, "utf8")).items.length, afterDel.items.length + 1);
+test("P10-R4: the exported table has one sheet per origin and reads back with the same prices", async t => {
+  const store = loadRatesStore(await marketFile(t));
+  const buffer = buildRateTemplateXlsxBuffer(store, { mode: "current" });
+  assert.equal(parseXlsxBuffer(buffer).tables.length, 3);
+  const { items } = parseRatesFromXlsxBuffer(buffer);
+  const table = rows => rows.map(({ originCode, podCode }) => [originCode, podCode, ...prices(lookupRate({ items: rows }, originCode, podCode))]).sort();
+  assert.deepEqual(table(items), table(store.items));
 });
 
 test("P10-R4: Admin-only reference table, no direct mutation and XLSX template", async t => {

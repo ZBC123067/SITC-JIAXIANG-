@@ -87,7 +87,7 @@ export function createAssistantTasks({ directory, key, loginId } = {}) {
     },
     async get(region, materialId) {
       const item = find(await load(), region, materialId);
-      if (item.submissionId) throw invalid('这票已有保存或提交尝试，请先查看本票回执，勿重复订舱。', 'assistant-task-locked');
+      if (item.submissionId) throw invalid('这票已尝试提交，请先查看本票回执，勿重复订舱。', 'assistant-task-locked');
       return structuredClone(item);
     },
     async add(region, items, title) {

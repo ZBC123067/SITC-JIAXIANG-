@@ -13,12 +13,30 @@
     en: ['Origin port', 'Destination port', 'Search start date', 'Transshipment', 'Vessel / voyage'],
   };
 
+  // The states of a booking in SITC's own words. WAITING has no Chinese name there. SUBMITTED is ours, for a booking that SITC
+  // took without naming its state.
+  const bookingStates = [
+    ['PENDING', '等待订舱'], ['ACCEPTED', '确认订舱'], ['CANCELED', '取消订舱'], ['BKG LOCKED', '锁定'], ['BKG UNLOCKED', '解锁'],
+    ['M/F COMPLETED', '完船确认'], ['FRT COMPLETED', '费用确认'], ['CHANGING', '修改申请'], ['CANCELING', '取消申请'], ['DRAFT', '草稿'],
+    ['APPLYING', '申请'], ['M/F LOCKED', '结算部锁船'], ['S/I APPLYING', '补录申请'], ['S/I DRAFT', '补录草稿'],
+    ['SPLIT COMBINE APPLYING', '拆并单申请'], ['SPLIT COMBINE CANCEL', '拆并单取消'], ['SUB REPORT APPLYING', '分报分出申请'],
+    ['SUB REPORT CANCEL', '分报分出取消'], ['SPLIT APPLYING', '拆单申请'], ['SPLIT CANCEL APPLYING', '拆单取消申请'],
+    ['COMBINE APPLYING', '并单申请'], ['COMBINE CANCEL APPLYING', '并单取消申请'], ['SUBMITTED', '已提交'],
+  ];
+
   function text(value) {
     return String(value ?? '').trim();
   }
 
   function language(locale) {
     return text(locale).toLowerCase().startsWith('en') ? 'en' : 'zh';
+  }
+
+  // For showing only. Records keep the word SITC answered with, and a word that is not listed is shown as it came.
+  function statusName(status, locale) {
+    const word = text(status);
+    const state = bookingStates.find(names => names.includes(word.toUpperCase()));
+    return state ? state[language(locale) === 'zh' ? 1 : 0] : word;
   }
 
   function searchPorts(value) {
@@ -154,6 +172,6 @@
   }
 
   root.SitcBookingQuery = Object.freeze({
-    PORTAL_URL, searchPorts, portLabel, normalizeQuery, queryIssues, formatQuery, portalUrl, voyageUrl,
+    PORTAL_URL, statusName, searchPorts, portLabel, normalizeQuery, queryIssues, formatQuery, portalUrl, voyageUrl,
   });
 })(globalThis);

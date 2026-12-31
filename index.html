@@ -1871,7 +1871,7 @@
                       <legend data-review-text="taskFilter">处理状态</legend>
                       <label><input type="radio" name="task-filter" value="all" checked><span data-review-text="taskAll">全部</span></label>
                       <label><input type="radio" name="task-filter" value="open"><span data-review-text="taskOpen">待处理</span></label>
-                      <label><input type="radio" name="task-filter" value="saved"><span data-review-text="taskSaved">已尝试保存</span></label>
+                      <label><input type="radio" name="task-filter" value="saved"><span data-review-text="taskSaved">已尝试提交</span></label>
                     </fieldset>
                   </div>
                   <p id="officialTaskMatches" class="official-field-help" role="status" hidden></p>
@@ -2061,7 +2061,7 @@
           <button type="button" class="booking-secondary" id="officialBookingCancel" data-booking-copy="cancel">取消</button>
           <button type="button" class="booking-secondary" id="copyOfficialConditions" data-booking-copy="copy">复制查询条件</button>
           <button type="submit" class="booking-submit" id="openOfficialPortal" data-booking-copy="continue">查官网舱位</button>
-          <button type="button" class="booking-submit" id="officialAssistantSubmit" data-review-text="submit" disabled hidden>保存并提交</button>
+          <button type="button" class="booking-submit" id="officialAssistantSubmit" data-review-text="submit" disabled hidden>提交订舱</button>
         </footer>
       </form>
     </dialog>
@@ -2269,20 +2269,20 @@
   <script src="./assets/map-place-labels.js?v=2"></script>
   <script src="./assets/vendor/sitc-booking-ports/sitc-ports-data.js"></script>
   <script src="./assets/vendor/sitc-booking-ports/sitc-ports.js"></script>
-  <script src="./assets/booking-query.js?v=2"></script>
+  <script src="./assets/booking-query.js?v=3"></script>
   <script src="./assets/sitc-booking-clipboard.js?v=3"></script>
-  <script src="./assets/assistant-backup.js?v=2"></script>
+  <script src="./assets/assistant-backup.js?v=3"></script>
   <script src="./assets/assistant-ai.js?v=1"></script>
-  <script src="./assets/assistant-tasks.js?v=2"></script>
-  <script src="./assets/assistant-manual-receipt.js?v=3"></script>
-  <script src="./assets/assistant-receipts.js?v=3"></script>
+  <script src="./assets/assistant-tasks.js?v=3"></script>
+  <script src="./assets/assistant-manual-receipt.js?v=4"></script>
+  <script src="./assets/assistant-receipts.js?v=4"></script>
   <script src="./assets/assistant-fields.js?v=3"></script>
   <script src="./assets/vendor/sitc-thai-dg.js?v=1"></script>
   <script src="./assets/assistant-cargo.js?v=1"></script>
   <script src="./assets/assistant-attachments.js?v=1"></script>
-  <script src="./assets/assistant-review.js?v=15"></script>
+  <script src="./assets/assistant-review.js?v=16"></script>
   <script src="./assets/ebooking-registration.js?v=2"></script>
-  <script src="./assets/ebooking.js?v=19"></script>
+  <script src="./assets/ebooking.js?v=20"></script>
   <script src="./assets/local-test-data.js?v=1"></script>
   <script src="./assets/rate-engine.js?v=3"></script>
   <script src="./assets/rate-display.js?v=4"></script>
@@ -3935,6 +3935,7 @@ ${pricing||t("noRate")}
       // Only the local preview signs in to SITC and books so far. Other servers answer 404.
       if(response.status===404||payload?.code==="ebooking-unavailable"){
         document.documentElement.dataset.booking="none";
+        onlineBooking?.refresh();
         throw new Error(t("signInUnavailable"));
       }
       if(!payload)throw new Error(t("signInUnavailable"));
@@ -4346,7 +4347,9 @@ ${pricing||t("noRate")}
         return data.session?.access_token;
       },
       getView(){
-        return {active:state.view==="schedule",locale:state.lang};
+        // Without booking the sailing card keeps no room for its button and closes with the details.
+        const booking=document.documentElement.dataset.booking!=="none";
+        return {active:booking&&state.view==="schedule",locale:state.lang};
       }
     });
     $("departureDate").value=SitcRates.chinaDay();

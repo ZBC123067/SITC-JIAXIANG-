@@ -196,7 +196,7 @@ test("P10-R3.1 Work Package H: Batch queue isolates found/not_found/error, retri
 });
 
 test("P10-R3.1 Work Package H4: Genuine 3-sheet .xlsx export matches TRACKING LIST - TGL 13-col multi-leg format and neutralizes formula injection", async () => {
-  const filename = buildTrackingExportFilename(new Date("2026-12-15T09:30:00"));
+  const filename = buildTrackingExportFilename(new Date("2026-12-15T09:30:00+08:00"));
   assert.equal(filename, "TRACKING_LIST_SITC_15.12.2026_0930.xlsx");
 
   assert.equal(sanitizeSpreadsheetText("=SUM(A1:A2)"), "'=SUM(A1:A2)");
@@ -334,7 +334,7 @@ test("P10-R3.1 Work Package H4: Genuine 3-sheet .xlsx export matches TRACKING LI
 });
 
 test("P10-R3.2 Customer Schedule .xlsx Exporter matches samsung Direct/1-TS/2-TS grouped template", async () => {
-  const fname = buildScheduleExportFilename("MYKCH", "CNSHA", new Date("2026-12-15T12:00:00"));
+  const fname = buildScheduleExportFilename("MYKCH", "CNSHA", new Date("2026-12-15T12:00:00+08:00"));
   assert.equal(fname, "SITC_Schedule_MYKCH_CNSHA_20261215.xlsx");
 
   const buf = buildScheduleXlsxBuffer({

@@ -209,8 +209,8 @@ export async function prepareFirstLeg(state, request, kit, lookups) {
     selectedFirstLeg: route, ports: { pol: route.polCode, por: porCode, pod: route.podCode, del: delCode } }, kit, lookups);
   if (skipped) throw new Error(skipped.message);
   if (path.some((port, index) => port !== expected[index])) throw new Error(wrongSelection);
-  if (draft.form.por !== porCode) throw new Error(`SITC 首程表单的接货地 POR 与 ${porCode} 不一致，未保存或提交。`);
-  if (draft.form.del !== delCode) throw new Error(`SITC 无法将首程表单的最终交货地设为 ${delCode}，未保存或提交。`);
+  if (draft.form.por !== porCode) throw new Error(`SITC 首程表单的接货地 POR 与 ${porCode} 不一致，未提交。`);
+  if (draft.form.del !== delCode) throw new Error(`SITC 无法将首程表单的最终交货地设为 ${delCode}，未提交。`);
   const context = formContext(draft, kit);
   draft.itinerary = { key, path, legs: verifyLegs({ path, transferVessel: route.vessel }, context, kit) };
   Object.assign(state, draft);

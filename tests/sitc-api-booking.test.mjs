@@ -197,7 +197,7 @@ test('books dangerous goods that only a remark mentions as dangerous goods', asy
 test('never repeats a save that SITC may have received', async t => {
   const outcomes = {
     // SITC turned the booking down and lists nothing new, so it can be corrected and sent again.
-    refused: { reply: site => site.refuse('舱位已满'), status: 'blocked', pending: /SITC 未接受本次保存：舱位已满/ },
+    refused: { reply: site => site.refuse('舱位已满'), status: 'blocked', pending: /SITC 未接受本次提交：舱位已满/ },
     // The answer was lost, but the booking is there.
     lost: { reply: (site, body) => { site.keep(body); throw new TypeError('fetch failed'); }, status: 'submitted' },
     // SITC says that it saved the booking, but not under which number.
@@ -383,7 +383,7 @@ const sameCargo = '「我的订舱」已有 1 票货物资料相同的订舱，�
 test('names a booking at SITC with the same cargo and leaves the decision to the person', async t => {
   const form = await bookedElsewhere(t), { site, assistant } = await start(t);
   const { bookingHeadWebComId, bkNo } = site.keep(form), created = site.bookings.get(bookingHeadWebComId).createTime.slice(0, 10);
-  const notice = `${sameCargo}SITC HAIPHONG 2647N，${day(4)} 开航，${created} 创建，状态 ACCEPTED，订舱号 ${bkNo}。`;
+  const notice = `${sameCargo}SITC HAIPHONG 2647N，${day(4)} 开航，${created} 创建，状态 确认订舱，订舱号 ${bkNo}。`;
   const { id, ...prepared } = await prepare(assistant);
   assert.deepEqual([prepared.warnings[0], prepared.pending, prepared.readyToSubmit], [notice, [], true]);
   assert.deepEqual([cargoLookups(site).length, cargoLookups(site)[0].body.pol, cargoLookups(site)[0].body.createdFrom],
@@ -425,7 +425,7 @@ test('compares what both bookings say about the cargo', async t => {
   // Only a cancelled booking is gone. SITC also has states for a cancelled split or an asked-for cancellation.
   site.bookings.clear();
   const shown = async () => (await assistant.review({ id })).warnings[0];
-  for (const [status, name] of [[9, 'CANCELING'], [10, 'DRAFT'], [13, 'S/I APPLYING'], [16, 'SPLIT COMBINE CANCEL']]) {
+  for (const [status, name] of [[9, '取消申请'], [10, '草稿'], [13, '补录申请'], [16, '拆并单取消']]) {
     const { bookingHeadWebComId } = site.keep({ ...form, status });
     assert.ok((await shown()).includes(`，状态 ${name}`));
     site.bookings.delete(bookingHeadWebComId);
@@ -463,7 +463,7 @@ test('compares what both bookings say about the cargo', async t => {
 
 test('says when 我的订舱 could not be compared, or only in part', async t => {
   const form = await bookedElsewhere(t), { site, assistant } = await start(t);
-  const unread = '暂时无法读取「我的订舱」，未能核对是否已有货物资料相同的订舱，保存前请先查看「我的订舱」。';
+  const unread = '暂时无法读取「我的订舱」，未能核对是否已有货物资料相同的订舱，提交前请先查看「我的订舱」。';
   site.replies.searhBookingHeadWebComHistory = () => site.refuse('系统繁忙');
   const { id, ...prepared } = await prepare(assistant);
   assert.deepEqual([prepared.warnings[0], prepared.pending, prepared.readyToSubmit], [unread, [], true]);
@@ -617,6 +617,8 @@ test('uploads the MSDS once and saves it with the dangerous goods of the booking
     row.casNo1, row.casNo2, row.casNo3, row.flashPoint, row.rateBase, row.isPolutionFlag, row.limitQuantity],
   [1, '0003', '1263', '3', 'III', 'DRUM', '64', '17', '5', 25, 'C', 0, 0]);
   assert.deepEqual(form.webBkImoComFiles.map(({ fileKey, fileName }) => [fileKey, fileName]), [['file-1', 'MSDS.pdf']]);
+  // SITC's page writes the clock of a computer in China.
+  assert.ok(Math.abs(Date.parse(form.webBkImoComFiles[0].createdDtmLoc.replace(' ', 'T') + '+08:00') - Date.now()) < 60000);
   assert.deepEqual(form.webBkCargoComs[0].webBkImoComs, form.webBkImoComs);
 });
 
@@ -643,7 +645,7 @@ test('keeps the dates of SITC’s domestic feeder, or estimates them behind Xiam
 
 // SITC's page never moves the arrival date of its header, and it saves the booking all the same.
 const headerNotice = (port, header, arrival) => `SITC 表头的 ${port} 抵港日为 ${header}，与航段的 ${arrival} 不一致。` +
-  '表头日期由 SITC 锁定，会随本票保存。实际抵港日请看中转航段。';
+  '表头日期由 SITC 锁定，会随本票提交。实际抵港日请看中转航段。';
 
 test('books the onward legs behind an Indonesian first leg and names the arrival that SITC keeps in the header', async t => {
   const onward = [sailing({ from: 'CNSHA', to: 'CNXMN', vessel: 'SITC EAST', code: 'EST', voyage: '2705', leg: 'S', etd: `${day(19)} 12:00`,

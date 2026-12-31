@@ -18,7 +18,7 @@
   const copies = {
     zh: {
       taskSearch: "搜索资料名称、文件、港口或船名航次", taskFilter: "处理状态", taskAll: "全部", taskOpen: "待处理",
-      taskSaved: "已尝试保存", taskStage: "将本票加入任务",
+      taskSaved: "已尝试提交", taskStage: "将本票加入任务",
       repeatConfirm: "已核对原回执，客户明确要求使用相同资料另订一票。",
       repeatNotice: number => "同一航次已有相同资料的订舱 " + number + "。如需另订，请单独确认。",
       duplicateNotice: number => "同一航次的相同资料已有结果待核对的提交 " + number + "。请先到「我的订舱」核实，勿重复提交。",
@@ -46,13 +46,14 @@
       customerText: "粘贴客户资料",
       readBusy: "正在解析客户资料…", readDone: "资料已解析。",
       addMaterial: "补充客户资料", addMaterialHint: "选择或粘贴后自动解析，并填入当前 SITC 订舱表单。", save: "保存修改并填入官网", check: "复核官网必填项",
-      confirm: "我已核对航次及资料，确认提交至 SITC。", submit: "保存并提交",
+      confirm: "我已核对航次及资料，确认提交至 SITC。", submit: "提交订舱",
       receiptCheck: "核对提交回执", remove: "删除", fileFormat: "请选择 Excel、Word、PDF 或 TXT 资料。",
       fileLimit: "资料合计最多 25 MB，请移除较大的文件后重试。", readFailed: "无法读取该文件，请重新选择。",
       fileCount: "一次最多导入 4 个资料文件。",
       importBusy: "正在解析资料并填入 SITC 官网表单…",
       saveBusy: "正在把修改填入 SITC 官网表单…", reviewBusy: "正在核对官网表单和必填项…",
-      readyTitle: "订舱资料已齐", missingTitle: count => `${count} 项需要补全或核对`, emptyTitle: "导入客户资料",
+      readyTitle: "订舱资料已齐", notesTitle: count => `订舱资料已齐，另有 ${count} 项提示请核对`,
+      missingTitle: count => `${count} 项需要补全或核对`, emptyTitle: "导入客户资料",
       submitBusy: "正在向 SITC 提交订舱，请等待官网回执…", submitted: "SITC 已接收订舱申请。",
       uncertain: "SITC 提交结果待核对。请先在本站「网上订舱 → 我的订舱」核对本票，避免重复提交。",
       fieldMissing: label => `${label}未提供`,
@@ -68,7 +69,7 @@
     },
     en: {
       taskSearch: "Search tasks, files, ports or sailings", taskFilter: "Task status", taskAll: "All", taskOpen: "Open",
-      taskSaved: "Save attempted", taskStage: "Add this booking to tasks",
+      taskSaved: "Submission attempted", taskStage: "Add this booking to tasks",
       repeatConfirm: "I checked the previous receipt and the customer explicitly requested another booking with these details.",
       repeatNotice: number => "An identical booking already exists for this sailing (" + number + "). Confirm an additional booking separately.",
       duplicateNotice: number => "An unverified submission already exists for this sailing " + number + ". Check My bookings before proceeding.",
@@ -96,13 +97,14 @@
       customerText: "Paste customer details",
       readBusy: "Reading the customer details…", readDone: "Customer details read.",
       addMaterial: "Add customer details", addMaterialHint: "Files or pasted text are read at once and filled into the current SITC booking form.", save: "Save changes to SITC", check: "Check required fields",
-      confirm: "I have reviewed the voyage and details and confirm submission to SITC.", submit: "Save and submit",
+      confirm: "I have reviewed the voyage and details and confirm submission to SITC.", submit: "Submit booking",
       receiptCheck: "Check receipt", remove: "Remove", fileFormat: "Choose an Excel, Word, PDF or TXT file.",
       fileLimit: "Files can total up to 25 MB. Remove larger files and try again.", readFailed: "Unable to read this file. Please select it again.",
       fileCount: "Choose up to 4 files at a time.",
       importBusy: "Reading the customer details and filling the SITC form…",
       saveBusy: "Filling your changes into the SITC form…", reviewBusy: "Checking the SITC form and required fields…",
-      readyTitle: "Booking details complete", missingTitle: count => `${count} item${count === 1 ? "" : "s"} to complete or check`, emptyTitle: "Import customer details",
+      readyTitle: "Booking details complete", notesTitle: count => `Booking details complete, ${count} note${count === 1 ? "" : "s"} to check`,
+      missingTitle: count => `${count} item${count === 1 ? "" : "s"} to complete or check`, emptyTitle: "Import customer details",
       submitBusy: "Submitting to SITC and waiting for its receipt…", submitted: "SITC received the booking application.",
       uncertain: "Submission is pending verification. Check this booking under e-booking → My bookings before attempting another submission.",
       fieldMissing: label => `${label} is missing`,
@@ -575,7 +577,7 @@
       el("CopyStatus").textContent = "";
       const state = ready ? "ready" : items.length ? "missing" : "empty";
       banner.dataset.state = state;
-      el("BannerTitle").textContent = items.length ? t("missingTitle", items.length)
+      el("BannerTitle").textContent = items.length ? t(ready ? "notesTitle" : "missingTitle", items.length)
         : ready ? t("readyTitle") : edited ? t("editedTitle") : t("emptyTitle");
     }
     el("CopyPending").addEventListener("click", async () => {
@@ -671,7 +673,7 @@
         const dt = document.createElement("dt");
         const dd = document.createElement("dd");
         dt.textContent = t(key);
-        dd.textContent = value;
+        dd.textContent = key === "status" ? globalThis.SitcBookingQuery.statusName(value, locale) : value;
         receipt.append(dt, dd);
       }
       receipt.hidden = !receipt.children.length;

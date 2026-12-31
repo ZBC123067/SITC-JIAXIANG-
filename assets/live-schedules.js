@@ -371,7 +371,7 @@ export function mountSchedules(ctx) {
         ...row, legs: legs.map(({ sea_points, sea_segments, sea_land_audit, ...leg }) => leg)
       }));
       await request("export/schedules-xlsx", {
-        body: { origin, destination, dateFrom, dateTo, schedules },
+        body: { origin, destination, dateFrom, dateTo, schedules, fetchedAt: response.queried_at },
         download: `SITC_${origin}_${destination}_${dateFrom}.xlsx`
       });
     } catch (error) { notice(info, message(error), true); }

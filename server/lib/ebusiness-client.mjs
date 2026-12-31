@@ -1,20 +1,6 @@
+import { chinaDay } from "./china-day.mjs";
+
 const DEFAULT_EBUS_BASE_URL = "https://ebusiness.sitcline.com/api";
-
-function pad2(n) {
-  return String(Math.trunc(n)).padStart(2, "0");
-}
-
-/**
- * Format Date or ISO date string into SITC ebusiness getSmiRateList format: YYYY-MM-DD-HH-mm-ss
- */
-export function formatEbusRateDateTime(input, endOfDay = false) {
-  const d = input instanceof Date ? input : new Date(input);
-  if (Number.isNaN(d.getTime())) return null;
-  const hh = endOfDay ? "23" : "00";
-  const mm = endOfDay ? "59" : "00";
-  const ss = endOfDay ? "59" : "00";
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}-${hh}-${mm}-${ss}`;
-}
 
 export function cleanText(v) {
   if (v === null || v === undefined) return null;
@@ -34,6 +20,8 @@ export function parseEbusDateTimeMs(val) {
   } else if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(norm)) {
     norm = norm.replace(" ", "T");
   }
+  // SITC gives the port's clock without a time zone. Most of its ports are within an hour of China time.
+  if (/T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(norm)) norm += "+08:00";
   const ms = Date.parse(norm);
   return Number.isFinite(ms) ? ms : null;
 }
@@ -269,8 +257,7 @@ export function createEbusinessClient({
   fetchImpl = globalThis.fetch,
   timeoutMs = 15_000,
   cacheTtlMs = 10 * 60 * 1000,
-  vesselListTtlMs = 12 * 3600 * 1000,
-  batchConcurrency = 3
+  vesselListTtlMs = 12 * 3600 * 1000
 } = {}) {
   const cleanBase = baseUrl.replace(/\/+$/, "");
   const cache = new Map();
@@ -412,13 +399,10 @@ export function createEbusinessClient({
       throw new Error("请提供船名 (vesselName) 或船舶代码 (vesselCode)");
     }
 
-    const now = new Date();
-    const fromD = dateFrom ? new Date(`${String(dateFrom).slice(0, 10)}T00:00:00`) : new Date(now.getTime() - 21 * 86_400_000);
-    const toD = dateTo ? new Date(`${String(dateTo).slice(0, 10)}T23:59:59`) : new Date(now.getTime() + 35 * 86_400_000);
-    const fmtFrom = formatEbusRateDateTime(fromD, false);
-    const fmtTo = formatEbusRateDateTime(toD, true);
+    const from = dateFrom ? String(dateFrom).slice(0, 10) : chinaDay(Date.now() - 21 * 86_400_000);
+    const to = dateTo ? String(dateTo).slice(0, 10) : chinaDay(Date.now() + 35 * 86_400_000);
 
-    const cacheKey = `vm:${code}:${fmtFrom}:${fmtTo}`;
+    const cacheKey = `vm:${code}:${from}:${to}`;
     const cached = getCached(cacheKey);
     if (cached) {
       return { ok: true, ...cached.data, cached: true };
@@ -430,8 +414,8 @@ export function createEbusinessClient({
         params: {
           vesselCode: code,
           sp: "",
-          dateFrom: fmtFrom,
-          dateTo: fmtTo
+          dateFrom: `${from}-00-00-00`,
+          dateTo: `${to}-23-59-59`
         }
       });
 
@@ -444,10 +428,7 @@ export function createEbusinessClient({
 
       const result = {
         ...normalized,
-        window: {
-          from: fmtFrom.slice(0, 10),
-          to: fmtTo.slice(0, 10)
-        },
+        window: { from, to },
         fetched_at: new Date().toISOString()
       };
       setCache(cacheKey, result);
@@ -487,44 +468,6 @@ export function createEbusinessClient({
       if (enBase === baseName) return p;
     }
     return null;
-  }
-
-  async function trackContainerHistory(containerNo) {
-    const cntr = String(containerNo || "").trim().toUpperCase();
-    if (!cntr) throw new Error("请输入箱号 (containerNo)");
-    const cacheKey = `cntr:${cntr}`;
-    const hit = getCached(cacheKey);
-    if (hit) return { ok: true, ...hit.data, cached: true };
-
-    const res = await requestJson("/equery/cmContainerHistory/movementSearch", {
-      method: "POST",
-      params: { containerNo: cntr }
-    });
-    const list = Array.isArray(res?.data?.list) ? res.data.list : [];
-    const mappedEvents = list.map((e) => ({
-      containerNo: cleanText(e.containerNo) || cntr,
-      movementCode: cleanText(e.cc) || cleanText(e.movementCode),
-      movementName: cleanText(e.movementName),
-      movementNameEn: cleanText(e.movementCode),
-      eventPort: cleanText(e.eventPort),
-      portName: cleanText(e.eventPort),
-      eventDate: cleanText(e.eventDate),
-      vesselName: cleanText(e.vesselCode),
-      voyageNo: cleanText(e.voyageNo),
-      isActual: true
-    }));
-    const latest = mappedEvents[0] || {};
-    const data = {
-      found: mappedEvents.length > 0,
-      source: "sitc_ebusiness_container_history",
-      fetched_at: new Date().toISOString(),
-      containerNo: cntr,
-      currentStatus: latest.movementName || latest.movementCode || null,
-      currentLocation: latest.eventPort || null,
-      events: mappedEvents
-    };
-    setCache(cacheKey, data);
-    return { ok: true, ...data, cached: false };
   }
 
   async function getContainerDetailForBl(blNo, containerNo, { signal } = {}) {
@@ -757,78 +700,10 @@ export function createEbusinessClient({
     }
   }
 
-  /**
-   * Execute batch B/L queries with bounded concurrency (default 3 workers).
-   * Preserves input order and isolates individual failures so 1 failure never fails the batch.
-   */
-  async function batchTrackBills(blNumbers = [], { coordRegistry = {}, maxCount = 50 } = {}) {
-    const cleanList = [...new Set(
-      (Array.isArray(blNumbers) ? blNumbers : [])
-        .map((s) => String(s || "").trim().toUpperCase())
-        .filter(Boolean)
-    )].slice(0, maxCount);
-
-    const results = new Array(cleanList.length);
-    let nextIdx = 0;
-
-    async function worker() {
-      while (nextIdx < cleanList.length) {
-        const i = nextIdx++;
-        const blNo = cleanList[i];
-        try {
-          const item = await trackBillOfLading(blNo, { coordRegistry, includeContainerDetails: true });
-          results[i] = item.found
-            ? { blNo, status: "found", data: item }
-            : { blNo, status: "not_found", data: item, error: item.message || "未查到" };
-        } catch (err) {
-          results[i] = {
-            blNo,
-            status: "error",
-            data: null,
-            error: err?.message || "查询异常"
-          };
-        }
-      }
-    }
-
-    const workers = Array.from({ length: Math.min(batchConcurrency, Math.max(1, cleanList.length)) }, () => worker());
-    await Promise.all(workers);
-
-    return {
-      ok: true,
-      source: "sitc_ebusiness_cargo_track",
-      fetched_at: new Date().toISOString(),
-      total: cleanList.length,
-      found_count: results.filter((r) => r.status === "found").length,
-      not_found_count: results.filter((r) => r.status === "not_found").length,
-      error_count: results.filter((r) => r.status === "error").length,
-      items: results
-    };
-  }
-
-  async function searchEbusSchedule({ polName, podName, dateFrom, dateTo, ts = false } = {}) {
-    if (!polName || !podName) return [];
-    const endpoint = ts ? "/equery/voyageInfo/searchTsPlan" : "/equery/voyageInfo/searchPlan";
-    const res = await requestJson(endpoint, {
-      method: "POST",
-      params: {
-        pol: polName,
-        pod: podName,
-        datefrom: dateFrom,
-        dateto: dateTo,
-        type: false
-      }
-    });
-    return Array.isArray(res?.data?.list) ? res.data.list : [];
-  }
-
   return {
     searchVessels,
     getVesselMovement,
     trackBillOfLading,
-    trackContainerHistory,
-    getContainerDetailForBl,
-    batchTrackBills,
-    searchEbusSchedule
+    getContainerDetailForBl
   };
 }

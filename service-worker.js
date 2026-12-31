@@ -1,4 +1,4 @@
-const CACHE_NAME = "sitc-jiaxiang-18.2.0-shell-v52";
+const CACHE_NAME = "sitc-jiaxiang-18.2.0-shell-v53";
 const homePath = new URL("./", self.location.href).pathname;
 const LEAFLET_PATH = "./assets/vendor/leaflet-1.9.4/";
 const leafletAssetPrefix = new URL(LEAFLET_PATH, self.location.href).pathname;
@@ -31,7 +31,7 @@ const CORE_ASSETS = [
   "./assets/online-booking.css?v=30",
   "./assets/ebooking.css?v=10",
   "./assets/ebooking-registration.js?v=2",
-  "./assets/ebooking.js?v=19",
+  "./assets/ebooking.js?v=20",
   "./assets/online-booking.js?v=22",
   "./assets/rate-engine.js?v=3",
   "./assets/rate-display.js?v=4",
@@ -42,18 +42,18 @@ const CORE_ASSETS = [
   "./assets/admin-rates.css?v=2",
   "./assets/rate-import.js?v=3",
   "./assets/rate-import.css?v=4",
-  "./assets/booking-query.js?v=2",
+  "./assets/booking-query.js?v=3",
   "./assets/sitc-booking-clipboard.js?v=3",
-  "./assets/assistant-backup.js?v=2",
+  "./assets/assistant-backup.js?v=3",
   "./assets/assistant-ai.js?v=1",
-  "./assets/assistant-tasks.js?v=2",
-  "./assets/assistant-manual-receipt.js?v=3",
-  "./assets/assistant-receipts.js?v=3",
+  "./assets/assistant-tasks.js?v=3",
+  "./assets/assistant-manual-receipt.js?v=4",
+  "./assets/assistant-receipts.js?v=4",
   "./assets/assistant-fields.js?v=3",
   "./assets/vendor/sitc-thai-dg.js?v=1",
   "./assets/assistant-cargo.js?v=1",
   "./assets/assistant-attachments.js?v=1",
-  "./assets/assistant-review.js?v=15",
+  "./assets/assistant-review.js?v=16",
   "./assets/vendor/sitc-booking-ports/sitc-ports-data.js",
   "./assets/vendor/sitc-booking-ports/sitc-ports.js",
   "./assets/booking.css",
