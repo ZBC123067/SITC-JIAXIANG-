@@ -194,6 +194,75 @@ test('books dangerous goods that only a remark mentions as dangerous goods', asy
   assert.equal(site.sent('saveWithChild').length, 0);
 });
 
+test('books with the F/T approval number that SITC supplies for the sailing, unless the booking has its own', async t => {
+  const { site, assistant } = await start(t, { replies: { getFreeTimeNo: () => 'FT2026-088' }, sailings: [sailing({ agreementNo: 'TESTAGREEMENT1' }),
+    sailing({ voyage: '2703', etd: `${day(12)} 10:00`, eta: `${day(19)} 08:00` })] });
+  const read = await assistant.readMaterials({ region: 'TH', customerText: letter() });
+  const { materialId } = await assistant.materialTasks({ action: 'stage', materialId: read.materialId });
+  const find = async () => (await search(assistant, { customerText: '', materialId })).sailings.map(({ id }) => ({ id }));
+  const numbers = ({ document, siteDefaults, readyToSubmit }) => [document.fields.freeTime, siteDefaults['fields.freeTime'], readyToSubmit];
+  const kept = async () => (await assistant.materialTasks({ action: 'select', materialId })).document.fields;
+
+  const [first, second] = await find(), prepared = await assistant.prepare(first);
+  assert.deepEqual(numbers(prepared), ['FT2026-088', 'FT2026-088', true]);
+  // The page sends every field when one is corrected. The number is still SITC's own then, and belongs to this sailing alone.
+  const { fields } = prepared.document;
+  assert.deepEqual(numbers(await assistant.editDocument({ ...first, fields: { ...fields, grossWeight: '12500' } })), ['FT2026-088', 'FT2026-088', true]);
+  assert.deepEqual([(await kept()).freeTime, (await kept()).grossWeight], ['NIL', '12500']);
+  const other = await assistant.prepare({ ...second, replaceId: first.id });
+  assert.deepEqual([...numbers(other), other.document.fields.grossWeight], ['NIL', '', true, '12500']);
+
+  // A person's own answer stands, NIL included. An emptied field goes back to SITC's.
+  const [again] = await find();
+  await assistant.prepare(again);
+  for (const [value, shown] of [['FT-OWN-1', 'FT-OWN-1'], ['NIL', 'NIL'], ['', 'FT2026-088']]) {
+    assert.deepEqual(numbers(await assistant.editDocument({ ...again, fields: { freeTime: value } })), [shown, 'FT2026-088', true]);
+  }
+  // A supplement without a number changes nothing. One that names a number settles it.
+  const supply = async text => numbers(await assistant.importMaterials({ ...again, region: 'TH', customerText: text }));
+  assert.deepEqual(await supply('HS CODE: 950300'), ['FT2026-088', 'FT2026-088', true]);
+  assert.equal((await assistant.submit({ ...again, confirmed: true })).status, 'submitted');
+  assert.equal(savedForm(site).freeTimeNo, 'FT2026-088');
+  const own = await prepare(assistant, { customerText: letter({ Commodity: 'CANDLES' }) });
+  again.id = own.id;
+  assert.deepEqual(await supply('F/T No: FT-OWN-2'), ['FT-OWN-2', 'FT2026-088', true]);
+  await assistant.submit({ ...again, confirmed: true });
+  assert.equal(savedForm(site).freeTimeNo, 'FT-OWN-2');
+});
+
+test('says which wish of a letter SITC’s form overrules', async t => {
+  const { site, assistant } = await start(t), lane = 'SITC 航线提示 · 请在截关前确认箱型箱量。';
+  const prepared = await prepare(assistant, { customerText: letter({ 'Bill Type': 'TELEX RELEASE' }) });
+  assert.deepEqual([prepared.warnings, prepared.readyToSubmit], [['提单类型由 SITC 锁定为「正本提单」，托书写的「TELEX RELEASE」没有写入。', lane], true]);
+  assert.deepEqual((await assistant.review({ id: prepared.id })).warnings, prepared.warnings);
+  assert.deepEqual((await assistant.editDocument({ id: prepared.id, fields: { billType: 'ORIGINAL B/L' } })).warnings, [lane]);
+  const fixed = ({ siteDefaults }) => [siteDefaults['fields.billType'], siteDefaults.billTypeLocked];
+  assert.deepEqual(fixed(prepared), ['ORIGINAL BL', true]);
+  // From Indonesia the customer has the choice, and SITC starts with a bill of lading.
+  site.sailings[0] = sailing({ from: 'IDJKT' });
+  const indonesian = { origin: 'IDJKT', region: 'ID', customerText: letter({ POL: 'JAKARTA', 'Bill Type': 'TELEX RELEASE' }) };
+  const free = await prepare(assistant, indonesian);
+  assert.deepEqual([fixed(free), free.warnings], [['BILL OF LADING', false], [lane]]);
+  assert.equal(site.sent('saveWithChild').length, 0);
+});
+
+test('shows in the task list what became of a submitted booking', async t => {
+  const { site, assistant } = await start(t);
+  const read = await assistant.readMaterials({ region: 'TH', customerText: letter() });
+  const { materialId } = await assistant.materialTasks({ action: 'stage', materialId: read.materialId });
+  const known = async () => (await assistant.materialTasks()).tasks[0].receipt;
+  const prepared = await prepare(assistant, { customerText: '', materialId });
+  assert.equal(await known(), undefined);
+  await assistant.submit({ id: prepared.id, confirmed: true });
+  const { status, siteBookingNo, carrierBookingNo, locked } = await known();
+  assert.deepEqual([status, siteBookingNo, carrierBookingNo, locked], ['submitted', 'EGBK2701001', undefined, false]);
+  const [booking] = site.bookings.values();
+  Object.assign(booking, { bkNo: 'BKSIT4321', blNo: 'SITGLCSH123456', status: 4 });
+  await assistant.receipt({ id: prepared.id, refresh: true });
+  const later = await known();
+  assert.deepEqual([later.carrierBookingNo, later.billOfLadingNo, later.locked], ['BKSIT4321', 'SITGLCSH123456', true]);
+});
+
 test('never repeats a save that SITC may have received', async t => {
   const outcomes = {
     // SITC turned the booking down and lists nothing new, so it can be corrected and sent again.
@@ -356,6 +425,36 @@ test('books a letter that repeats its loading or final port as the POT, and as t
   assert.deepEqual([route.repeatedPorts, route.transitPorts.map(port => port.code)], [undefined, ['CNSHA', 'HKHKG']]);
   await assert.rejects(search(assistant, { mode: 'auto', customerText: '', materialId }), /中转港不能与起运港或最终目的港重复/);
   assert.equal(site.sent('saveWithChild').length, 0);
+});
+
+test('says which ports of a letter fit no port of SITC, and why', async t => {
+  const { site, assistant } = await start(t);
+  const read = changes => assistant.readMaterials({ region: 'TH', customerText: letter(changes) });
+  for (const [text, wrongCountry, codes] of [['PORT KLANG, THAILAND', true, []], ['NOWHERE PORT', false, []], ['HOCHIMIN', false, ['VNITC', 'VNSGN']]]) {
+    const { destination, unplaced } = (await read({ POD: text })).route;
+    assert.deepEqual([destination, unplaced.map(({ candidates, ...port }) => [port, candidates.map(item => item.code)])],
+      [null, [[{ place: 'destination', text, wrongCountry }, codes]]]);
+  }
+  // A name that contradicts its country needs a person, not SITC.
+  assert.deepEqual(site.sent('queryListPort').map(call => call.query.portCode), ['%NOWHERE PORT%', '%HOCHIMIN%']);
+  // Five letters can be a part of a name. They are taken for a port code when they name nothing.
+  for (const [text, code] of [['KLANG', 'MYPKG'], ['CNZZZ', 'CNZZZ']]) {
+    const { destination, unplaced } = (await read({ POD: text })).route;
+    assert.deepEqual([destination.code, unplaced], [code, undefined]);
+  }
+  const { materialId, route } = await read({ POT: 'HONG KONG / NOWHERE', POR: 'ELSEWHERE' });
+  assert.deepEqual(route.unplaced.map(({ place, text }) => [place, text]), [['receipt', 'ELSEWHERE'], ['transit', 'NOWHERE']]);
+  await assert.rejects(search(assistant, { mode: 'transfer', customerText: '', materialId }), /中转港「NOWHERE」没有唯一对应的 SITC 港口/);
+  // A place of receipt can be chosen for a transfer. Until then the letter is not booked as if it named none.
+  const received = { customerText: '', materialId: (await read({ POR: 'ELSEWHERE' })).materialId };
+  for (const mode of ['auto', 'direct', 'transfer']) {
+    await assert.rejects(search(assistant, { ...received, mode }), /接货地「ELSEWHERE」没有唯一对应的 SITC 港口，请选「中转」并填写接货地/);
+  }
+  const through = transfer({ legs: [sailing({ to: 'HKHKG', eta: `${day(14)} 08:00` }),
+    sailing({ from: 'HKHKG', vessel: 'SITC MACAO', code: 'MCO', etd: `${day(16)} 12:00`, eta: `${day(20)} 09:00` })] });
+  site.sailings.push(through);
+  const chosen = await prepare(assistant, { ...received, mode: 'transfer', receiptPort: 'THLCH' });
+  assert.deepEqual([chosen.booking.mode, chosen.readyToSubmit], ['transfer', true]);
 });
 
 test('reports a transfer leg without a sailing and saves nothing', async t => {

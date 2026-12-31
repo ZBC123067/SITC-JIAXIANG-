@@ -56,6 +56,12 @@
         : t('文件和粘贴内容合并到同一票。多位客户请用分票导入。',
           'Files and pasted text are combined for one booking. Use separate tasks for different customers.');
     }
+    // What became of a submitted task: its numbers and the state that the receipt list shows as well.
+    function progress(receipt) {
+      if (!receipt) return [t('已尝试提交，请核对回执', 'Submission attempted. Check receipt.')];
+      return [receipt.carrierBookingNo || receipt.siteBookingNo || receipt.applicationNo,
+        receipt.billOfLadingNo && 'B/L ' + receipt.billOfLadingNo, globalThis.SitcAssistantReceipts.describe(receipt)];
+    }
     function render() {
       mode();
       backup.render(view, selected);
@@ -69,10 +75,11 @@
         ? t('分票资料按账号加密保存在本机。请逐票核对并提交。', 'Tasks are encrypted locally for your account. Review and submit each booking separately.')
         : t('任务只保留在本次本机服务会话。', 'Tasks are kept for this local session only.');
       const term = search.value.normalize('NFKC').trim().toUpperCase();
-      const matches = view.tasks.filter(({ title, fileNames, route, submissionId }) => {
+      const matches = view.tasks.filter(({ title, fileNames, route, submissionId, receipt = {} }) => {
         if (filter.value !== 'all' && Boolean(submissionId) !== (filter.value === 'saved')) return false;
         const ports = [route.origin, route.destination, route.receiptPort, route.transitPort];
-        const tokens = [title, ...(fileNames || []), route.vessel, route.etd, ...ports.flatMap(port => [port?.code, port?.name, port?.localName])];
+        const tokens = [title, ...(fileNames || []), route.vessel, route.etd, ...ports.flatMap(port => [port?.code, port?.name, port?.localName]),
+          receipt.carrierBookingNo, receipt.siteBookingNo, receipt.applicationNo, receipt.billOfLadingNo];
         return !term || tokens.filter(Boolean).some(value => String(value).normalize('NFKC').toUpperCase().includes(term));
       });
       get('Matches').hidden = !term && filter.value === 'all';
@@ -86,7 +93,7 @@
         heading.textContent = task.title;
         const caption = document.createElement('small');
         caption.textContent = [[route.origin?.code || '—', route.destination?.code || '—'].join(' → '),
-          route.etd || route.etdRaw, route.vessel, submissionId && t('已尝试提交，请核对回执', 'Submission attempted. Check receipt.')].filter(Boolean).join(' · ');
+          route.etd || route.etdRaw, route.vessel, ...(submissionId ? progress(task.receipt) : [])].filter(Boolean).join(' · ');
         summary.append(heading, caption);
         for (const file of task.originals || []) {
           const download = button(t('下载原件 ', 'Download original ') + file.name, () => perform(async () => {

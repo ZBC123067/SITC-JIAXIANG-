@@ -21,8 +21,9 @@
     if (!catalog?.groups || !data?.groups) return null;
     const main = node("section", "official-review-section");
     main.append(node("h4", "", t("货物属性与附加资料", "Cargo and additional details")));
-    const type = field({ path: "cargo.type", label: t("货物属性", "Cargo category"), value: data.type, required: true, options: catalog.choices["cargo.type"] });
-    const mode = field({ path: "cargo.reeferMode", label: t("冷柜运行方式", "Reefer mode"), value: data.reeferMode,
+    const named = (...labels) => ({ label: t(...labels), labels });
+    const type = field({ path: "cargo.type", ...named("货物属性", "Cargo category"), value: data.type, required: true, options: catalog.choices["cargo.type"] });
+    const mode = field({ path: "cargo.reeferMode", ...named("冷柜运行方式", "Reefer mode"), value: data.reeferMode,
       required: true, options: catalog.choices["cargo.reeferMode"] });
     const box = node("fieldset", "assistant-cargo-toggles");
     box.append(node("legend", "", t("附加资料，可多选", "Additional details, select all that apply")));
@@ -56,7 +57,7 @@
           const choices = catalog.choices[path.replace(/\.\d+\./g, ".*.")] ||
             (name === "reefer" ? catalog.choices["cargo.reefer." + key] : undefined) ||
             (["equipmentType", "containerType"].includes(key) ? catalog.choices["containers.*.type"] : undefined);
-          const { control, wrap } = fields[key] = field({ path, label: t(...labels), value: item[key], options: choices,
+          const { control, wrap } = fields[key] = field({ path, ...named(...labels), value: item[key], options: choices,
             kind: numberKind(key), required: requiredFor(name, key, definition, item), help: helpFor(key) });
           control.dataset.cargoKey = key;
           grid.append(wrap);

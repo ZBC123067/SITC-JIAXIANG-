@@ -456,7 +456,7 @@
 }
   </style>
   <link rel="stylesheet" href="./assets/mobile-v2.css?v=18.15" />
-  <link rel="stylesheet" href="./assets/online-booking.css?v=32" />
+  <link rel="stylesheet" href="./assets/online-booking.css?v=33" />
   <link rel="stylesheet" href="./assets/ebooking.css?v=11" />
   <style id="mobileEmergencyLayout">
     /* Phones before mobile-v2.js has built their header, or when it cannot load: the page header as a plain bar, the search below it, no map. */
@@ -911,7 +911,7 @@
                   <p class="official-field-help" id="officialTaskStorage"></p>
                   <div class="official-task-filters" id="officialTaskFilters">
                     <div class="official-field">
-                      <label for="officialTaskSearch" data-review-text="taskSearch">搜索资料名称、文件、港口或船名航次</label>
+                      <label for="officialTaskSearch" data-review-text="taskSearch">搜索资料名称、文件、港口、船名航次或订舱号码</label>
                       <input type="search" id="officialTaskSearch" maxlength="100" autocomplete="off" aria-controls="officialTaskList">
                     </div>
                     <fieldset class="official-field official-transport">
@@ -1073,7 +1073,8 @@
             <div class="official-review-banner" id="officialAssistantBanner" data-state="empty">
               <strong id="officialAssistantBannerTitle">核对资料</strong>
               <ul id="officialAssistantPending" class="official-assistant-pending" hidden></ul>
-              <button type="button" class="assistant-inline" id="officialAssistantCopyPending" data-review-text="copyPending" hidden>复制待补清单</button>
+              <button type="button" class="assistant-inline assistant-copy" id="officialAssistantCopyPending" data-review-text="copyPending" hidden>复制待补清单</button>
+              <button type="button" class="assistant-inline assistant-copy" id="officialAssistantCopyOther" data-review-text="copyOther" hidden>复制英文清单</button>
               <span id="officialAssistantCopyStatus" role="status"></span>
             </div>
             <fieldset id="officialAssistantReviewFields" class="official-assistant-review-fields">
@@ -1328,21 +1329,21 @@
   <script src="./assets/sitc-booking-clipboard.js?v=3"></script>
   <script src="./assets/assistant-backup.js?v=3"></script>
   <script src="./assets/assistant-ai.js?v=1"></script>
-  <script src="./assets/assistant-tasks.js?v=3"></script>
+  <script src="./assets/assistant-tasks.js?v=4"></script>
   <script src="./assets/assistant-manual-receipt.js?v=4"></script>
   <script src="./assets/assistant-receipts.js?v=4"></script>
-  <script src="./assets/assistant-fields.js?v=4"></script>
+  <script src="./assets/assistant-fields.js?v=5"></script>
   <script src="./assets/vendor/sitc-thai-dg.js?v=1"></script>
-  <script src="./assets/assistant-cargo.js?v=1"></script>
+  <script src="./assets/assistant-cargo.js?v=2"></script>
   <script src="./assets/assistant-attachments.js?v=1"></script>
-  <script src="./assets/assistant-review.js?v=16"></script>
+  <script src="./assets/assistant-review.js?v=17"></script>
   <script src="./assets/ebooking-registration.js?v=2"></script>
   <script src="./assets/ebooking.js?v=20"></script>
   <script src="./assets/local-test-data.js?v=1"></script>
   <script src="./assets/rate-engine.js?v=3"></script>
   <script src="./assets/rate-display.js?v=4"></script>
   <script src="./assets/rate-quote.js?v=2"></script>
-  <script src="./assets/online-booking.js?v=25"></script>
+  <script src="./assets/online-booking.js?v=26"></script>
   <script>
   (async () => {
     "use strict";

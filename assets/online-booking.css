@@ -933,8 +933,8 @@
   vertical-align: top;
 }
 
-#officialAssistantCopyPending { min-height: 40px; font-size: var(--text-label); font-weight: var(--weight-semibold); }
-#officialAssistantCopyStatus { padding-inline: 8px; font-size: var(--text-note); }
+.assistant-copy { min-height: 44px; margin-inline-end: 16px; font-size: var(--text-label); font-weight: var(--weight-semibold); }
+#officialAssistantCopyStatus { font-size: var(--text-note); }
 #officialAssistantCopyStatus textarea { width: 100%; min-height: 86px; }
 
 .official-assistant-review-fields {
@@ -1038,14 +1038,15 @@
 .assistant-unused small { color: var(--muted); font-size: var(--text-note); }
 .assistant-unused ul + p { padding-block: 8px; }
 
-.assistant-question {
+.assistant-question,
+.assistant-suggestion {
   display: grid;
   justify-items: start;
   gap: 8px;
   margin-top: 6px;
 }
 
-.assistant-question p { margin: 0; overflow-wrap: anywhere; }
+:is(.assistant-question, .assistant-suggestion) p { margin: 0; overflow-wrap: anywhere; }
 .official-review-container .assistant-question { grid-column: 1 / -1; margin-top: 0; }
 
 /* Dangerous, reefer and out-of-gauge cargo */

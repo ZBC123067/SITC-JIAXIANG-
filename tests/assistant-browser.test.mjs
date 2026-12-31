@@ -28,7 +28,7 @@ function capturedRow(row, query) {
 
 function fixture({ loggedOut = false, differentOnRequery = false, documentFields = {}, ledgerDir,
   pending = [], submission, importDocument = {}, captureRecord, candidates, lookup, upload, source, incomplete = false, onFill,
-  searchRows, firstLegForm } = {}) {
+  searchRows, firstLegForm, defaults } = {}) {
   const pages = [], calls = [], filled = [];
   let searchCount = 0, connected;
   const context = {
@@ -51,7 +51,7 @@ function fixture({ loggedOut = false, differentOnRequery = false, documentFields
         const [action, payload] = input.arguments.map(argument => argument.value);
         calls.push(action);
         const booking = connected || { kind: 'NEW_BOOKING', newBooking: true, pol: 'THLCH', pod: 'CNSHA', del: 'CNSHA',
-          vessel: 'SITC SHUNDE 2701N', etd: '2027-01-01', eta: '2027-01-08', identifiers: {}, transfer: candidates?.[0]?.mode === 'TRANSFER' };
+          vessel: 'SITC SHUNDE 2701N', etd: '2027-01-01', eta: '2027-01-08', identifiers: {}, transfer: candidates?.[0]?.mode === 'TRANSFER', defaults };
         if (action === 'inspect') return { result: { value: loggedOut ? { kind: 'LOGIN_REQUIRED' }
           : page.location === formURL ? booking : { kind: 'SCHEDULE_SEARCH' } } };
         if (action === 'normalize') return { result: { value: payload.document } };
@@ -515,6 +515,16 @@ test('returns the booking fields for review and fills corrected fields and conta
   await assert.rejects(f.browser.editDocument({ id: prepared.id, containers: [{ type: '20GP', quantity: '0' }] }),
     error => error.code === 'assistant-edit-invalid');
   await assert.rejects(f.browser.editDocument({ id: prepared.id, fields: { shipper: 42 } }), error => error.code === 'assistant-edit-invalid');
+});
+
+test('fills SITC’s form with the approval number that the form itself brings, and never over one of the customer', async () => {
+  const letter = { fields: { pol: 'THLCH', pod: 'CNSHA', freeTime: 'NIL' }, routing: {}, region: 'TH', defaultedFields: { freeTime: true } };
+  for (const [source, number, sent] of [[letter, 'FT2026-088', 'FT2026-088'], [letter, 'NIL', 'NIL'],
+    [{ ...letter, fields: { ...letter.fields, freeTime: 'FT-OWN-1' }, defaultedFields: {} }, 'FT2026-088', 'FT-OWN-1']]) {
+    const f = fixture({ source, defaults: { freeTime: number } }), prepared = await select(f);
+    assert.deepEqual([f.filled.at(-1).fields.freeTime, prepared.document.fields.freeTime], [sent, sent]);
+    assert.equal(prepared.siteDefaults['fields.freeTime'], number === 'NIL' ? '' : number);
+  }
 });
 
 test('reads customer material before the search, fills the query and then the selected SITC form', async () => {

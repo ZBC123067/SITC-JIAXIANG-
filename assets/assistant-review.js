@@ -17,7 +17,7 @@
   };
   const copies = {
     zh: {
-      taskSearch: "搜索资料名称、文件、港口或船名航次", taskFilter: "处理状态", taskAll: "全部", taskOpen: "待处理",
+      taskSearch: "搜索资料名称、文件、港口、船名航次或订舱号码", taskFilter: "处理状态", taskAll: "全部", taskOpen: "待处理",
       taskSaved: "已尝试提交", taskStage: "将本票加入任务",
       repeatConfirm: "已核对原回执，客户明确要求使用相同资料另订一票。",
       repeatNotice: number => "同一航次已有相同资料的订舱 " + number + "。如需另订，请单独确认。",
@@ -32,7 +32,7 @@
       bookingParty: "订舱方", billType: "提单类型", priceRemark: "价格备注",
       unNos: "对应 UN 号", unHelp: "多个四位 UN 号用逗号分隔。", msdsMissing: "请提供对应 UN 号的 MSDS 原件。",
       acceptCurrent: "已核对，保留当前值", checkValue: label => "请核对" + label,
-      copyPending: "复制待补清单", copied: "已复制", editedTitle: "请保存修改并重新核对官网表单",
+      copyPending: "复制待补清单", copyOther: "复制英文清单", copied: "已复制", editedTitle: "请保存修改并重新核对官网表单",
       draftId: "官网草稿号", siteCreatedAt: "官网创建时间",
       splitPending: "请先点「识别并加入任务」，再选择要查船期的客户。",
       unread: "资料还未成功识别，请检查内容或清除资料后再查船期。",
@@ -68,7 +68,7 @@
       applicationNo: "SITC 申请号", carrierBookingNo: "正式订舱号", billOfLadingNo: "提单号", siteBookingNo: "官网记录号", status: "官网状态",
     },
     en: {
-      taskSearch: "Search tasks, files, ports or sailings", taskFilter: "Task status", taskAll: "All", taskOpen: "Open",
+      taskSearch: "Search tasks, files, ports, sailings or booking numbers", taskFilter: "Task status", taskAll: "All", taskOpen: "Open",
       taskSaved: "Submission attempted", taskStage: "Add this booking to tasks",
       repeatConfirm: "I checked the previous receipt and the customer explicitly requested another booking with these details.",
       repeatNotice: number => "An identical booking already exists for this sailing (" + number + "). Confirm an additional booking separately.",
@@ -83,7 +83,7 @@
       bookingParty: "Booking party", billType: "Bill of lading type", priceRemark: "Price remarks",
       unNos: "Associated UN numbers", unHelp: "Separate four-digit UN numbers with commas.", msdsMissing: "Supply the MSDS for the corresponding UN number.",
       acceptCurrent: "Verified, keep current value", checkValue: label => "Check " + label,
-      copyPending: "Copy missing items", copied: "Copied", editedTitle: "Save your changes and check the SITC form again",
+      copyPending: "Copy missing items", copyOther: "Copy in Chinese", copied: "Copied", editedTitle: "Save your changes and check the SITC form again",
       draftId: "Draft ID", siteCreatedAt: "Created on SITC",
       splitPending: "Add the separate tasks and load the customer before searching.",
       unread: "Check the unread material or clear it before searching.",
@@ -288,15 +288,20 @@
     const requiredSet = () => required[snapshotDocument?.region === "TH" ? "TH" : "other"];
 
     const ui = globalThis.SitcReviewFields;
-    let cargoView, catalog = {}, issues = [], sources = {}, unused = {}, unusedOpen, checklist = "", resolved = new Set(), initial = new Map();
+    let cargoView, catalog = {}, issues = [], sources = {}, unused = {}, unusedOpen, siteDefaults = {}, checklist = {}, resolved = new Set(), initial = new Map();
+    const named = key => ({ label: t(key), labels: [copies.zh[key], copies.en[key]] });
+    const helps = {
+      netWeight: ["可留空，或填写 0 及以上的公斤数。", "Leave blank or enter zero or more kilograms."],
+      bookingParty: ["SITC 表单没有这一栏，只留在本站资料中。", "SITC’s form has no such field. It stays with this booking on this site."],
+    };
     function field(key, value) {
       const path = "fields." + key;
-      const { control, wrap } = ui.field({ id: "officialReview-" + key, path, label: t(key),
+      const { control, wrap } = ui.field({ id: "officialReview-" + key, path, ...named(key),
         value, options: catalog.choices?.[path], max: 4000, required: requiredSet().has(key),
         rows: multiline.has(key) ? (["commodity", "remark"].includes(key) ? 2 : 3) : 0,
         kind: key === "packages" ? "integer" : key === "netWeight" ? "nonnegative"
           : ["grossWeight", "volume"].includes(key) ? "positive" : "",
-        help: key === "netWeight" ? ui.t("可留空，或填写 0 及以上的公斤数。", "Leave blank or enter zero or more kilograms.") : "",
+        help: helps[key] ? ui.t(...helps[key]) : "",
       });
       control.dataset.reviewField = key;
       return wrap;
@@ -311,7 +316,7 @@
         const un = key === "unNos";
         const { control, wrap } = ui.field({ path: "containers." + index + "." + key,
           id: "officialReview-container-" + index + "-" + key,
-          label: t(key), value: row[key], options: catalog.choices?.["containers.*." + key],
+          ...named(key), value: row[key], options: catalog.choices?.["containers.*." + key],
           max: un ? 480 : key === "cargoType" ? 40 : key === "type" ? 16 : 4,
           kind: key === "quantity" ? "integer" : "", required: !un && (key !== "cargoType" || snapshotDocument.region === "TH"),
           help: un ? t("unHelp") : "" });
@@ -350,7 +355,8 @@
     }
 
     function place({ source, locator }) {
-      const name = source === "operator-edit" ? ui.t("人工修改", "Manual edit") : source;
+      const name = source === "operator-edit" ? ui.t("人工修改", "Manual edit")
+        : source === "sitc-default" ? ui.t("SITC 按合约带出", "Supplied by SITC for the contract") : source;
       return [name, locale === "zh" ? locator?.replace(/^line (\d+)$/i, "第 $1 行") : locator].filter(Boolean).join(" · ");
     }
 
@@ -502,7 +508,51 @@
       }
     }
 
+    const valueOf = key => editor.querySelector('[data-review-field="' + key + '"]')?.value.trim() || "";
+    // The approval number that SITC supplies for the sailing, while its field holds another one or none.
+    function otherNumber() {
+      const number = siteDefaults["fields.freeTime"], own = valueOf("freeTime");
+      return number && own.toUpperCase() !== number.toUpperCase() ? { number, own } : null;
+    }
+
+    // What can fill a field without typing: SITC's own value for this sailing, or one that the letter gives elsewhere. A person decides.
+    function suggestions() {
+      const list = [], number = siteDefaults["fields.freeTime"], bill = siteDefaults["fields.billType"];
+      const shipper = valueOf("shipper").split("\n")[0].trim();
+      if (otherNumber()) {
+        list.push({ key: "freeTime", value: number, action: ui.t("采用 SITC 的审批号", "Use SITC’s number"),
+          text: ui.t("SITC 按此航次的合约带出 " + number + "。", "SITC supplies " + number + " for the contract of this sailing.") });
+      } else if (number) list.push({ key: "freeTime", text: ui.t("SITC 按此航次的合约带出。", "Supplied by SITC for the contract of this sailing.") });
+      if (bill && siteDefaults.billTypeLocked) {
+        list.push({ key: "billType", text: ui.t("SITC 固定为「" + bill + "」，选其他类型不会写入。", "SITC fixes this to " + bill + ". Another choice is not written.") });
+      } else if (bill && !valueOf("billType")) {
+        list.push({ key: "billType", text: ui.t("未选择时，SITC 使用「" + bill + "」。", "SITC uses " + bill + " unless you choose another.") });
+      }
+      if (snapshotDocument.region === "TH" && shipper && !valueOf("actualShipper")) {
+        list.push({ key: "actualShipper", value: shipper, action: ui.t("确认与发货人名称相同", "Same as the shipper name") });
+      }
+      return list;
+    }
+
+    function showSuggestions() {
+      for (const note of editor.querySelectorAll(".assistant-suggestion")) note.remove();
+      if (!snapshotDocument) return;
+      for (const { key, text, action, value } of suggestions()) {
+        const control = editor.querySelector('[data-review-field="' + key + '"]');
+        const note = ui.node("div", "assistant-suggestion");
+        note.id = control.id + "-suggestion";
+        if (text) note.append(ui.node("p", "official-field-help", text));
+        if (action) note.append(ui.button(action, () => {
+          control.value = value;
+          control.dispatchEvent(new Event("input", { bubbles: true }));
+          ui.focus(control);
+        }));
+        control.closest(".official-field").append(note);
+      }
+    }
+
     function renderBanner() {
+      showSuggestions();
       updateContainerFields();
       const thai = updateThaiGrades();
       const current = readForm();
@@ -521,11 +571,11 @@
         if (!missing && control.validity.valid) continue;
         const row = control.closest(".official-review-container")?.getAttribute("aria-label") ||
           control.closest(".assistant-cargo-row")?.querySelector("legend")?.textContent;
-        const line = missing ? t("fieldMissing", label) : t("checkValue", label);
-        add(path, [row, line].filter(Boolean).join(" · "), control, line);
+        const line = missing ? "fieldMissing" : "checkValue", names = { zh: control.dataset.labelZh, en: control.dataset.labelEn };
+        add(path, [row, t(line, label)].filter(Boolean).join(" · "), control, language => copies[language][line](names[language]));
       }
       if (snapshotDocument && !editor.querySelector(".official-review-container")) {
-        add("containers", t("containerMissing"), editor.querySelector("[data-add-container]"), t("containerMissing"));
+        add("containers", t("containerMissing"), editor.querySelector("[data-add-container]"), language => copies[language].containerMissing);
       }
       const currentIssues = thai ? [...issues.filter(issue => !issue.code.startsWith("thai-dg-")), ...thai] : issues;
       for (const issue of currentIssues) {
@@ -541,13 +591,20 @@
         if (conflict && locale === "en" && text.startsWith("Sources differ")) text = control.dataset.label + " · " + text;
         if (code === "conflict" && !conflict) text = text.replace(/[。.]$/, "") + ui.t("。请启用对应资料分区，或核对原件后重新导入。",
           ". Enable the matching section or check the original files and import again.");
-        const hint = code === "msds-required" ? t("msdsMissing") : "";
+        const hint = code === "msds-required" ? language => copies[language].msdsMissing : undefined;
         const asked = conflict && entries.get(path + ":" + code);
         // One look at the original answers every question about a field.
         if (asked) asked.message += " " + text;
         else add(path + ":" + code, text, control, hint, conflict ? path : undefined);
       }
-      const site = pendingItems.filter(item => ![...entries.values()].some(entry => entry.message === item ||
+      const other = otherNumber();
+      if (other?.own) {
+        add("fields.freeTime:site", t("freeTime") + " · " + ui.t("本票填写 " + other.own + "，SITC 按合约带出的是 " + other.number + "，请核对。",
+          "This booking has " + other.own + ", SITC supplies " + other.number + " for the contract. Please check."), controlsByPath.get("fields.freeTime"));
+      }
+      // What SITC misses in a field that the list names already is the same question.
+      const known = new Set(currentIssues.filter(issue => issue.code === "site-required" && entries.has(issue.path)).map(issue => issue.message));
+      const site = pendingItems.filter(item => !known.has(item) && ![...entries.values()].some(entry => entry.message === item ||
         (item.startsWith("SITC 必填 · ") && item.endsWith(entry.control?.dataset.label || "\0"))));
       for (const item of site) add(item, item);
       const items = [...entries.values()].map(({ message, control, conflict }) => {
@@ -572,28 +629,32 @@
       ready = siteReady && !edited && ![...entries.values()].some(entry => entry.copy);
       el("Pending").replaceChildren(...items);
       el("Pending").hidden = !items.length;
-      checklist = [...new Set([...entries.values()].map(entry => entry.copy).filter(Boolean))].join("\n");
-      el("CopyPending").hidden = !checklist;
+      checklist = Object.fromEntries(["zh", "en"].map(language =>
+        [language, [...new Set([...entries.values()].map(entry => entry.copy?.(language)).filter(Boolean))].join("\n")]));
+      el("CopyPending").hidden = el("CopyOther").hidden = !checklist.zh;
       el("CopyStatus").textContent = "";
       const state = ready ? "ready" : items.length ? "missing" : "empty";
       banner.dataset.state = state;
       el("BannerTitle").textContent = items.length ? t(ready ? "notesTitle" : "missingTitle", items.length)
         : ready ? t("readyTitle") : edited ? t("editedTitle") : t("emptyTitle");
     }
-    el("CopyPending").addEventListener("click", async () => {
-      if (!checklist) return;
+    async function copyChecklist(language) {
+      const list = checklist[language];
+      if (!list) return;
       try {
-        await navigator.clipboard.writeText(checklist);
+        await navigator.clipboard.writeText(list);
         el("CopyStatus").textContent = t("copied");
       } catch {
         const copy = ui.node("textarea");
         copy.readOnly = true;
-        copy.setAttribute("aria-label", t("copyPending"));
-        copy.value = checklist;
+        copy.setAttribute("aria-label", t(language === locale ? "copyPending" : "copyOther"));
+        copy.value = list;
         el("CopyStatus").replaceChildren(copy);
         copy.select();
       }
-    });
+    }
+    el("CopyPending").addEventListener("click", () => copyChecklist(locale));
+    el("CopyOther").addEventListener("click", () => copyChecklist(locale === "zh" ? "en" : "zh"));
 
     let currentLegs = [];
     function renderLegs(legs = currentLegs) {
@@ -618,6 +679,7 @@
       issues = snapshot.issues || [];
       sources = snapshot.sources || {};
       unused = snapshot.unused || {};
+      siteDefaults = snapshot.siteDefaults || {};
       resolved.clear();
       pendingItems = [...(snapshot.pending || []), ...(snapshot.warnings || [])]
         .map(item => typeof item === "string" ? item : item?.message).filter(Boolean);
@@ -853,6 +915,7 @@
       issues = [];
       sources = {};
       unused = {};
+      siteDefaults = {};
       unusedOpen = undefined;
       el("Receipt").replaceChildren();
       el("Receipt").hidden = true;

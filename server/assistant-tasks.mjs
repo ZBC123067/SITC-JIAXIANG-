@@ -13,7 +13,8 @@ const publicTask = task => ({ materialId: task.materialId, title: task.title, cr
 
 // Only explicitly staged tasks persist. A regular one-ticket paste stays in the short-lived search cache.
 // Without an account-specific directory and the local encryption key, keep this queue in memory.
-export function createAssistantTasks({ directory, key, loginId } = {}) {
+// receipt(submissionId) tells what is known about a submitted task.
+export function createAssistantTasks({ directory, key, loginId, receipt = async () => undefined } = {}) {
   const file = directory && key && loginId ? join(directory, 'booking-tasks.enc') : '';
   const context = file ? Buffer.from('sitc:tasks:v1:' + basename(directory) + ':' + loginId) : null;
   let current;
@@ -63,8 +64,12 @@ export function createAssistantTasks({ directory, key, loginId } = {}) {
     const tasks = data.tasks.flatMap(item => item === task ? (replacement ? [replacement] : []) : [item]);
     await save({ ...data, tasks });
   }
-  function list(data, region) {
-    return { persistent: Boolean(file), tasks: data.tasks.filter(item => item.region === region).map(publicTask) };
+  async function list(data, region) {
+    const tasks = data.tasks.filter(item => item.region === region);
+    return { persistent: Boolean(file), tasks: await Promise.all(tasks.map(async task => {
+      const known = task.submissionId && await receipt(task.submissionId);
+      return known ? { ...publicTask(task), receipt: known } : publicTask(task);
+    })) };
   }
   return {
     async list(region) { return list(await load(), region); },
@@ -103,7 +108,7 @@ export function createAssistantTasks({ directory, key, loginId } = {}) {
       });
       const next = { serial, tasks: [...tasks, ...data.tasks] };
       await save(next);
-      return { ...list(next, region), added: tasks.length, materialId: tasks[0]?.materialId };
+      return { ...await list(next, region), added: tasks.length, materialId: tasks[0]?.materialId };
     },
     async remove(region, id, removeFile) {
       let files;

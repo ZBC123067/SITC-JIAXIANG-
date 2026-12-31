@@ -26,6 +26,20 @@ test('merged supplements are only stored on an explicit stage action, and cannot
   assert.equal(document.fields.shipper, 'DEMO');
 });
 
+test('a task list asks for the receipt of a submitted task only', async () => {
+  const asked = [];
+  const store = createAssistantTasks({ receipt: async id => { asked.push(id); return id === 'known' ? { status: 'submitted' } : undefined; } });
+  const item = { document: { fields: {} }, route: {}, warnings: [], fileNames: [] };
+  const { tasks: [first, second, third] } = await store.add('TH', [item, item, item]);
+  assert.deepEqual([first.receipt, asked], [undefined, []]);
+  await store.reserve('TH', first.materialId, 'known');
+  await store.reserve('TH', second.materialId, 'unknown');
+  const { tasks } = await store.list('TH');
+  assert.deepEqual(tasks.map(task => [task.materialId, task.submissionId, task.receipt]),
+    [[first.materialId, 'known', { status: 'submitted' }], [second.materialId, 'unknown', undefined], [third.materialId, undefined, undefined]]);
+  assert.deepEqual(asked, ['known', 'unknown']);
+});
+
 test('account-specific staged tasks survive restart encrypted, remain separate and preserve attempted saves', async t => {
   const dataDir = await mkdtemp(join(tmpdir(), 'sitc-task-test-'));
   t.after(() => rm(dataDir, { recursive: true, force: true }));

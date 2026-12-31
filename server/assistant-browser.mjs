@@ -306,6 +306,29 @@ function pendingFrom(value) {
     .map(item => clean(typeof item === 'string' ? item : item?.message || item?.label, 160)).filter(Boolean))];
 }
 
+// What SITC's form did with the letter instead of taking it as written: its own locked choice, or another form of the value.
+function fillNotes(filled) {
+  return (Array.isArray(filled?.logs) ? filled.logs : []).filter(item => ['网站锁定', 'SITC 字段格式'].includes(item?.stage))
+    .slice(0, 20).map(item => clean(item.message, 360)).filter(Boolean);
+}
+
+// What SITC's new form holds for the chosen sailing before anything is filled in.
+function siteDefaults(context) {
+  const number = clean(context?.defaults?.freeTime, 100);
+  return { 'fields.freeTime': /^NIL$/i.test(number) ? '' : number, 'fields.billType': clean(context?.defaults?.billType, 60),
+    billTypeLocked: context?.defaults?.billTypeLocked === true };
+}
+
+// SITC supplies the free-time approval number of the contract behind a sailing, and its own page books with that number. A letter
+// that names none keeps it here as well. The number belongs to the sailing, so it is never stored as one of the customer's details.
+function withSiteFreeTime(document, number = '') {
+  if (!document.defaultedFields?.freeTime) return document;
+  const evidence = { ...document.evidence };
+  delete evidence['fields.freeTime'];
+  if (number) evidence['fields.freeTime'] = [{ raw: number, source: 'sitc-default' }];
+  return { ...document, evidence, fields: { ...document.fields, freeTime: number || 'NIL' } };
+}
+
 function acceptedStatus(status) {
   return /^(?:APPLYING|SUBMITTED|BKG LOCKED|LOCKED|ACCEPTED|CONFIRMED|BOOKING CONFIRMED|已提交|申请中|锁定|订舱已确认|确认订舱|已确认)$/i.test(clean(status));
 }
@@ -472,7 +495,16 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
   let context, page, queue = Promise.resolve(), runtime, busy = 0;
   // The bound SITC login ID; this browser only reads SITC data while SITC reports that same user signed in.
   const boundLogin = clean(expectedLoginId, 64).toUpperCase();
-  const tasks = createAssistantTasks({ directory: dataDir, key: taskKey, loginId: boundLogin });
+  const tasks = createAssistantTasks({ directory: dataDir, key: taskKey, loginId: boundLogin,
+    // What became of a submitted task, with the numbers it can be found by.
+    async receipt(id) {
+      const saved = receiptResult(await submissionStore.get(id), id);
+      if (!saved) return undefined;
+      const { status, operation, imported, locked, carrierConfirmed, receipt, manual } = saved;
+      const numbers = Object.fromEntries(['carrierBookingNo', 'siteBookingNo', 'applicationNo', 'billOfLadingNo']
+        .map(key => [key, receipt?.[key] || manual?.[key]]).filter(([, value]) => value));
+      return { status, operation, imported, locked, carrierConfirmed, ...numbers };
+    } });
   const attachments = createAttachmentStore({ directory: dataDir, key: taskKey, loginId: boundLogin });
   const backup = createAssistantBackup({ loginId: boundLogin, tasks, attachments, submissions: submissionStore,
     prepare: item => prepareMaterial(item, new Map(), true) });
@@ -795,9 +827,10 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
       duplicate, readyForRepeat: readyToSubmit && duplicate?.canRepeat === true, refill, issues, catalog: reviewCatalog,
       attachment: { file: selection.attachment, uploaded, pending: pendingUpload, unNos: requiredNumbers(document),
         time: uploaded ? selection.upload.time : undefined },
+      siteDefaults: selection.defaults,
       sources: reviewSources(document), unused: reviewUnused(document), document: reviewDocument(document) };
     // What SITC's own page would ask in a dialog before it saves. It is shown beside the form and not kept with it.
-    const notices = [await sameCargoNotice(selection, submitting), ...dateWarnings(booking),
+    const notices = [...selection.notes || [], await sameCargoNotice(selection, submitting), ...dateWarnings(booking),
       ...(Array.isArray(reviewed?.notices) ? reviewed.notices : []).slice(0, 20).map(item => clean(item, 700))].filter(Boolean);
     return notices.length ? { ...selection.output, warnings: [...selection.output.warnings || [], ...notices] } : selection.output;
   }
@@ -910,6 +943,8 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
     }
     if (connection) selected = await prepareConnection(entry, request);
     checkedBooking(selected.context, request.route);
+    const defaults = siteDefaults(selected.context);
+    request = { ...request, document: withSiteFreeTime(request.document, defaults['fields.freeTime']) };
     const filled = request.document.conflicts?.length
       ? { ok: true, beforeSave: true, context: selected.context } : await invoke('fill', request);
     if (!filled?.ok || filled.beforeSave !== true) throw lookupError(filled?.error);
@@ -918,7 +953,7 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
     const output = { id, prepared: true, booking, filledCount: Number.isSafeInteger(filled.filledCount) ? filled.filledCount : 0,
       pending: pendingFrom(filled), readyToSubmit: false, warnings: scheduleWarnings(request, request.customerSchedule) };
     const selection = { id, url: page.url(), request, output, task: entry.task, materialId: entry.materialId, attachment: staged?.attachment,
-      skipped: pendingFrom({ pending: filled.skipped }) };
+      defaults, notes: fillNotes(filled), skipped: pendingFrom({ pending: filled.skipped }) };
     await page.bringToFront();
     const result = await reviewForm(selection);
     lastPrepared = selection;
@@ -932,9 +967,10 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
     const mismatch = !declarationCount && routeConflict(incoming, request);
     if (mismatch) throw new AssistantBrowserError(422, 'assistant-material-route-conflict',
       `导入资料的${mismatch}与官网当前所选船期不一致，请核对后重新导入。`);
-    const document = declarationCount ? incoming
-      : await invoke('merge', { document: request.document, incoming, keepExisting: request.fillCustomerText });
-    if (!document?.fields) throw lookupError();
+    const merged = declarationCount ? incoming
+      : await invoke('merge', { document: withSiteFreeTime(request.document), incoming, keepExisting: request.fillCustomerText });
+    if (!merged?.fields) throw lookupError();
+    const document = withSiteFreeTime(merged, selection.defaults['fields.freeTime']);
     checkRouteConflicts(document);
     checkDeclaration(selection, document);
     const customerSchedule = declarationCount ? request.customerSchedule : { etd: clean(incoming.fields.etd) || request.customerSchedule.etd,
@@ -949,6 +985,7 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
     selection.fillFailed = true;
     // Expose both source values for review. No conflicting material is filled
     // until the operator has selected the correct values and saved the edit.
+    selection.notes = [];
     if (document.conflicts?.length) {
       selection.output = { ...output, readyToSubmit: false, warnings: notes };
       return reviewForm(selection);
@@ -960,6 +997,7 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
     }
     selection.request = withLegVessel(next, filled);
     selection.fillFailed = false;
+    selection.notes = fillNotes(filled);
     selection.skipped = pendingFrom({ pending: filled.skipped });
     selection.output = { ...output, booking: checkedBooking(filled.context, selection.request.route), filledCount: filled.filledCount || 0,
       pending: pendingFrom(filled), readyToSubmit: false, warnings: notes,
@@ -1130,24 +1168,33 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
   async function prepareMaterial(imported, cache = new Map(), localOnly = false) {
     const document = imported.document;
     const named = ({ code, name, localName, country }) => ({ code, name, localName, country });
-    const port = async value => {
+    const unplaced = [];
+    const port = async (value, place) => {
       const text = clean(value, 64).toUpperCase();
       if (!text) return null;
-      // SITC's port list comes with this project. BATAM and TOKYO have the five letters of a port code, so names go first.
-      const known = materialRuntime.ports.resolve(text, 1);
+      // SITC's port list comes with this project. BATAM and TOKYO have the five letters of a port code, and so has KLANG, which is
+      // part of a name. Names go first, and only letters that name nothing are taken for the code of a port the list does not have yet.
+      const known = materialRuntime.ports.resolve(text, 5);
       if (known.status === 'exact') return named(known.port);
-      if (portPattern.test(text)) return { code: text };
-      if (localOnly) return null;
-      if (!cache.has(text)) cache.set(text, lookupPort(text).then(result => result?.ports || []).catch(() => []));
-      const ports = await cache.get(text);
-      const exact = ports.filter(item => item.code === text || item.name?.toUpperCase() === text || item.localName === clean(value, 64));
-      const found = exact.length === 1 ? exact[0] : ports.length === 1 ? ports[0] : null;
-      return found ? named(found) : null;
+      if (portPattern.test(text) && known.status === 'none') return { code: text };
+      const wrongCountry = known.status === 'conflict';
+      let ports = known.candidates;
+      if (!localOnly && !wrongCountry) {
+        if (!cache.has(text)) cache.set(text, lookupPort(text).then(result => result?.ports || []).catch(() => []));
+        const listed = await cache.get(text);
+        const exact = listed.filter(item => item.code === text || item.name?.toUpperCase() === text || item.localName === clean(value, 64));
+        const found = exact.length === 1 ? exact[0] : listed.length === 1 ? listed[0] : null;
+        if (found) return named(found);
+        if (!ports.length) ports = listed.slice(0, 5);
+      }
+      // With no port or several of them, the person is told what the letter says and chooses.
+      unplaced.push({ place, text, wrongCountry, candidates: Array.from(ports, named) });
+      return null;
     };
     const stops = materialRuntime.core.transferPortNames(document.routing?.providedPOT);
     if (stops.length > 10) throw new AssistantBrowserError(422, 'assistant-port-conflict', '托书中转港数量过多，请分段核对。');
-    const [pol, pod, por, ...via] = await Promise.all([document.fields?.pol, document.fields?.pod,
-      document.routing?.providedPOR, ...stops].map(port));
+    const [pol, pod, por, ...via] = await Promise.all([port(document.fields?.pol, 'origin'), port(document.fields?.pod, 'destination'),
+      port(document.routing?.providedPOR, 'receipt'), ...stops.map(name => port(name, 'transit'))]);
     const pot = via[0] || null;
     if (pol) document.fields.pol = pol.code;
     if (pod) document.fields.pod = pod.code;
@@ -1156,7 +1203,7 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
     const hint = clean(document.routing?.hint).toLowerCase();
     return { document, route: {
       origin: pol, destination: pod, receiptPort: por, transitPort: pot,
-      ...(via.length > 1 ? { transitPorts: via } : {}),
+      ...(via.length > 1 ? { transitPorts: via } : {}), ...(unplaced.length ? { unplaced } : {}),
       etd: clean(document.fields?.etd, 10), etdRaw: clean(document.fields?.etdRaw, 40), vessel: clean(document.fields?.vessel, 80),
       mode: ['direct', 'transfer'].includes(hint) ? hint : '',
     },
@@ -1176,10 +1223,11 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
     materials.set(materialId, { ...item, region, expires: now + searchLifetime * 3 });
   }
   async function saveTask(selection) {
-    if (selection.task) await tasks.update(selection.task.region, selection.task.materialId, selection.request.document);
+    const document = withSiteFreeTime(selection.request.document);
+    if (selection.task) await tasks.update(selection.task.region, selection.task.materialId, document);
     else if (selection.materialId && materials.has(selection.materialId)) {
       const old = materials.get(selection.materialId);
-      rememberMaterial(selection.materialId, old.region, { ...old, document: structuredClone(selection.request.document) });
+      rememberMaterial(selection.materialId, old.region, { ...old, document: structuredClone(document) });
     }
   }
 
@@ -1471,16 +1519,19 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
       // Without its repeated port the letter is booked like one that names no transshipment, along the legs SITC lists.
       if (document.routing) document.routing.providedPOT = letterTransit(document, input);
       const via = Array.from(materialRuntime.core.transferPortNames(document.routing?.providedPOT), name => {
-        const code = clean(name).toUpperCase();
-        if (portPattern.test(code)) return code;
-        const match = materialRuntime.ports.resolve(name);
+        const code = clean(name).toUpperCase(), match = materialRuntime.ports.resolve(name);
         if (match.status === 'exact') return match.port.code;
-        throw new AssistantBrowserError(422, 'assistant-port-conflict', '请先逐一核对托书上的中转港。');
+        if (portPattern.test(code) && match.status === 'none') return code;
+        throw new AssistantBrowserError(422, 'assistant-port-conflict',
+          `托书上的中转港「${clean(name, 60)}」没有唯一对应的 SITC 港口，请更正资料后重新识别。`);
       });
       if (via.length > 10 || new Set(via).size !== via.length ||
           (via.length && clean(input.transitPort) && !via.includes(clean(input.transitPort).toUpperCase())))
         throw new AssistantBrowserError(422, 'assistant-port-conflict', '中转港重复或与本次指定港口不符，请核对托书。');
       if (via.length) document.routing.providedPOT = via.join(' / ');
+      const receipt = clean(document.routing?.providedPOR, 64);
+      if (receipt && !portPattern.test(receipt.normalize('NFKC').toUpperCase()) && !clean(input.receiptPort)) throw new AssistantBrowserError(422, 'assistant-port-conflict',
+        `托书上的接货地「${receipt}」没有唯一对应的 SITC 港口，请选「中转」并填写接货地，或更正资料后重新识别。`);
       const routingHint = clean(document.routing?.hint).toLowerCase();
       const automatic = !input.mode || clean(input.mode).toLowerCase() === 'auto';
       const plan = { ...planAssistantQuery({ ...input,
@@ -1598,7 +1649,7 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
       if (!fields || typeof fields !== 'object' || Array.isArray(fields)) {
         throw new AssistantBrowserError(422, 'assistant-edit-invalid', '订舱资料格式有误，请检查后重试。');
       }
-      const document = structuredClone(selection.request.document);
+      let document = structuredClone(selection.request.document);
       document.conflicts ||= [];
       document.containers ||= [];
       const boxes = () => JSON.stringify(document.containers.map(row => [sitcEquipmentType(row.type), String(row.quantity ?? '')]));
@@ -1613,6 +1664,11 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
         if (edited || resolved.includes(path)) saveEvidence(document, path, next);
         document.fields[key] = next;
         if (edited) materialRuntime.core.askNumber(document, path, value);
+      }
+      // SITC takes no booking without a value here. An emptied field goes back to what SITC itself would send.
+      if (!document.fields.freeTime) {
+        (document.defaultedFields ||= {}).freeTime = true;
+        document = withSiteFreeTime(document, selection.defaults['fields.freeTime']);
       }
       if (containers !== undefined) {
         if (!Array.isArray(containers) || containers.length > 20) {
@@ -1651,6 +1707,7 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
       checkDeclaration(selection, document);
       const next = { ...selection.request, document, fillCustomerText: true };
       selection.fillFailed = true;
+      selection.notes = [];
       if (document.conflicts?.length) {
         selection.request = next;
         await saveTask(selection);
@@ -1664,6 +1721,7 @@ export function createAssistantBrowser({ dataDir, browserType, channel = process
       }
       selection.request = withLegVessel(next, filled);
       selection.fillFailed = false;
+      selection.notes = fillNotes(filled);
       selection.skipped = pendingFrom({ pending: filled.skipped });
       selection.output = { ...selection.output, booking: checkedBooking(filled.context, selection.request.route), pending: pendingFrom(filled), readyToSubmit: false };
       await saveTask(selection);

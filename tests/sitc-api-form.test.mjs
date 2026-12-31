@@ -92,7 +92,7 @@ test('writes customer values in SITC’s own form and refuses what SITC would cu
   assert.deepEqual(form.webBkCustomerComs[0].webBkCusCatalogComs.slice(0, 3).map(({ sequence, catalogContent }) => [sequence, catalogContent]),
     [['1', 'A CO'], ['2', 'ROAD 1\nBANGKOK'], ['7', 'TH']]);
   assert.equal(form.remark, 'A\nB\nASSISTANT TASK: TASK-1');
-  assert.deepEqual([form.deliveryDocumentMethod, notes[0].message], [4, 'Bill Type 由 SITC 锁定为「正本提单」，本票资料「TELEX RELEASE」未写入此栏。']);
+  assert.deepEqual([form.deliveryDocumentMethod, notes[0].message], [4, '提单类型由 SITC 锁定为「正本提单」，托书写的「TELEX RELEASE」没有写入。']);
 
   const untouched = write(() => {}).form, refusals = {
     actualShipper: ['公'.repeat(34), /上限 100 字节（现为 102）/], commodity: ['货'.repeat(1334), /上限 4000 字节/], commodityName: ['N'.repeat(501), /上限 500 个字符/],

@@ -18,7 +18,9 @@
       copy: "复制查询条件", continue: "查官网舱位", close: "关闭", cancel: "取消", back: "返回",
       accountLegend: "订舱账号", accountMissing: "还没有绑定 e-booking 账号，请先在「网上订舱」账号管理中绑定。",
       materialTitle: "客户资料", materialHint: "选填。可直接查询船期，选好航次后再补资料。", materialClear: "清除资料", queryTitle: "查询条件",
-      materialFilled: items => `已解析客户资料${items.length ? `，已填入${items.join("、")}` : "，资料中没有港口和日期，请填写查询条件"}。选好航次后自动填入 SITC 订舱表单。`,
+      materialFilled: (items, unplaced) => `已解析客户资料${items.length ? `，已填入${items.join("、")}` : unplaced ? "" : "，资料中没有港口和日期，请填写查询条件"}。选好航次后自动填入 SITC 订舱表单。`,
+      portUnplaced: ({ place, text, wrongCountry, candidates }, name) => `托书${name ? `的${name}` : ""}写的是「${text}」，${wrongCountry ? "与所填国家不符" : candidates.length
+        ? `可能是 ${candidates.map(port => `${port.code} ${port.localName || port.name}`).join("、")}` : "没有对应的 SITC 港口"}，请${place === "transit" ? "更正资料后重新识别" : place === "receipt" ? "选「中转」并填写接货地，或更正资料后重新识别" : "核对后选择"}。`,
       materialFields: { origin: "起运港", destination: "目的港", etd: "开航日期", vessel: "船名航次", transit: "中转港", receipt: "接货地", mode: "运输路径" },
       materialPortUnknown: (label, value) => `${label}「${value}」未匹配到 SITC 港口，请从候选中选择。`,
       copyLabel: "待复制的查询条件", carrierRoute: "按托书或手填条件查询 SITC 官网舱位",
@@ -92,7 +94,10 @@
       copy: "Copy search criteria", continue: "Check SITC space", close: "Close", cancel: "Cancel", back: "Back",
       accountLegend: "Booking account", accountMissing: "No e-booking account is bound yet. Bind one in account management first.",
       materialTitle: "Customer details", materialHint: "Optional. Search sailings now and add details after choosing one.", materialClear: "Clear details", queryTitle: "Search criteria",
-      materialFilled: items => `Customer details read${items.length ? `; filled ${items.join(", ")}` : "; no ports or dates found, enter the search criteria"}. They are filled into the SITC booking form after you choose a sailing.`,
+      materialFilled: (items, unplaced) => `Customer details read${items.length ? `; filled ${items.join(", ")}` : unplaced ? "" : "; no ports or dates found, enter the search criteria"}. They are filled into the SITC booking form after you choose a sailing.`,
+      portUnplaced: ({ place, text, wrongCountry, candidates }, name) => `${name ? `The ${name} in the letter is` : "The letter says"} “${text}”, which ${wrongCountry ? "does not fit the country it names" : candidates.length
+        ? `could be ${candidates.map(port => `${port.code} ${port.name}`).join(", ")}` : "matches no SITC port"}. ${place === "transit" ? "Correct the letter and read it again" : place === "receipt"
+        ? "Choose Transshipment and enter the place of receipt, or correct the letter and read it again" : "Check it and choose the port"}.`,
       materialFields: { origin: "port of loading", destination: "port of discharge", etd: "departure date", vessel: "vessel", transit: "transit port", receipt: "place of receipt", mode: "transport" },
       materialPortUnknown: (label, value) => `${label} "${value}" did not match a SITC port. Choose one from the suggestions.`,
       copyLabel: "Search criteria to copy", carrierRoute: "Check SITC space using booking instructions or manual criteria",
@@ -241,6 +246,8 @@
     const regionLabel = region => region ? t(`region${region}`) : t("regionMissing");
     const disabledBeforeSubmit = new Map();
     let materialId = "";
+    // Loading and final port as the letter writes them, where they name no port of SITC. Their fields say so until a port is chosen.
+    let letterPorts = {};
     const review = globalThis.SitcAssistantReview.mount({ form, request: callAssistant, lockForm, onMaterial: applyMaterial,
       currentMaterial: () => materialId,
       showAttempt(submissionId) {
@@ -256,6 +263,8 @@
       review.clearPreview();
       const replacing = materialId && materialId !== output.materialId;
       materialId = output.materialId || "";
+      const unplaced = output.route?.unplaced || [];
+      letterPorts = Object.fromEntries(unplaced.map(item => [item.place, item]));
       if (separate || replacing) {
         for (const key of ["origin", "destination", "vessel", "transit"]) fields[key].value = "";
         Object.keys(fields).forEach(key => setError(key));
@@ -316,7 +325,10 @@
       showReceiptPort();
       notes.push(...(output.warnings || []).slice(0, 5));
       const summaryLine = byId("officialMaterialSummary");
-      summaryLine.textContent = [t("materialFilled", filled), ...notes].join(" ");
+      // An empty field says so itself. One that was filled in before keeps its port, and the person compares.
+      const others = unplaced.filter(({ place }) => !["origin", "destination"].includes(place) || fields[place].value)
+        .map(item => t("portUnplaced", item, names[item.place]));
+      summaryLine.textContent = [t("materialFilled", filled, unplaced.length > 0), ...others, ...notes].join(" ");
       byId("officialMaterialResult").hidden = false;
       resetResults();
     }
@@ -376,6 +388,7 @@
 
     function clearMaterial() {
       materialId = "";
+      letterPorts = {};
       requestedEtd.value = "";
       byId("officialMaterialResult").hidden = true;
       byId("officialMaterialSummary").textContent = "";
@@ -611,7 +624,7 @@
     function setError(key, issue) {
       const element = byId(`officialError-${key}`);
       if (!element) return;
-      const message = t(issue === "required" ? `${key}Required` : issue);
+      const message = issue !== "required" ? t(issue) : letterPorts[key] ? t("portUnplaced", letterPorts[key]) : t(`${key}Required`);
       element.hidden = !message;
       element.textContent = message;
       if (message) fields[key].setAttribute("aria-invalid", "true");

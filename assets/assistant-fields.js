@@ -119,7 +119,8 @@
   }
 
   // The same control factory is used for header, container and optional cargo rows.
-  function field({ path, id, label, value = "", required, options = [], max = 2000, rows = 0, kind, help = "" }) {
+  // labels holds its name in Chinese and English, for a list that goes to a customer in either language.
+  function field({ path, id, label, labels = [label, label], value = "", required, options = [], max = 2000, rows = 0, kind, help = "" }) {
     const current = String(value ?? "");
     const radio = options.length > 0 && options.length < 5;
     const select = options.length >= 5 && options.length < 14;
@@ -130,6 +131,7 @@
     control.id = id || "officialReview-" + path.replaceAll(".", "-");
     control.dataset.path = path;
     control.dataset.label = label;
+    [control.dataset.labelZh, control.dataset.labelEn] = labels;
     control.autocomplete = "off";
     if (required) {
       const star = node("span", "official-required", " *");
@@ -143,7 +145,7 @@
     error.hidden = true;
     const hint = node("p", "official-field-help", help);
     hint.id = control.id + "-help";
-    const describe = target => target.setAttribute("aria-describedby", [help && hint.id, error.id, control.id + "-question"].filter(Boolean).join(" "));
+    const describe = target => target.setAttribute("aria-describedby", [help && hint.id, error.id, control.id + "-question", control.id + "-suggestion"].filter(Boolean).join(" "));
     wrap.append(caption);
     const exact = options.find(item => normalize(item.value) === normalize(current));
     const aliases = current ? options.filter(item => [item.label, item.localName, ...(item.aliases || [])].some(key => normalize(key) === normalize(current))) : [];

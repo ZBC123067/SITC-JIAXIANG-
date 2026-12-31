@@ -167,7 +167,7 @@ export function formContext(state, kit) {
     etd: minutes(form.saillingDate), eta: same(form.pod, form.del) ? podEta : '', podEta,
     pol: text(form.pol), pod: text(form.pod), por: text(form.por), del: text(form.del),
     transfer, transferLegs, requiredFields: [], requiredFieldLabels: [], ...(locked ? { headerArrival: locked } : {}),
-    defaults: { por: text(form.por), billType: text(bill?.displayValue), freeTime: text(form.freeTimeNo),
+    defaults: { por: text(form.por), billType: text(bill?.displayValue), billTypeLocked: isThai(form.pol), freeTime: text(form.freeTimeNo),
       'routing.providedPOR': text(form.por) },
     identifiers: {}, taskMarkers: [...tracking.taskMarkers(form.remark || '')], openedTaskId: taskId, url };
   if (context.transferLegs.length >= 2) {
@@ -249,7 +249,6 @@ function phoneText(value, bytes) {
 const code = bytes => ({ bytes, upper: true });
 const headFields = [
   ['actualShipper', 'actualShipper', value => cleanText(value, code(100))],
-  ['freeTime', 'freeTimeNo', value => cleanText(value, code(50))],
   ['commodity', 'cargoDesc', value => cleanText(value, { bytes: 4000 })],
   ['commodityName', 'commodityName', value => cleanText(value, { chars: 500 })],
   ['shippingMark', 'cargoShippingMark', value => cleanText(value, { bytes: 4000 })],
@@ -292,6 +291,8 @@ function writeHead(state, document, plan, kit, write, notes) {
   const billTypes = numbered(dictionary(lists, 'DELIVERY_DOCMENT_METHOD'));
   if (fields.bookingParty) notes.push({ stage: '可选资料', message: '当前 SITC 表单未提供独立的订舱方字段，原值保留在任务资料中。' });
   for (const [name, target, clean] of headFields) put(name, target, clean);
+  // The number that SITC supplied for the contract stays as SITC wrote it.
+  put('freeTime', 'freeTimeNo', value => same(value, form.freeTimeNo) ? form.freeTimeNo : cleanText(value, code(50)));
   put('hsCode', 'hsCodeCn', value => {
     let hsCode = core.normalizeHsCode(value);
     if (!hsCode) throw new FieldError('HS CODE 无法识别唯一编码，请核对。');
@@ -315,7 +316,7 @@ function writeHead(state, document, plan, kit, write, notes) {
     const bill = billTypes.find(option => option.value === form.deliveryDocumentMethod);
     if (!bill?.labels.some(label => kit.rules.bookingValueMatches('billType', label, fields.billType))) {
       const locked = text(bill?.labels[1] || bill?.labels[0]) || '空';
-      notes.push({ stage: '网站锁定', message: `Bill Type 由 SITC 锁定为「${locked}」，本票资料「${fields.billType}」未写入此栏。` });
+      notes.push({ stage: '网站锁定', message: `提单类型由 SITC 锁定为「${locked}」，托书写的「${fields.billType}」没有写入。` });
     }
   } else {
     put('billType', 'deliveryDocumentMethod', value => choose(billTypes, 'billType', value, kit, form.deliveryDocumentMethod));

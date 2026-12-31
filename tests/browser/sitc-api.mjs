@@ -63,6 +63,7 @@ const origin = `http://127.0.0.1:${server.address().port}`, errors = [];
 const browser = await chromium.launch(process.env.SITC_TEST_BROWSER ? { executablePath: process.env.SITC_TEST_BROWSER }
   : { channel: process.platform === 'win32' ? 'msedge' : 'chrome' });
 const page = await browser.newPage({ viewport: { width: 1360, height: 920 }, serviceWorkers: 'block', locale: 'zh-CN' });
+await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
 page.setDefaultTimeout(8000);
 page.on('pageerror', error => errors.push(error.message));
 page.on('dialog', dialog => dialog.accept());
@@ -93,6 +94,9 @@ const transports = page.locator('#officialBookingDialog input[name="transport"]'
 // Searches the route the letter names, by the given transport or by the one the page chose for it.
 async function search(text, transport = 'direct') {
   await readLetter(text);
+  await findSailings(transport);
+}
+async function findSailings(transport) {
   await get('StartDate').fill(day(9));
   await get('RangeField').locator('input[value="1"]').check();
   if (transport) await transports.and(page.locator(`[value="${transport}"]`)).check();
@@ -268,6 +272,88 @@ try {
   await get('AssistantReceipt').getByText('EGBK2701005').first().waitFor();
   const { cargoGrossWeight, webBkPreContainerComs: boxes } = site.sent('saveWithChild')[4].body;
   assert.deepEqual([cargoGrossWeight, boxes.map(box => [box.containerType, box.quantity])], [18000, [['40HC', 2]]]);
+
+  // The letter names a port in a country where it is not, and a transfer port that nobody knows. The field repeats the words of the
+  // letter until a port is chosen, and the search says which transfer port it cannot follow.
+  await readLetter(letter({ POD: 'PORT KLANG, THAILAND', POT: 'NOWHERE' }));
+  assert.equal(await get('Error-destination').textContent(), '托书写的是「PORT KLANG, THAILAND」，与所填国家不符，请核对后选择。');
+  assert.match(await get('MaterialSummary').textContent(), /托书的中转港写的是「NOWHERE」，没有对应的 SITC 港口，请更正资料后重新识别。$/);
+  await capture('sitc-api-unknown-port');
+  await get('Destination').fill('CNSHA');
+  await get('Destination').press('Tab');
+  assert.equal(await get('Error-destination').isHidden(), true);
+  // With a port in the field already, the person compares it with the letter.
+  await get('MaterialClear').click();
+  await get('Destination').fill('CNSHA');
+  await get('CustomerText').fill(letter({ POD: 'PORT KLANG, THAILAND', POT: 'NOWHERE' }));
+  await get('CustomerText').blur();
+  await get('MaterialSummary').getByText('托书的目的港写的是「PORT KLANG, THAILAND」，与所填国家不符，请核对后选择。').waitFor();
+  assert.deepEqual([await get('Destination').inputValue(), await get('Error-destination').isHidden()], ['CNSHA', true]);
+  await byId('openOfficialPortal').click();
+  await get('ScheduleStatus').getByText('托书上的中转港「NOWHERE」没有唯一对应的 SITC 港口').waitFor();
+
+  // SITC supplies the approval number of the contract behind this sailing, and its form fixes the kind of bill for Thailand. The person
+  // is told both, takes over SITC's number and the name of the shipper, and copies what is missing for the customer in both languages.
+  site.replies.getFreeTimeNo = () => 'FT2026-088';
+  site.sailings[0].agreementNo = 'TESTAGREEMENT1';
+  await readLetter(letter({ Commodity: 'LAMPS', 'Booking Party': 'TEST FORWARDER', 'Actual Shipper': '', 'Gross Weight': '',
+    'Bill Type': 'TELEX RELEASE', 'F/T No': 'FT-OWN-1' }));
+  await get('TaskStage').click();
+  await get('TaskStatus').getByText('已将合并后的本票资料加入任务').waitFor();
+  await findSailings('direct');
+  await choose('SITC SHUNDE 2701N');
+  const pending = get('AssistantPending').locator('li');
+  assert.deepEqual(await pending.allTextContents(), ['实际发货人未提供', '总毛重 KG未提供',
+    'F/T审批号 · 本票填写 FT-OWN-1，SITC 按合约带出的是 FT2026-088，请核对。',
+    '提单类型由 SITC 锁定为「正本提单」，托书写的「TELEX RELEASE」没有写入。', 'SITC 航线提示 · 请在截关前确认箱型箱量。']);
+  await capture('sitc-api-site-values');
+  for (const [button, list] of [['CopyPending', '实际发货人未提供\n总毛重 KG未提供'], ['CopyOther', 'Actual shipper is missing\nGross weight KG is missing']]) {
+    await get('Assistant' + button).click();
+    await page.waitForFunction(async list => (await navigator.clipboard.readText()).replaceAll('\r', '') === list, list);
+  }
+  await byId('languageButton').evaluate(button => button.click());
+  assert.deepEqual([await get('AssistantCopyPending').textContent(), await get('AssistantCopyOther').textContent()], ['Copy missing items', 'Copy in Chinese']);
+  assert.deepEqual(await page.locator('.assistant-suggestion button').allTextContents(), ['Same as the shipper name', 'Use SITC’s number']);
+  await byId('languageButton').evaluate(button => button.click());
+  const takeOver = async (name, key, value) => {
+    await page.getByRole('button', { name }).click();
+    assert.deepEqual([await get('Review-' + key).inputValue(), await page.evaluate(() => document.activeElement.dataset.path)], [value, 'fields.' + key]);
+  };
+  await takeOver('采用 SITC 的审批号', 'freeTime', 'FT2026-088');
+  await takeOver('确认与发货人名称相同', 'actualShipper', 'ACME EXPORT CO LTD');
+  assert.deepEqual(await page.locator('.assistant-suggestion').allInnerTexts(),
+    ['SITC 按此航次的合约带出。', 'SITC 固定为「ORIGINAL BL」，选其他类型不会写入。']);
+  // An emptied number is offered again.
+  await get('Review-freeTime').fill('');
+  await takeOver('采用 SITC 的审批号', 'freeTime', 'FT2026-088');
+  await get('Review-grossWeight').fill('9000');
+  await get('AssistantSave').click();
+  await get('AssistantSave').waitFor({ state: 'hidden' });
+  assert.equal(await get('AssistantBannerTitle').textContent(), '订舱资料已齐，另有 2 项提示请核对');
+  assert.equal(await get('AssistantCopyOther').isHidden(), true);
+  await get('AssistantConfirm').check();
+  await get('AssistantSubmit').click();
+  await get('AssistantReceipt').getByText('EGBK2701006').first().waitFor();
+  const { freeTimeNo, actualShipper, deliveryDocumentMethod } = site.sent('saveWithChild')[5].body;
+  assert.deepEqual([freeTimeNo, actualShipper, deliveryDocumentMethod], ['FT2026-088', 'ACME EXPORT CO LTD', 4]);
+
+  // The task list shows what became of the booking, and finds it by the numbers that SITC gave it.
+  Object.assign([...site.bookings.values()].at(-1), { bkNo: 'BKSIT4321', blNo: 'SITGLCSH123456', status: 4 });
+  await get('AssistantReceiptCheck').click();
+  await get('AssistantReceipt').getByText('BKSIT4321').first().waitFor();
+  await readLetter(letter({ 'Booking Party': 'OTHER FORWARDER' }));
+  await get('TaskStage').click();
+  const rows = get('TaskList').locator('.official-task-row');
+  await rows.nth(1).waitFor();
+  assert.deepEqual(await rows.locator('small').allTextContents(),
+    ['THLCH → CNSHA', 'THLCH → CNSHA · BKSIT4321 · B/L SITGLCSH123456 · 已锁定，待核对 iLog 补料']);
+  for (const [term, found] of [['bksit4321', 1], ['SITGLCSH', 1], ['EGBK2701006', 1], ['EGBK2701001', 0]]) {
+    await get('TaskSearch').fill(term);
+    assert.deepEqual([await rows.count(), await get('TaskMatches').textContent()], [found, `符合条件 ${found} 票`]);
+  }
+  await get('TaskSearch').fill('');
+  await get('TaskQueue').scrollIntoViewIfNeeded();
+  await capture('sitc-api-tasks');
   assert.deepEqual(errors, []);
   console.log('Booking over SITC endpoints passed.');
 } catch (error) {
