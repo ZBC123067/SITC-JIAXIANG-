@@ -22,6 +22,17 @@
   height: 36px;
 }
 
+/* Reserve the same columns for the Chinese and English controls. */
+.topbar .brand strong { line-height: var(--leading-tight); }
+.topbar .brand { flex: none; }
+.nav-tab[data-view="schedule"] { width: 10.25rem; }
+.nav-tab[data-view="vessel"] { width: 7.75rem; }
+.nav-tab[data-view="tracking"] { width: 8.125rem; }
+#ebookingButton { width: 6rem; }
+#customerAccountButton { width: 9rem; }
+#customerAccountLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.customer-account-status-dot { flex-shrink: 0; }
+
 /* Keep the ship mark and all actions visible at enlarged browser font sizes. */
 @container (max-width: 48rem) {
   .topbar .brand strong {
@@ -38,21 +49,34 @@
 }
 
 .nav-tab {
-  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 6px;
   border: 0;
   background: none;
   color: var(--muted);
+  white-space: nowrap;
   font-weight: var(--weight-medium);
   line-height: var(--leading-title);
   transition: color 150ms ease, box-shadow 150ms ease;
 }
 
-.nav-tab:hover,
-.nav-tab.active {
-  color: var(--text);
+.nav-tab:hover { color: var(--blue); }
+.nav-tab svg, .date-actions svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .nav-tab.active {
+  color: var(--blue);
   box-shadow: inset 0 -3px var(--blue);
   font-weight: var(--weight-semibold);
 }
@@ -82,7 +106,8 @@
   background: none;
   font-size: var(--text-label);
   font-weight: var(--weight-medium);
-  line-height: var(--leading-title);
+  line-height: var(--leading-tight);
+  white-space: nowrap;
 }
 
 .header-button:hover {
@@ -99,16 +124,58 @@
   stroke-linejoin: round;
 }
 
-#adminButton {
-  padding: 0;
+.office-actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  margin-inline: 4px 8px;
+  border-radius: var(--radius);
+  background: var(--pick);
+  color: var(--blue);
+}
+.office-actions::before {
+  content: "";
+  order: 1;
+  width: 1px;
+  height: 18px;
+  background: color-mix(in srgb, var(--blue) 26%, transparent);
+}
+.office-actions .header-button { padding: 0; gap: 6px; font-weight: var(--weight-semibold); }
+.office-actions .header-button:hover { background: color-mix(in srgb, var(--blue) 11%, var(--pick)); }
+#adminButton { order: 2; width: 6rem; }
+#ilogWritebackButton { width: 8.5rem; }
+.admin-caption { width: 3.625rem; }
+.ilog-caption { width: 5.875rem; text-align: start; }
+.ilog-short { display: none; }
+@container (max-width: 81rem) {
+  .nav-tab svg { display: none; }
+  .nav-tab[data-view="schedule"] { width: 9.125rem; }
+  .nav-tab[data-view="vessel"] { width: 6.25rem; }
+  .nav-tab[data-view="tracking"] { width: 7rem; }
+}
+@container (max-width: 77.5rem) {
+  .admin-caption { display: none; }
+  #adminButton { width: 2.75rem; }
+  .office-actions { margin-inline: 0 4px; }
+}
+@container (max-width: 72.5rem) {
+  .ilog-short { display: inline; }
+  .ilog-caption { display: none; }
+  #ilogWritebackButton { width: 4.5rem; }
+}
+@container (max-width: 58rem) {
+  #ilogWritebackButton svg { display: none; }
+  #ilogWritebackButton { width: 3.125rem; }
+  .top-actions .preference-switch { width: 56px; }
 }
 
 #ebookingButton {
   margin-right: 6px;
-  border-color: var(--blue);
-  color: var(--blue);
+  background: var(--fill);
+  color: white;
   font-weight: var(--weight-semibold);
 }
+#ebookingButton:hover { background: var(--fill-hover); }
 
 .customer-account-status-dot {
   flex: none;
@@ -263,7 +330,7 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
 
 .route-stack {
   display: grid;
-  grid-template-columns: auto 34px minmax(0, 1fr);
+  grid-template-columns: 6.375rem 30px minmax(0, 1fr);
   column-gap: 14px;
 }
 
@@ -288,8 +355,16 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
 }
 
 .port-code {
+  padding: 0 5px;
+  border-radius: 4px;
+  color: var(--blue);
+  background: var(--pick);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
+  align-self: center;
   font-variant-numeric: tabular-nums;
 }
+.port-code:empty { visibility: hidden; }
 
 .route-field select,
 .destination-search {
@@ -311,8 +386,8 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
   text-overflow: ellipsis;
 }
 
-#originSelect {
-  width: auto;
+.route-field :is(select, input) {
+  height: calc(var(--text-title) * var(--leading-tight));
 }
 
 /* Room for the arrow. It is a border, so that the script can compare the name with the rest of the field. */
@@ -348,6 +423,7 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
 
 .route-arrow {
   align-self: end;
+  color: var(--blue);
   width: 100%;
   height: calc(var(--text-title) * var(--leading-title));
   fill: none;
@@ -357,9 +433,7 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
   stroke-linejoin: round;
 }
 
-.route-arrow:lang(en) {
-  height: calc(var(--text-dialog) * var(--leading-title));
-}
+.route-arrow, .route-arrow:lang(en) { height: calc(var(--text-title) * var(--leading-tight)); }
 
 .route-chevron {
   position: absolute;
@@ -375,8 +449,8 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
   pointer-events: none;
 }
 
-.route-chevron:lang(en) {
-  bottom: calc(var(--text-dialog) * var(--leading-title) / 2 - 9px);
+.route-chevron, .route-chevron:lang(en) {
+  bottom: calc(var(--text-title) * var(--leading-tight) / 2 - 9px);
 }
 
 .destination-suggestions {
@@ -431,11 +505,10 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
 }
 
 .query-options {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: 6px 14px;
+  gap: 8px;
   margin-top: 12px;
 }
 
@@ -452,6 +525,44 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
   line-height: var(--leading-tight);
   white-space: nowrap;
 }
+
+.departure-field {
+  display: grid;
+  grid-template-columns: 3.875rem minmax(0, 1fr);
+}
+.date-actions, .date-stepper {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) 4rem;
+  gap: 8px;
+}
+.date-stepper {
+  grid-template-columns: 40px minmax(0,1fr) 40px;
+  gap: 0;
+  background: var(--bg);
+  border-radius: var(--radius);
+}
+.date-stepper .compact-shell {
+  padding-inline: 6px;
+  border-inline-color: var(--line);
+  border-radius: 0;
+}
+.date-stepper .compact-shell:focus-within { border-color: var(--blue); }
+.date-stepper input { text-align: center; }
+.date-actions button {
+  display: grid;
+  place-items: center;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  color: var(--text);
+  background: none;
+  font-size: var(--text-label);
+  font-weight: var(--weight-medium);
+}
+#todayDeparture { background: var(--surface); color: var(--blue); border: 1px solid var(--line); }
+.date-stepper button:hover, #todayDeparture:hover { background: var(--pick); color: var(--blue); }
 
 .compact-shell {
   position: relative;
@@ -490,21 +601,8 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
   text-wrap: pretty;
 }
 
-/* With contract numbers in use the two fields stand side by side, each below its label. */
-.query-options:has(#agreementField:not([hidden])) {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  align-items: end;
-}
-
-.query-options:has(#agreementField:not([hidden])) .compact-field {
-  display: grid;
-  gap: 5px;
-}
-
-.query-options:has(#agreementField:not([hidden])) .agreement-input-help {
-  grid-column: 1 / -1;
-}
+.agreement-shell { flex: 1; }
+.agreement-input-help { min-height: calc(2 * var(--text-note) * var(--leading-tight)); }
 
 .agreement-shell input:not(:placeholder-shown) {
   padding-inline-end: 32px;
@@ -596,12 +694,30 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
 
 .section-title strong {
   font-size: var(--text-section);
+  line-height: var(--leading-tight);
 }
 
+#estimateRateButton { width: 9.5rem; justify-content: center; flex: none; }
+
 #scheduleCount {
-  margin-right: auto;
-  color: var(--muted);
+  width: 5.125rem;
+  text-align: center;
+  white-space: nowrap;
+  padding: 1px 7px;
+  color: var(--blue);
+  background: var(--pick);
+  border-radius: 5px;
   font-size: var(--text-note);
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-tight);
+}
+@media (min-width: 1181px) {
+  .section-title {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 6px;
+  }
 }
 
 .schedule-source {
@@ -609,7 +725,7 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
   padding: 1px 20px 9px;
   color: var(--muted);
   font-size: var(--text-caption);
-  line-height: var(--leading-body);
+  line-height: var(--leading-tight);
 }
 
 /* Too long for one line, the text breaks between its parts and never inside a date. */
@@ -701,9 +817,16 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
 
 .schedule-days::before,
 .schedule-days::after {
-  height: 1px;
-  background: color-mix(in srgb, var(--muted) 45%, transparent);
+  height: 6px;
   content: "";
+}
+.schedule-days::before {
+  background: radial-gradient(circle at 3px, currentColor 2px, transparent 2.5px),
+    linear-gradient(currentColor,currentColor) center / 100% 1px no-repeat;
+}
+.schedule-days::after {
+  clip-path: polygon(0 42%,calc(100% - 6px) 42%,calc(100% - 6px) 0,100% 50%,calc(100% - 6px) 100%,calc(100% - 6px) 58%,0 58%);
+  background: currentColor;
 }
 
 .schedule-card.active .schedule-days {
@@ -711,10 +834,8 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
   font-weight: var(--weight-semibold);
 }
 
-.schedule-card.active .schedule-days::before,
-.schedule-card.active .schedule-days::after {
-  background: var(--blue);
-}
+.schedule-card:not(.active) .schedule-days::before,
+.schedule-card:not(.active) .schedule-days::after { opacity: .55; }
 
 .schedule-meta {
   display: flex;
@@ -836,7 +957,7 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
 /* Excel export: the last line of the panel. */
 .export-tools {
   display: grid;
-  grid-template-columns: 1fr auto auto;
+  grid-template-columns: minmax(0, 1fr) 7rem 8.75rem;
   align-items: center;
   gap: 4px;
   padding: 3px 10px 3px 20px;
@@ -899,7 +1020,7 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
   z-index: 900;
   top: calc(var(--topbar-height) + 16px);
   right: 16px;
-  width: 384px;
+  width: 408px;
   max-height: calc(100% - var(--topbar-height) - 190px);
   padding: 20px;
   overflow: auto;
@@ -911,10 +1032,6 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
   opacity: 0;
   visibility: hidden;
   transition: opacity 180ms ease;
-}
-
-.floating-card:lang(en) {
-  width: 408px;
 }
 
 .floating-card:is(.show, .official-booking-available) {
@@ -942,6 +1059,7 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
    screens the whole panel scrolls so that the itinerary has room. */
 @media (min-height: 650px) {
   .floating-card.show {
+    height: 31rem;
     grid-template-rows: auto minmax(84px, 1fr);
   }
 
@@ -998,7 +1116,8 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
 }
 
 .float-head h2 {
-  max-width: 62%;
+  width: 74%;
+  line-height: var(--leading-tight);
   margin: 6px 0 5px;
   word-break: keep-all;
 }
@@ -1120,6 +1239,9 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
   line-height: var(--leading-tight);
   text-align: center;
   text-wrap: balance;
+  min-height: calc(2 * var(--text-note) * var(--leading-tight));
+  display: grid;
+  align-content: center;
 }
 
 .floating-card.show #officialBookingRoute {
@@ -1264,10 +1386,6 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
   }
 
   .floating-card.show ~ .map-tools {
-    right: 416px;
-  }
-
-  .floating-card.show:lang(en) ~ .map-tools {
     right: 440px;
   }
 }
@@ -1297,28 +1415,37 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
 
   .export-tools {
     padding-inline: 16px 6px;
+    grid-template-columns: minmax(0, 1fr) 6.375rem 8.375rem;
+    min-height: 3.75rem;
   }
+  .sheet-export { padding-inline: 6px; }
 
   .route-field :is(select, input):lang(en) {
     font-size: var(--text-section);
   }
 
-  .route-stack:lang(en) {
-    grid-template-columns: auto 20px minmax(0, 1fr);
+  .route-stack {
+    grid-template-columns: 5.625rem 20px minmax(0, 1fr);
     column-gap: 10px;
   }
 
-  /* The English heading and its button fill the line, so the count moves below them. */
-  .section-title:lang(en) {
-    flex-wrap: wrap;
-    justify-content: space-between;
-    row-gap: 0;
+  .departure-field { gap: 6px; }
+  .date-actions { grid-template-columns: minmax(0, 1fr) 3.5rem; gap: 6px; }
+  .section-title {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 6px;
   }
-
-  #scheduleCount:lang(en) {
-    order: 1;
-    flex-basis: 100%;
+  .section-title #estimateRateButton {
+    grid-column: 2;
+    grid-row: 1 / 3;
   }
+  #scheduleCount { padding: 0; background: none; text-align: start; }
+  .schedule-source {
+    min-height: calc(10px + 2 * var(--text-caption) * var(--leading-tight));
+  }
+  .schedule-source span:not(.source-divider) { display: block; }
+  .schedule-source .source-divider { display: none; }
 
   .floating-card,
   .floating-card:lang(en) {
@@ -1330,6 +1457,7 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
   }
 
   .floating-card.show {
+    height: 24.125rem;
     left: calc(var(--panel-width) + 12px);
     width: auto;
   }
@@ -1421,12 +1549,21 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
     padding-inline: 8px;
     font-size: var(--text-note);
   }
+  .nav-tab[data-view="schedule"] { width: 8rem; }
+  .nav-tab[data-view="vessel"] { width: 5.625rem; }
+  .nav-tab[data-view="tracking"] { width: 6.25rem; }
+  #ebookingButton { width: 5rem; }
+  #customerAccountButton { width: 8rem; }
 }
 
 @media (max-width: 960px) {
   .topbar .brand strong { max-width: min-content; }
   .topbar .header-button { padding-inline: 6px; }
   .nav-tab { padding-inline: 5px; }
+}
+
+@media (min-width: 841px) and (max-width: 990px) {
+  .topbar .brand strong { position: absolute; clip-path: inset(50%); white-space: nowrap; }
 }
 
 /* Phones and touch tablets: the panel fills the screen below the phone header, and the chosen row opens. */
@@ -1467,7 +1604,7 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
 
   .route-stack,
   .route-stack:lang(en) {
-    grid-template-columns: auto 30px minmax(0, 1fr);
+    grid-template-columns: 5.625rem 30px minmax(0, 1fr);
     column-gap: 14px;
   }
 
@@ -1478,6 +1615,8 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
   .compact-shell {
     min-height: 44px;
   }
+  .date-stepper { grid-template-columns: 44px minmax(0,1fr) 44px; }
+  .date-actions button { min-height: 44px; }
 
   #mobileOfficialBookingAction {
     display: grid;
@@ -1547,9 +1686,10 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
 }
 
 @media (max-width: 374px) {
+  .departure-field { grid-template-columns: minmax(0,1fr); }
   .route-stack,
   .route-stack:lang(en) {
-    grid-template-columns: auto 20px minmax(0, 1fr);
+    grid-template-columns: 5.5rem 20px minmax(0, 1fr);
     column-gap: 10px;
   }
 
@@ -1557,9 +1697,11 @@ html[lang="en"] [data-preference="language"] .preference-option:last-child {
     font-size: var(--text-section);
   }
 
-  .section-title strong:lang(en) {
+  .section-title strong {
     font-size: var(--text-ui);
   }
+  #estimateRateButton { width: 8rem; }
+  .export-tools .sheet-export { min-height: 4rem; }
 
   .section-title .rate-launch svg {
     display: none;

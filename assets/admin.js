@@ -529,7 +529,7 @@
     await import("./ilog-connection-fields.js").then(module => module.clearIlogLogin(client)).catch(() => {});
     await client.auth.signOut();
   };
-  $("openFrontend").onclick = () => { try{ location.href = new URL("./index.html", location.href).href; }catch{ location.href = "./index.html"; } };
+  $("openFrontend").onclick = () => { location.href = new URL("./index.html", document.baseURI).href; };
   $("saveDraftButton").onclick = saveDraft;
   $("publishButton").onclick = publish;
   $("addAgreementButton").onclick = () => {

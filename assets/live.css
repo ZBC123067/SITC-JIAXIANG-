@@ -1,5 +1,8 @@
 /* SITC queries share the panel, map, themes and type scale of the home page. */
-html:lang(en) .live-zh, html:not(:lang(en)) .live-en { display: none !important; }
+html:lang(en) .live-zh, html:not(:lang(en)) .live-en {
+  display: var(--inactive-copy, none) !important;
+  visibility: hidden;
+}
 .live-sr, .live-choice legend, .live-choice input, .live-drop input {
   position: absolute;
   width: 1px;
@@ -30,6 +33,9 @@ html:lang(en) .live-zh, html:not(:lang(en)) .live-en { display: none !important;
   cursor: pointer;
 }
 .live-choice label:hover { color: var(--text); }
+@media (min-width: 841px) {
+  #scheduleSources label { flex: 1 1 0; }
+}
 .live-choice label:has(:checked) {
   color: var(--text);
   box-shadow: inset 0 -2px var(--blue);
@@ -147,6 +153,22 @@ html:lang(en) .live-zh, html:not(:lang(en)) .live-en { display: none !important;
 .live-options { gap: 5px 12px; font-size: var(--text-note); }
 .live-options label { min-height: 36px; cursor: pointer; gap: 6px; }
 .live-options input { width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--blue); }
+/* Size each control to the larger translation. Only the visible label is
+   interactive or included in the accessible name. */
+.live-form, .live-panel .live-form small, .live-form .live-field textarea {
+  line-height: var(--leading-tight);
+}
+.live-form :is(button,label,small,strong):has(> .live-zh) {
+  --inactive-copy: block;
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  align-items: center;
+}
+.live-form :is(.live-zh,.live-en) { grid-area: 1 / 1; }
+.live-form .live-options label:has(> input) { grid-template-columns: 18px minmax(0,1fr); }
+.live-options label :is(.live-zh,.live-en) { grid-column: 2; }
+/* Keep the source note in place while the port list is loading. */
+#liveSource { min-height: calc(2 * var(--text-note) * var(--leading-tight)); }
 .live-tools:not([hidden]):has(> :not([hidden])) { margin-top: 16px; }
 .live-grid {
   display: grid;

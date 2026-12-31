@@ -78,7 +78,7 @@ async function getPreviewOwner() {
 }
 
 function openCustomerSignIn() {
-  const signIn = new URL('./index.html?signin=ilog', location.href);
+  const signIn = new URL('./index.html?signin=ilog', document.baseURI);
   try {
     if (window.top !== window && window.top.location.origin === location.origin) {
       window.top.location.replace(signIn.href);

@@ -7,6 +7,7 @@
   document.documentElement.dataset.sitcBuild = BUILD;
 
   const $ = (id) => document.getElementById(id);
+  const publicSite = Boolean(document.querySelector('meta[name="sitc-public"]'));
   // A few mobile browsers briefly expose a desktop-sized layout viewport.
   // Coarse-pointer devices below tablet width still receive the mobile shell.
   const mobileQuery = window.matchMedia("(max-width: 840px), (pointer: coarse) and (hover: none) and (max-width: 1180px)");
@@ -28,10 +29,10 @@
       scheduleExportHint: "全部目的港，含中转",
       ebooking: "网上订舱",
       ebookingHint: "e-booking 账号与我的订舱",
-      ilog: "ILOG",
+      ilog: "iLog 回写",
       ilogHint: "补料预检并写入 iLog",
-      admin: "管理后台",
-      adminHint: "维护数据与客户",
+      admin: "系统设置",
+      adminHint: "管理 iLog 连接及站点数据",
       install: "安装 SITC JIAXIANG 订舱",
       installHint: "添加到手机主屏幕",
       installBanner: "像 App 一样全屏使用",
@@ -55,10 +56,10 @@
       scheduleExportHint: "All destinations",
       ebooking: "e-booking",
       ebookingHint: "Accounts and my bookings",
-      ilog: "ILOG",
+      ilog: "iLog writeback",
       ilogHint: "Check details and write to iLog",
-      admin: "Admin console",
-      adminHint: "Manage data and customers",
+      admin: "Settings",
+      adminHint: "Manage iLog connections and site data",
       install: "Install SITC JIAXIANG Booking",
       installHint: "Add to your home screen",
       installBanner: "Use it full screen like an app",
@@ -96,6 +97,7 @@
       account: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"></circle><path d="M5 20c.8-4 3.2-6 7-6s6.2 2 7 6"></path></svg>',
       more: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle></svg>',
       excel: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5zM15 3v5h5M8 11h8M8 15h8"></path></svg>',
+      ilog: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M9 15l.5-3.5 9-9 3 3-9 9L9 15Z"/></svg>',
       admin: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.4 1a7 7 0 0 0-1.7-1L14.5 3h-5L9 6.1a7 7 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.5a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.4-1a7 7 0 0 0 1.7 1l.5 3.1h5l.5-3.1a7 7 0 0 0 1.7-1l2.4 1 2-3.4-2-1.5a7 7 0 0 0 .1-1Z"></path></svg>',
       install: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M8 11l4 4 4-4M5 20h14"></path></svg>'
     };
@@ -105,7 +107,7 @@
   function buildShell() {
     if ($("mobileAppHeader")) return;
 
-    const adminHref = new URL(`./admin.html?build=${BUILD}`, document.baseURI).href;
+    const adminHref = new URL(publicSite ? "./index.html?signin=ilog-settings" : `./admin.html?build=${BUILD}#settings`, document.baseURI).href;
 
     const header = document.createElement("header");
     header.id = "mobileAppHeader";
@@ -114,12 +116,15 @@
       <div class="mobile-header-row">
         <div class="mobile-brand sitc-brand">
           <span class="mobile-brand-mark sitc-brand-mark" aria-hidden="true"></span>
-          <div class="mobile-brand-copy"><strong>SITC JIAXIANG</strong></div>
+          <div class="mobile-brand-copy"><strong aria-label="SITC JIAXIANG">SITC<span> JIAXIANG</span></strong></div>
         </div>
         <div class="mobile-header-actions">
-          <button class="mobile-header-button" id="mobileMoreButton" type="button" aria-label="More">${icon("more")}</button>
+          <div class="mobile-office">
+            <button class="mobile-header-button" id="mobileIlogButton" type="button" aria-haspopup="dialog">${icon("ilog")}<span>iLog</span></button>
+            <a class="mobile-header-button mobile-admin-link" id="mobileAdminLink" href="${adminHref}" aria-label="Admin">${icon("admin")}<span data-mobile-label="admin"></span></a>
+          </div>
           <div class="preference-controls" id="mobilePreferences"></div>
-          <a class="mobile-header-button mobile-admin-link" id="mobileAdminLink" href="${adminHref}" aria-label="Admin">${icon("admin")}</a>
+          <button class="mobile-header-button" id="mobileMoreButton" type="button" aria-haspopup="dialog" aria-controls="mobileMoreBackdrop" aria-expanded="false" aria-label="More">${icon("more")}</button>
         </div>
       </div>
       <nav class="mobile-primary-nav" id="mobilePrimaryNav" data-needs="service" aria-label="Primary services">
@@ -163,14 +168,15 @@
     const more = document.createElement("div");
     more.id = "mobileMoreBackdrop";
     more.className = "mobile-more-backdrop";
+    more.inert = true;
     more.innerHTML = `
       <section class="mobile-more-sheet" role="dialog" aria-modal="true" aria-labelledby="mobileMoreTitle">
         <div class="mobile-more-head"><strong id="mobileMoreTitle"></strong><button class="mobile-sheet-close" id="mobileMoreClose" type="button" aria-label="Close">×</button></div>
         <div class="mobile-more-grid">
           <button class="mobile-more-action" type="button" data-action="rate-export">${icon("excel")}<strong data-more-title="rateExport"></strong><small id="mobileRateExportHint"></small></button>
           <button class="mobile-more-action" type="button" data-action="schedule-export">${icon("excel")}<strong data-more-title="scheduleExport"></strong><small data-more-hint="scheduleExport"></small></button>
-          <button class="mobile-more-action" type="button" data-needs="booking" data-action="ebooking">${icon("tracking")}<strong data-more-title="ebooking"></strong><small data-more-hint="ebooking"></small></button>
-          <button class="mobile-more-action" type="button" data-action="ilog">${icon("tracking")}<strong data-more-title="ilog"></strong><small data-more-hint="ilog"></small></button>
+          <button class="mobile-more-action" type="button" data-needs="booking" data-action="ebooking">${icon("booking")}<strong data-more-title="ebooking"></strong><small data-more-hint="ebooking"></small></button>
+          <button class="mobile-more-action" type="button" data-action="ilog">${icon("ilog")}<strong data-more-title="ilog"></strong><small data-more-hint="ilog"></small></button>
           <button class="mobile-more-action" type="button" data-action="admin">${icon("admin")}<strong data-more-title="admin"></strong><small data-more-hint="admin"></small></button>
           <button class="mobile-more-action" type="button" data-action="install">${icon("install")}<strong data-more-title="install"></strong><small data-more-hint="install"></small></button>
         </div>
@@ -207,6 +213,8 @@
     $("mobileMoreClose")?.setAttribute("aria-label", tr("close"));
     $("mobilePrimaryNav")?.setAttribute("aria-label", tr("services"));
     $("mobileTabbar")?.setAttribute("aria-label", tr("services"));
+    $("mobileIlogButton")?.setAttribute("aria-label", tr("ilog"));
+    $("mobileIlogButton")?.setAttribute("title", tr("ilog"));
     $("mobileAdminLink")?.setAttribute("aria-label", tr("admin"));
     $("mobileAdminLink")?.setAttribute("title", tr("admin"));
 
@@ -310,11 +318,21 @@
   }
 
   function openMore() {
-    $("mobileMoreBackdrop")?.classList.add("show");
+    const panel = $("mobileMoreBackdrop");
+    if (!panel) return;
+    $("mobileMoreButton")?.setAttribute("aria-expanded", "true");
+    panel.inert = false;
+    panel.classList.add("show");
+    $("mobileMoreClose")?.focus({ preventScroll: true });
   }
 
   function closeMore() {
-    $("mobileMoreBackdrop")?.classList.remove("show");
+    const panel = $("mobileMoreBackdrop");
+    if (!panel?.classList.contains("show")) return;
+    $("mobileMoreButton")?.setAttribute("aria-expanded", "false");
+    panel.classList.remove("show");
+    if (panel.contains(document.activeElement)) $("mobileMoreButton")?.focus({ preventScroll: true });
+    panel.inert = true;
   }
 
   function isStandalone() {
@@ -402,7 +420,8 @@
         closeMore();
         break;
       case "admin":
-        location.href = new URL(`./admin.html?build=${BUILD}`, document.baseURI).href;
+        closeMore();
+        $("adminButton")?.click();
         break;
       case "install":
         requestInstall();
@@ -413,8 +432,28 @@
   }
 
   function bindEvents() {
+    $("mobileIlogButton")?.addEventListener("click", () => $("ilogWritebackButton")?.click());
+    if (publicSite) $("mobileAdminLink")?.addEventListener("click", event => {
+      event.preventDefault();
+      $("adminButton")?.click();
+    });
     $("mobileMoreButton")?.addEventListener("click", openMore);
     $("mobileMoreClose")?.addEventListener("click", closeMore);
+    $("mobileMoreBackdrop")?.addEventListener("keydown", event => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeMore();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const buttons = [...event.currentTarget.querySelectorAll("button:enabled")]
+        .filter(button => button.getClientRects().length);
+      const first = buttons[0], last = buttons.at(-1);
+      if (event.target === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      }
+    });
     $("mobileMoreBackdrop")?.addEventListener("click", (event) => {
       if (event.target === $("mobileMoreBackdrop")) closeMore();
     });
@@ -523,9 +562,9 @@
   }
 
   function registerServiceWorker() {
-    if (!("serviceWorker" in navigator) || location.protocol === "file:") return;
+    if (publicSite || !("serviceWorker" in navigator) || location.protocol === "file:") return;
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("./service-worker.js?v=18.6", { updateViaCache: "none" }).catch((error) => {
+      navigator.serviceWorker.register("./service-worker.js?v=18.8", { updateViaCache: "none" }).catch((error) => {
         console.warn("SITC JIAXIANG Booking service worker registration failed", error);
       });
     });

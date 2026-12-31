@@ -1,4 +1,4 @@
-const CACHE_NAME = "sitc-jiaxiang-18.2.0-shell-v54";
+const CACHE_NAME = "sitc-jiaxiang-18.2.0-shell-v58";
 const homePath = new URL("./", self.location.href).pathname;
 const LEAFLET_PATH = "./assets/vendor/leaflet-1.9.4/";
 const leafletAssetPrefix = new URL(LEAFLET_PATH, self.location.href).pathname;
@@ -12,10 +12,10 @@ const CORE_ASSETS = [
   "./manifest.webmanifest",
   "./assets/typography.css?v=1",
   "./assets/brand.css?v=2",
-  "./assets/mobile-v2.css?v=18.14",
-  "./assets/mobile-v2.js?v=18.17",
-  "./assets/homepage.css?v=7",
-  "./assets/live.css?v=3",
+  "./assets/mobile-v2.css?v=18.15",
+  "./assets/mobile-v2.js?v=18.19",
+  "./assets/homepage.css?v=9",
+  "./assets/live.css?v=6",
   "./assets/live-ui.js?v=5",
   "./assets/live-controls.js",
   "./assets/live-rates.js",
@@ -71,12 +71,12 @@ const CORE_ASSETS = [
   LEAFLET_PATH + "images/marker-shadow.png",
   "./assets/local-test-data.js?v=1",
   "./assets/admin-schedules.js?v=1",
-  "./assets/admin.js?v=33",
+  "./assets/admin.js?v=34",
   "./assets/admin-agreement-import.js?v=3",
   "./assets/admin-ilog.css?v=24",
   "./assets/admin-ilog.js?v=21",
   "./assets/ilog-connection-fields.js",
-  "./assets/admin-writebacks-page.js?v=27",
+  "./assets/admin-writebacks-page.js?v=28",
   "./assets/admin-writebacks.js?v=26",
   "./assets/admin-writebacks.css?v=27",
   "./assets/admin-writeback-orders.js",

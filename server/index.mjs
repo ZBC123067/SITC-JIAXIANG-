@@ -991,7 +991,7 @@ async function openStore({ connectionString, dataDir }, encryptionKey) {
   }
 }
 
-async function start() {
+export async function start() {
   const preview = process.argv.slice(2).includes("--preview");
   const host = process.env.HOST || "127.0.0.1";
   const port = Number(process.env.PORT || 4173);
@@ -1093,6 +1093,7 @@ async function start() {
       }
     }));
   }
+  return server;
 }
 
 const configErrorPrefixes = ["请设置 ", "PORT ", "ILOG_", "SITC_BOOKING_API_", "SUPABASE_URL ", "CORS_ALLOWED_ORIGINS ", "TRUSTED_PROXIES ", "本地"];

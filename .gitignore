@@ -8,6 +8,21 @@ SITC-Booking-Assistant-*-clean.zip
 .env.*
 !.env.example
 
+# Local exports, credentials and generated service files
+/outputs/
+/deploy/windows/build/
+*.log
+*.key
+*.p12
+*.pfx
+*.pem
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.xlsx
+
 # Private price sources, transient writes and exports
 server/data/agreements-table.json*
 server/data/rates-table.json*

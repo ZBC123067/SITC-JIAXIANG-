@@ -455,7 +455,7 @@
   .customer-account-backdrop,.customer-account-card{transition:none}
 }
   </style>
-  <link rel="stylesheet" href="./assets/mobile-v2.css?v=18.14" />
+  <link rel="stylesheet" href="./assets/mobile-v2.css?v=18.15" />
   <link rel="stylesheet" href="./assets/online-booking.css?v=32" />
   <link rel="stylesheet" href="./assets/ebooking.css?v=11" />
   <style id="mobileEmergencyLayout">
@@ -472,10 +472,10 @@
       html:not(.sitc-v2-ready) .brand{display:none!important}
     }
 </style>
-  <link rel="stylesheet" href="./assets/homepage.css?v=7" />
+  <link rel="stylesheet" href="./assets/homepage.css?v=9" />
   <link rel="stylesheet" href="./assets/rate-display.css?v=2" />
   <link rel="stylesheet" href="./assets/rate-quote.css?v=2" />
-  <link rel="stylesheet" href="./assets/live.css?v=3" />
+  <link rel="stylesheet" href="./assets/live.css?v=6" />
   <link rel="modulepreload" href="./assets/live-ui.js?v=5" />
 </head>
 <body>
@@ -489,9 +489,9 @@
       </div>
 
       <nav class="nav-tabs" aria-label="功能切换">
-        <button class="nav-tab active" type="button" data-view="schedule" data-i18n="scheduleTab" aria-pressed="true">船期与运价</button>
-        <button class="nav-tab" type="button" data-view="vessel" data-needs="service" data-i18n="vesselTab" aria-pressed="false">船舶动态</button>
-        <button class="nav-tab" type="button" data-view="tracking" data-needs="service" data-i18n="trackingTab" aria-pressed="false">提单跟踪</button>
+        <button class="nav-tab active" type="button" data-view="schedule" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm2-2v4m10-4v4M3 10h18M7 15h3m4 0h3"/></svg><span data-i18n="scheduleTab">船期与运价</span></button>
+        <button class="nav-tab" type="button" data-view="vessel" data-needs="service" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 16 3 11l9-3 9 3-1.5 5M6 10V5h12v5m-8-5V2h4v3m-2 3v7M2 20q2.5-3 5 0 2.5-3 5 0 2.5-3 5 0 2.5-3 5 0"/></svg><span data-i18n="vesselTab">船舶动态</span></button>
+        <button class="nav-tab" type="button" data-view="tracking" data-needs="service" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8l5 5v2m-6-7v6h6M8 9h2m-2 4h3m8 6 3 3m-1.5-6a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"/></svg><span data-i18n="trackingTab">提单跟踪</span></button>
       </nav>
 
       <div class="top-actions">
@@ -502,9 +502,16 @@
           <span class="customer-account-status-dot" aria-hidden="true"></span>
           <span id="customerAccountLabel" data-i18n="customerLogin">客户登录</span>
         </button>
-        <button class="header-button" id="ilogWritebackButton" type="button" aria-haspopup="dialog">
-          <span data-i18n="ilogWriteback">ILOG</span>
-        </button>
+        <div class="office-actions">
+          <button class="header-button" id="ilogWritebackButton" type="button" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M9 15l.5-3.5 9-9 3 3-9 9L9 15Z"/></svg>
+            <span class="ilog-caption" data-i18n="ilogWriteback">iLog 回写</span><span class="ilog-short" aria-hidden="true">iLog</span>
+          </button>
+          <button class="header-button" id="adminButton" type="button" aria-label="系统设置" title="系统设置">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 15.5A3.5 3.5 0 1 0 12 8a3.5 3.5 0 0 0 0 7.5Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.12 2.12-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.55V20h-3v-.08a1.7 1.7 0 0 0-1.03-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06-2.12-2.12.06-.06A1.7 1.7 0 0 0 7 14.72a1.7 1.7 0 0 0-1.55-1.03H5.4v-3h.08A1.7 1.7 0 0 0 7 9.66a1.7 1.7 0 0 0-.34-1.87l-.06-.06 2.12-2.12.06.06A1.7 1.7 0 0 0 10.65 6a1.7 1.7 0 0 0 1.03-1.55V4.4h3v.08A1.7 1.7 0 0 0 15.7 6a1.7 1.7 0 0 0 1.87-.34l.06-.06 2.12 2.12-.06.06a1.7 1.7 0 0 0-.34 1.87 1.7 1.7 0 0 0 1.55 1.03h.08v3h-.08A1.7 1.7 0 0 0 19.4 15Z"/></svg>
+            <span class="admin-caption" data-i18n="adminPortal">系统设置</span>
+          </button>
+        </div>
         <div class="preference-controls">
           <button class="preference-switch" id="languageButton" type="button" data-preference="language" aria-label="使用英语" aria-pressed="false">
             <span class="preference-option" lang="zh-CN" aria-hidden="true">中</span>
@@ -519,9 +526,6 @@
             </span>
           </button>
         </div>
-        <button class="header-button" id="adminButton" type="button" aria-label="订舱管理后台" title="订舱管理后台">
-          <svg viewBox="0 0 24 24"><path d="M12 15.5A3.5 3.5 0 1 0 12 8a3.5 3.5 0 0 0 0 7.5Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.12 2.12-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.55V20h-3v-.08a1.7 1.7 0 0 0-1.03-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06-2.12-2.12.06-.06A1.7 1.7 0 0 0 7 14.72a1.7 1.7 0 0 0-1.55-1.03H5.4v-3h.08A1.7 1.7 0 0 0 7 9.66a1.7 1.7 0 0 0-.34-1.87l-.06-.06 2.12-2.12.06.06A1.7 1.7 0 0 0 10.65 6a1.7 1.7 0 0 0 1.03-1.55V4.4h3v.08A1.7 1.7 0 0 0 15.7 6a1.7 1.7 0 0 0 1.87-.34l.06-.06 2.12 2.12-.06.06a1.7 1.7 0 0 0-.34 1.87 1.7 1.7 0 0 0 1.55 1.03h.08v3h-.08A1.7 1.7 0 0 0 19.4 15Z"/></svg>
-        </button>
       </div>
     </header>
 
@@ -634,10 +638,15 @@
               </div>
 
               <div class="query-options">
-                <div class="compact-field">
+                <div class="compact-field departure-field">
                   <label for="departureDate" data-i18n="departureDate">起始日期</label>
-                  <div class="compact-shell">
-                    <input id="departureDate" type="date" />
+                  <div class="date-actions" id="departureActions">
+                    <div class="date-stepper">
+                      <button type="button" id="previousDeparture" aria-label="前一天" aria-controls="departureDate"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+                      <div class="compact-shell"><input id="departureDate" type="date" /></div>
+                      <button type="button" id="nextDeparture" aria-label="后一天" aria-controls="departureDate"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+                    </div>
+                    <button id="todayDeparture" type="button" data-i18n="today" aria-controls="departureDate">今天</button>
                   </div>
                 </div>
 
@@ -672,7 +681,7 @@
 
           <div class="section-title">
             <strong data-i18n="availableSchedules">计划船期</strong>
-            <span id="scheduleCount"></span>
+            <span id="scheduleCount" aria-live="polite" aria-atomic="true"></span>
             <button type="button" class="rate-launch" id="estimateRateButton" aria-haspopup="dialog">
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="3"/><path d="M8 7h8M8 12h1m3 0h.1M16 12v5M8 17h1m3 0h.1"/></svg>
               <b data-i18n="estimateFreight">运费试算</b>
@@ -1107,7 +1116,7 @@
     <dialog class="official-booking-dialog ebooking-dialog ilog-writeback-dialog" id="ilogWritebackDialog" aria-labelledby="ilogWritebackTitle">
       <div class="ebooking-body">
         <header class="official-dialog-header">
-          <h2 id="ilogWritebackTitle" tabindex="-1" data-i18n="ilogWriteback">ILOG</h2>
+          <h2 id="ilogWritebackTitle" tabindex="-1" data-i18n="ilogWriteback">iLog 回写</h2>
           <button type="button" class="official-dialog-close" id="closeIlogWriteback" aria-label="关闭">
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>
           </button>
@@ -1354,7 +1363,7 @@
       zh:{
         scheduleTab:"船期与运价",trackingTab:"提单跟踪",vesselTab:"船舶动态",scheduleSourceLegend:"船期来源",publishedSource:"上海发布船期",liveSource:"SITC 实时查询",smart:"智能航运查询",
         darkMode:"深色模式",englishLanguage:"使用英语",featureNavigation:"功能切换",clearAgreement:"清除协议号",agreementPlaceholder:"输入客户协议号",
-        origin:"起运港",destination:"目的港",departureDate:"起始日期",agreementNo:"协议号（选填）",
+        origin:"起运港",destination:"目的港",departureDate:"起始日期",previousDay:"前一天",nextDay:"后一天",today:"今天",agreementNo:"协议号（选填）",
         dataExport:"导出 Excel",exportScope:"全部目的港",rateSheet:"运价表",scheduleSheet:"船期表",scheduleExportHint:"直达及中转",
         marketRates:"市场价",agreementPrices:"协议价",noMarketRates:"暂无市场价",checkingCode:"验证中…",invalidCode:"协议号无效",agreementCheckFailed:"协议号验证失败，请重试",retryRateExport:"重试导出",scheduleExcelDownloaded:"船期表 Excel 已下载",
         agreementExportInvalid:"协议号无效，无法导出协议价",
@@ -1363,18 +1372,18 @@
         availableSchedules:"可用船期",zoomIn:"放大地图",zoomOut:"缩小地图",
 
         rateTerms:"运价包含与条款",schedulePlan:"船期方案",copyQuote:"复制报价",fitRoute:"查看完整航线",
-        customerLogin:"客户登录",ilogWriteback:"ILOG",ilogWritebackIntro:"按正式 SITC 订舱号读取补料，预检后写入 iLog。需使用管理员账号登录。",ilogRegionMissing:"该账号尚未选择订舱地区，暂时不能使用 iLog。",chooseRegion:"去选择订舱地区",customerAccount:"客户账户",sitcAccountLabel:"账户",signedInNote:"网上订舱只显示这个 SITC 账户的订舱，不能绑定或切换到其他账户。",openOnlineBooking:"打开网上订舱",showPassword:"显示密码",hidePassword:"隐藏密码",signingIn:"正在 SITC 官网登录…",signInUnavailable:"暂时无法连接登录服务，请稍后重试。",sitcVerified:"已通过 SITC 官网登录验证",noSitcAccount:"还没有 SITC 账户？",registerOnSitc:"注册",sitcAccountRequired:"请填写 SITC 账户。",sitcAccountInvalid:"SITC 账户为 2–64 位字母、数字或 . _ @ -，与官网登录账户一致。",sitcPasswordRequired:"请填写密码。",signInIncomplete:"SITC 登录未完成，请重新登录。",loginAndSettings:"SITC 账户登录",login:"登录",register:"注册",loginEmail:"登录邮箱 *",password:"密码",signOut:"退出登录",loginRequired:"登录后将自动继续刚才的操作。",loginSuccess:"登录成功",addContainer:"＋ 添加箱型",grossWeight:"总毛重",contactPhone:"联系电话",contactEmail:"联系邮箱",cancel:"取消",
+        customerLogin:"客户登录",ilogWriteback:"iLog 回写",ilogWritebackIntro:"按正式 SITC 订舱号读取补料，预检后写入 iLog。需使用管理员账号登录。",ilogRegionMissing:"该账号尚未选择订舱地区，暂时不能使用 iLog。",chooseRegion:"去选择订舱地区",customerAccount:"客户账户",sitcAccountLabel:"账户",signedInNote:"网上订舱只显示这个 SITC 账户的订舱，不能绑定或切换到其他账户。",openOnlineBooking:"打开网上订舱",showPassword:"显示密码",hidePassword:"隐藏密码",signingIn:"正在 SITC 官网登录…",signInUnavailable:"暂时无法连接登录服务，请稍后重试。",sitcVerified:"已通过 SITC 官网登录验证",noSitcAccount:"还没有 SITC 账户？",registerOnSitc:"注册",sitcAccountRequired:"请填写 SITC 账户。",sitcAccountInvalid:"SITC 账户为 2–64 位字母、数字或 . _ @ -，与官网登录账户一致。",sitcPasswordRequired:"请填写密码。",signInIncomplete:"SITC 登录未完成，请重新登录。",loginAndSettings:"SITC 账户登录",login:"登录",register:"注册",loginEmail:"登录邮箱 *",password:"密码",signOut:"退出登录",loginRequired:"登录后将自动继续刚才的操作。",loginSuccess:"登录成功",addContainer:"＋ 添加箱型",grossWeight:"总毛重",contactPhone:"联系电话",contactEmail:"联系邮箱",cancel:"取消",
         customerRememberSignIn:"记住登录。首次注册时在本浏览器加密暂存账号和密码。",customerForgetSignIn:"清除记住的账号",customerSignOutFailed:"暂时无法退出，请重试。",
         customer:"客户",route:"航线",save:"保存",
         copied:"报价已复制",saved:"协议配置已保存在本浏览器",
         invalidAgreement:"协议号无效或与航线不匹配，当前显示公开表价",agreementLocked:"协议价已锁定",baseRate:"公开表价",includes:"含 LSS / EBS",options:"个方案",
         noScheduleData:"该目的港暂无船期",noScheduleAfterDate:"所选日期后暂无可用船期",noScheduleAfterDateHint:"请选择更早的起始日期，或联系 SITC 嘉祥确认后续船期。",portSelected:"已选择目的港",portUnavailable:"该港口暂未配置目的港船期",originPortOnly:"该港口目前仅作为起运港",
-        cloudOnline:"云端数据已同步",cloudError:"云端连接失败，显示网站自带的船期。",searchLive:"查询 SITC 实时船期",clearTestData:"清除",testDataCleared:"已清除本机测试数据",officialDataMissing:"暂时无法读取正式船期，测试数据未清除",agreementPending:"点击查询以验证协议号",agreementChecking:"正在验证协议号…",adminPortal:"管理员后台",direct:"直达",
+        cloudOnline:"云端数据已同步",cloudError:"云端连接失败，显示网站自带的船期。",searchLive:"查询 SITC 实时船期",clearTestData:"清除",testDataCleared:"已清除本机测试数据",officialDataMissing:"暂时无法读取正式船期，测试数据未清除",agreementPending:"点击查询以验证协议号",agreementChecking:"正在验证协议号…",adminPortal:"系统设置",direct:"直达",
       },
       en:{
         scheduleTab:"Schedules & Rates",trackingTab:"B/L Tracking",vesselTab:"Vessel calls",scheduleSourceLegend:"Schedule source",publishedSource:"Shanghai schedules",liveSource:"Live SITC search",smart:"Smart shipping search",
         darkMode:"Dark mode",englishLanguage:"Use English",featureNavigation:"Services",clearAgreement:"Clear agreement number",agreementPlaceholder:"Agreement no.",
-        origin:"Origin",destination:"Destination",departureDate:"Start date",agreementNo:"Agreement No. (optional)",
+        origin:"Origin",destination:"Destination",departureDate:"Start date",previousDay:"Previous day",nextDay:"Next day",today:"Today",agreementNo:"Agreement No. (optional)",
         dataExport:"Export to Excel",exportScope:"All destinations",rateSheet:"Rates",scheduleSheet:"Schedules",scheduleExportHint:"Direct & via hubs",
         marketRates:"Market rates",agreementPrices:"Contract rates",noMarketRates:"No market rates",checkingCode:"Checking…",invalidCode:"Invalid agreement",agreementCheckFailed:"Couldn’t verify the agreement number. Try again.",retryRateExport:"Retry export",scheduleExcelDownloaded:"Schedule downloaded",
         agreementExportInvalid:"Invalid agreement number. The rate sheet cannot be exported.",
@@ -1383,13 +1392,13 @@
         availableSchedules:"Available schedules",zoomIn:"Zoom in",zoomOut:"Zoom out",
 
         rateTerms:"Rate inclusions & terms",schedulePlan:"Sailing option",copyQuote:"Copy quote",fitRoute:"Fit full route",
-        customerLogin:"Customer login",ilogWriteback:"ILOG",ilogWritebackIntro:"Read the booking details by the official SITC booking number, run the checks, then write them to iLog. Sign in with an admin account.",ilogRegionMissing:"This account has no booking region yet, so iLog is not available.",chooseRegion:"Choose booking region",customerAccount:"Customer account",sitcAccountLabel:"Account",signedInNote:"Online booking shows only this SITC account's bookings. Other accounts cannot be bound or switched to.",openOnlineBooking:"Open online booking",showPassword:"Show password",hidePassword:"Hide password",signingIn:"Signing in on the SITC site…",signInUnavailable:"Could not reach the sign-in service. Please try again shortly.",sitcVerified:"Verified on the SITC official site",noSitcAccount:"No SITC account yet?",registerOnSitc:"Register",sitcAccountRequired:"Enter your SITC account.",sitcAccountInvalid:"Use 2–64 letters, digits or . _ @ -, exactly as on the SITC site.",sitcPasswordRequired:"Enter your password.",signInIncomplete:"SITC sign-in was not completed. Please sign in again.",loginAndSettings:"Sign in with your SITC account",login:"Sign in",register:"Register",loginEmail:"Login email *",password:"Password",signOut:"Sign out",loginRequired:"Sign in to continue where you left off.",loginSuccess:"Signed in",addContainer:"＋ Add type",grossWeight:"Total gross weight",contactPhone:"Phone number",contactEmail:"Contact email",cancel:"Cancel",
+        customerLogin:"Customer login",ilogWriteback:"iLog writeback",ilogWritebackIntro:"Read the booking details by the official SITC booking number, run the checks, then write them to iLog. Sign in with an admin account.",ilogRegionMissing:"This account has no booking region yet, so iLog is not available.",chooseRegion:"Choose booking region",customerAccount:"Customer account",sitcAccountLabel:"Account",signedInNote:"Online booking shows only this SITC account's bookings. Other accounts cannot be bound or switched to.",openOnlineBooking:"Open online booking",showPassword:"Show password",hidePassword:"Hide password",signingIn:"Signing in on the SITC site…",signInUnavailable:"Could not reach the sign-in service. Please try again shortly.",sitcVerified:"Verified on the SITC official site",noSitcAccount:"No SITC account yet?",registerOnSitc:"Register",sitcAccountRequired:"Enter your SITC account.",sitcAccountInvalid:"Use 2–64 letters, digits or . _ @ -, exactly as on the SITC site.",sitcPasswordRequired:"Enter your password.",signInIncomplete:"SITC sign-in was not completed. Please sign in again.",loginAndSettings:"Sign in with your SITC account",login:"Sign in",register:"Register",loginEmail:"Login email *",password:"Password",signOut:"Sign out",loginRequired:"Sign in to continue where you left off.",loginSuccess:"Signed in",addContainer:"＋ Add type",grossWeight:"Total gross weight",contactPhone:"Phone number",contactEmail:"Contact email",cancel:"Cancel",
         customerRememberSignIn:"Remember my sign-in. Encrypt and save my account and password in this browser until registration is complete.",customerForgetSignIn:"Forget saved account",customerSignOutFailed:"Could not sign out. Please try again.",
         customer:"Customer",route:"Route",save:"Save",
         copied:"Quote copied",saved:"Agreement settings saved in this browser",
         invalidAgreement:"Agreement is invalid or does not match this route; public tariff is shown",agreementLocked:"Agreement rate locked",baseRate:"Public tariff",includes:"LSS / EBS included",options:"options",
         noScheduleData:"No sailings for this destination",noScheduleAfterDate:"No available sailings after the selected date",noScheduleAfterDateHint:"Choose an earlier start date or contact SITC JIAXIANG for upcoming sailings.",portSelected:"Destination selected",portUnavailable:"No destination schedule is configured for this port yet",originPortOnly:"This port is currently available as an origin only",
-        cloudOnline:"Cloud data synced",cloudError:"Cloud connection failed. Showing the schedule supplied with the site.",searchLive:"Search live SITC schedules",clearTestData:"Clear",testDataCleared:"Test data on this device cleared",officialDataMissing:"The official schedule could not be loaded. Test data was kept",agreementPending:"Search to validate the agreement number",agreementChecking:"Checking agreement number…",adminPortal:"Admin portal",direct:"Direct",
+        cloudOnline:"Cloud data synced",cloudError:"Cloud connection failed. Showing the schedule supplied with the site.",searchLive:"Search live SITC schedules",clearTestData:"Clear",testDataCleared:"Test data on this device cleared",officialDataMissing:"The official schedule could not be loaded. Test data was kept",agreementPending:"Search to validate the agreement number",agreementChecking:"Checking agreement number…",adminPortal:"Settings",direct:"Direct",
       }
     };
 
@@ -1840,16 +1849,21 @@
       });
     }
     function applyLanguage(){
+      const scrollers=[document.querySelector(".workspace-body"),$("scheduleList"),$("floatBody"),$("floatingCard")];
+      const scroll=scrollers.map(node=>node.scrollTop);
       document.documentElement.lang=state.lang==="zh"?"zh-CN":"en";
       document.title=`SITC JIAXIANG · ${t("smart")}`;
       updatePreferenceControls();
       $("adminButton").setAttribute("aria-label",t("adminPortal"));
       $("adminButton").title=t("adminPortal");
+      $("ilogWritebackButton").title=t("ilogWriteback");
+      $("ilogWritebackButton").setAttribute("aria-label",$("ilogWritebackButton").title);
       document.querySelector(".nav-tabs").setAttribute("aria-label",t("featureNavigation"));
       $("clearAgreementButton").setAttribute("aria-label",t("clearAgreement"));
       $("clearAgreementButton").title=t("clearAgreement");
       $("closeFloatButton").setAttribute("aria-label",t("closeSailing"));
-      for(const [id,key] of [["fitButton","fitRoute"],["zoomInButton","zoomIn"],["zoomOutButton","zoomOut"]]){
+      for(const [id,key] of [["fitButton","fitRoute"],["zoomInButton","zoomIn"],["zoomOutButton","zoomOut"],
+          ["previousDeparture","previousDay"],["nextDeparture","nextDay"]]){
         $(id).setAttribute("aria-label",t(key));
         $(id).title=t(key);
       }
@@ -1860,12 +1874,15 @@
       renderAllPortMarkers();
       updateWorkspaceCopy();
       renderSchedules();
-      if(state.view==="schedule"&&state.selectedSchedule) selectSchedule(state.selectedSchedule.id,false);
+      if(state.view==="schedule"&&state.selectedSchedule) selectSchedule(state.selectedSchedule.id,false,{fit:false});
       else if(state.view==="schedule"&&state.selectedPriceOnly)renderFloatingPriceOnly(state.selectedPriceOnly);
       liveUi?.translate();
       setBookingButtonState();
       updateCustomerAccountUi();
       if($("customerAuthMessage").classList.contains("info"))setCustomerMessage("customerAuthMessage",t("loginRequired"),"info");
+      scrollers.forEach((node,i)=>{
+        if(node.scrollTop!==scroll[i])node.scrollTo({top:scroll[i],behavior:"instant"});
+      });
     }
     function updateWorkspaceCopy(){
       $("workspaceTitle").textContent=t(({tracking:"trackingTab",vessel:"vesselTab"})[state.view]||"smart");
@@ -2387,10 +2404,11 @@
         period&&(zh?`上海出口船期 · ${label}`:`Shanghai export schedule · ${label}`),
         last&&(zh?`${over?"已全部开航，最后开船日":"开船日截至"} ${last}`:`${over?"all departed, last sailing":"sailings until"} ${last}`),
         state.cloudMode==="error"&&t("cloudError")
-      ].filter(Boolean).map(part=>`<span>${escapeHtml(part)}</span>`).join(" · ");
+      ].filter(Boolean).map(part=>`<span>${escapeHtml(part)}</span>`).join('<span class="source-divider"> · </span>');
       $("scheduleSource").hidden=!period&&!last;
       const agreements=hasCloudCredentials()||SitcTestData.agreements().length>0;
       $("agreementField").hidden=!agreements;
+      $("agreementHelp").hidden=!agreements;
       $("agreementHelp").dataset.i18n=agreements?"agreementHelp":"agreementOff";
       $("agreementHelp").textContent=t($("agreementHelp").dataset.i18n);
       const published=state.testDataAt;
@@ -2893,6 +2911,33 @@ ${pricing||t("noRate")}
     let editingRegistrationPassword=false;
     const localPreviewHost=["127.0.0.1","localhost","[::1]"].includes(location.hostname)
       && new URLSearchParams(location.search).get("mode")!=="cloud";
+    const publicSite=!localPreviewHost&&Boolean(document.querySelector('meta[name="sitc-public"]'));
+    const scopedWorkspace=localPreviewHost||publicSite;
+    // The public gateway verifies the real HttpOnly session for both pages and APIs.
+    // This check only supplies feedback before opening a workspace.
+    function requireOffice(next,purpose){
+      if(!publicSite)return requireSignIn(next,purpose);
+      return requireSignIn(async()=>{
+        try{
+          const check=await fetch("./api/ebooking/operator",{credentials:"same-origin",cache:"no-store",redirect:"error"});
+          if(check.status===401){
+            setCustomerAccount(null);
+            return promptCustomerSignIn(()=>requireOffice(next,purpose),purpose);
+          }
+          if(check.status===403){
+            showToast(state.lang==="en"?"This SITC account cannot access iLog or settings.":"当前 SITC 账号没有 iLog 和设置权限。");
+            return;
+          }
+          if(!check.ok||!(await check.json()).allowed)throw new Error();
+          next();
+        }catch{
+          showToast(state.lang==="en"?"Could not verify access. Please try again.":"暂时无法核对权限，请稍后重试。");
+        }
+      },purpose);
+    }
+    function openSettings(){
+      requireOffice(()=>location.assign(publicSite?"./api/ebooking/admin.html#settings":"./admin.html#settings"),"settings");
+    }
     let customerSessionCheck;
     let customerSessionRevision=0;
     let customerAccountOpener;
@@ -3229,12 +3274,12 @@ ${pricing||t("noRate")}
       const dialog=$("ilogWritebackDialog"),frame=$("ilogWritebackFrame"),button=$("ilogWritebackButton"),regionMissing=$("ilogRegionMissing");
       // iLog connections follow the account's booking region. Without one the service refuses the account, so the workspace waits.
       function showWorkspace(){
-        const account=localPreviewHost&&window.SitcEbooking?.selectedAccount?.();
+        const account=scopedWorkspace&&window.SitcEbooking?.selectedAccount?.();
         frame.hidden=Boolean(account&&!account.region);
         regionMissing.hidden=!frame.hidden;
         if(frame.hidden||frame.hasAttribute("src"))return;
-        const url=new URL(frame.dataset.src,document.baseURI);
-        if(!localPreviewHost)url.searchParams.set("mode","cloud");
+        const url=new URL(publicSite?"./api/ebooking/admin-writebacks.html?embed=1":frame.dataset.src,document.baseURI);
+        if(!scopedWorkspace)url.searchParams.set("mode","cloud");
         frame.src=url.href;
       }
       function openWriteback(){
@@ -3246,7 +3291,7 @@ ${pricing||t("noRate")}
         $("ilogWritebackTitle").focus();
       }
       button.addEventListener("click",()=>{
-        if(localPreviewHost)requireSignIn(openWriteback,"writeback");
+        if(scopedWorkspace)requireOffice(openWriteback,"writeback");
         else openWriteback();
       });
       $("closeIlogWriteback").addEventListener("click",()=>dialog.close());
@@ -3263,7 +3308,7 @@ ${pricing||t("noRate")}
       dialog.addEventListener("click",event=>{if(event.target===dialog)dialog.close()});
       dialog.addEventListener("close",()=>button.focus());
       document.addEventListener("sitc-customer-auth",()=>{
-        if(!localPreviewHost)return;
+        if(!scopedWorkspace)return;
         if(dialog.open)dialog.close();
         frame.removeAttribute("src");
       });
@@ -3275,7 +3320,7 @@ ${pricing||t("noRate")}
       }else if(landing.searchParams.get("signin")==="ilog-settings"){
         landing.searchParams.delete("signin");
         history.replaceState(history.state,"",landing);
-        requireSignIn(()=>location.replace("./admin.html#settings"),"settings");
+        openSettings();
       }
     })();
     $("closeCustomerAccountButton").addEventListener("click",closeCustomerAccount);
@@ -3339,6 +3384,9 @@ ${pricing||t("noRate")}
     async function requireSignIn(next, purpose="booking"){
       if(!await readyCustomerAuth())return;
       if(state.customerUser){next?.();return}
+      promptCustomerSignIn(next,purpose);
+    }
+    function promptCustomerSignIn(next,purpose){
       openCustomerAccount();
       $("estimateBeforeLogin").hidden=purpose!=="booking";
       state.afterSignIn=typeof next==="function"?next:null;
@@ -3386,6 +3434,16 @@ ${pricing||t("noRate")}
     )));
     $("scheduleSources").addEventListener("change",event=>switchView(event.target.value));
     $("scheduleForm").addEventListener("submit",async e=>{e.preventDefault();await searchSchedules()});
+    // Date inputs step by calendar days, independent of the browser's time zone.
+    $("departureActions").addEventListener("click",event=>{
+      const button=event.target.closest("button");
+      if(!button)return;
+      const date=$("departureDate"),before=date.value;
+      if(button.id==="todayDeparture"||!before)date.value=SitcRates.chinaDay();
+      if(button.id==="previousDeparture")date.stepDown();
+      if(button.id==="nextDeparture")date.stepUp();
+      if(date.value!==before)date.dispatchEvent(new Event("change",{bubbles:true}));
+    });
     $("departureDate").addEventListener("change",()=>{
       state.selectedSchedule=null;
       state.selectedPriceOnly=null;
@@ -3452,12 +3510,16 @@ ${pricing||t("noRate")}
     $("closeFloatButton").addEventListener("click",()=>{$("floatingCard").classList.remove("show")});
     $("copyQuoteButton").addEventListener("click",copyQuote);
     $("adminButton").addEventListener("click",()=>{
+      if(publicSite)return openSettings();
       const target=((cloudConfig().adminPath||"./admin.html")+"").trim()||"./admin.html";
       const base=(location.pathname.endsWith("/")||/\.html$/i.test(location.pathname))
         ?window.location.href
         :`${location.origin}${location.pathname}/`;
-      try{ window.location.href=new URL(target,base).href; }
-      catch{ window.location.href="./admin.html"; }
+      try{
+        const settings=new URL(target,base);
+        if(!settings.hash)settings.hash="settings";
+        window.location.href=settings.href;
+      }catch{ window.location.href="./admin.html#settings"; }
     });
     let mapWasVisible=desktopMapEnabled();
     window.addEventListener("resize",()=>{
@@ -3525,6 +3587,6 @@ ${pricing||t("noRate")}
   })();
   </script>
   <script src="./assets/homepage-ports.js?v=3"></script>
-  <script src="./assets/mobile-v2.js?v=18.17"></script>
+  <script src="./assets/mobile-v2.js?v=18.19"></script>
 </body>
 </html>
