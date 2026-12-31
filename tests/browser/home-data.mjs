@@ -62,7 +62,7 @@ try {
     } };
   }
   const shot = async (page, name) => process.env.SITC_TEST_SCREENSHOTS &&
-    page.screenshot({ path: process.env.SITC_TEST_SCREENSHOTS + "/" + name + ".png" });
+    page.screenshot({ path: process.env.SITC_TEST_SCREENSHOTS + "/" + name + ".png", animations: "disabled" });
   const source = page => page.textContent("#scheduleSource");
   async function choose(page, destination, date) {
     await page.selectOption("#destinationSelect", destination, { force: true });
@@ -115,6 +115,23 @@ try {
     assert.equal(await page.isChecked('[name="schedule-source"][value="live"]'), true);
     assert.equal(queries.length, 1);
     assert.deepEqual([queries[0].origin, queries[0].destination, queries[0].dateFrom], ["CNSHA", "JPSDJ", "2027-01-20"]);
+    await close();
+  }
+
+  // Every port can be read in full beside the origin, on the narrowest phone too.
+  async function portNames() {
+    const { page, close } = await visit({ width: 320 });
+    for (const language of ["zh", "en"]) {
+      if (language === "en") await page.locator("#languageButton").evaluate(button => button.click());
+      assert.deepEqual(await page.evaluate(() => {
+        const select = document.querySelector("#destinationSelect"), field = document.querySelector("#destinationSearch");
+        return [...select.options].filter(option => option.value).filter(option => {
+          select.value = option.value;
+          select.dispatchEvent(new Event("change", { bubbles: true }));
+          return !field.value || field.value !== option.dataset.name || field.scrollWidth > field.clientWidth;
+        }).map(option => option.value);
+      }), [], language);
+    }
     await close();
   }
 
@@ -246,7 +263,7 @@ try {
     await close();
   }
 
-  await Promise.all([publishedSchedule(), exports(), localTestData(), expiredTestData(), cloud(), staticSite()]);
+  await Promise.all([publishedSchedule(), portNames(), exports(), localTestData(), expiredTestData(), cloud(), staticSite()]);
   console.log("Home page data checks passed.");
 } finally {
   await browser?.close();

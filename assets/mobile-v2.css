@@ -1,9 +1,8 @@
 /* SITC_MOBILE_BUILD_V18.2.0 */
+/* Phone shell: header, main tabs, actions sheet and install banner. The page below it is laid out in homepage.css. */
 
 :root{
-  --v2-tabbar-height:0px;
-  --v2-mobile-header-height:116px;
-  --v2-map-peek-height:246px;
+  --v2-mobile-header-height:98px;
   --v2-ease:cubic-bezier(.22,.78,.28,1);
 }
 /* Without a Node service the header has no second row (data-needs="service"). */
@@ -28,7 +27,7 @@ textarea{
   touch-action:manipulation;
 }
 
-.mobile-only,
+/* The tab bar and the route line stay in the page for the shared scripts; the main tabs are in the header. */
 .mobile-app-header,
 .mobile-tabbar,
 .mobile-more-backdrop,
@@ -37,30 +36,13 @@ textarea{
   display:none;
 }
 
-/* Pricing and booking are injected into shared schedule cards; desktop keeps
-   the existing right-side booking panel while phones receive the card action. */
-.schedule-rate-summary,
-.schedule-book-button,
-.schedule-card-actions{
-  display:none;
-}
-
 /* The second branch also protects phones whose browser falls back to a
    desktop-sized layout viewport before the viewport meta is honoured. */
 @media(max-width:840px), (pointer:coarse) and (hover:none) and (max-width:1180px){
-  :root{
-    --v2-map-peek-height:244px;
-  }
-
   html,
   body{
     position:fixed;
     inset:0;
-    width:100%;
-    height:100%;
-    min-height:100%;
-    overflow:hidden!important;
-    background:var(--bg);
   }
 
   body{
@@ -82,23 +64,9 @@ textarea{
   }
 
   #map,
-  .mobile-map-context,
   .map-tools,
   .route-status,
-  .cvm-route-card,
-  .floating-card{
-    display:none!important;
-  }
-
-  .leaflet-control-zoom{
-    display:none!important;
-  }
-
-  .leaflet-control-attribution{
-    display:none!important;
-  }
-
-  /* Replace the dense desktop toolbar with a native-style mobile app bar. */
+  .floating-card,
   .topbar{
     display:none!important;
   }
@@ -106,120 +74,52 @@ textarea{
   .mobile-app-header{
     position:fixed;
     z-index:2200;
-    top:0;
-    left:0;
-    right:0;
-    min-height:calc(var(--v2-mobile-header-height) + env(safe-area-inset-top));
+    inset:0 0 auto;
     display:block;
-    padding:env(safe-area-inset-top) 14px 8px;
-    color:var(--text);
+    min-height:calc(var(--v2-mobile-header-height) + env(safe-area-inset-top));
+    padding:calc(env(safe-area-inset-top) + 6px) 14px 0;
     border-bottom:1px solid var(--line);
-    background:color-mix(in srgb,var(--glass-strong) 96%,transparent);
-    box-shadow:0 7px 20px rgba(16,34,54,.07);
-    backdrop-filter:saturate(185%) blur(20px);
-    -webkit-backdrop-filter:saturate(185%) blur(20px);
-    pointer-events:none;
-  }
-
-  .mobile-header-row,
-  .mobile-brand,
-  .mobile-header-actions,
-  .mobile-primary-nav{
-    pointer-events:auto;
+    background:var(--surface);
   }
 
   .mobile-header-row{
     display:flex;
     align-items:center;
     justify-content:space-between;
-    gap:10px;
-  }
-
-  .mobile-primary-nav{
-    display:grid;
-    grid-template-columns:repeat(3,minmax(0,1fr));
-    gap:7px;
-    margin-top:8px;
-    padding:4px;
-    border:1px solid color-mix(in srgb,var(--blue) 15%,var(--line));
-    border-radius:15px;
-    background:color-mix(in srgb,var(--surface) 72%,transparent);
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.6);
-  }
-
-  .mobile-primary-tab{
-    min-height:44px;
-    min-width:0;
-    padding:2px;
-    display:flex;
-    align-items:center;
-    justify-content:center;
     gap:6px;
-    border:0;
-    border-radius:11px;
-    color:var(--muted);
-    background:transparent;
-    font-size:var(--text-label);
-    font-weight:var(--weight-medium);
-    transition:color .2s ease,background .2s ease,transform .16s ease;
+    min-height:45px;
   }
-
-  .mobile-primary-tab svg{
-    width:15px;
-    height:15px;
-    fill:none;
-    stroke:currentColor;
-    stroke-width:2;
-    stroke-linecap:round;
-    stroke-linejoin:round;
-  }
-  @media(max-width:375px){
-    .mobile-primary-tab svg{display:none}
-    .mobile-primary-tab{font-size:var(--text-note);white-space:nowrap}
-  }
-
-  .mobile-primary-tab.active{
-    color:#fff;
-    background:linear-gradient(135deg,#249cff,#0572e9);
-    box-shadow:0 5px 14px rgba(0,112,230,.25);
-  }
-
-  .mobile-primary-tab:active{ transform:scale(.97); }
 
   .mobile-brand-copy{
     min-width:0;
+    white-space:nowrap;
   }
 
   .mobile-header-actions{
     display:flex;
     align-items:center;
-    gap:6px;
+    flex:none;
+  }
+
+  .mobile-header-actions .preference-switch{
+    width:58px;
   }
 
   .mobile-header-button{
-    min-width:34px;
-    height:34px;
     display:grid;
     place-items:center;
-    padding:0 9px;
-    border:1px solid var(--line);
-    border-radius:999px;
+    width:44px;
+    height:44px;
+    padding:0;
+    border:0;
+    border-radius:var(--radius);
     color:var(--text);
-    background:var(--surface);
-    box-shadow:0 5px 14px rgba(16,34,54,.06);
-    backdrop-filter:saturate(160%) blur(18px);
-    -webkit-backdrop-filter:saturate(160%) blur(18px);
-    font-size:var(--text-caption);
-    font-weight:var(--weight-semibold);
-  }
-
-  .mobile-admin-link{
-    text-decoration:none;
+    background:none;
   }
 
   .mobile-header-button svg{
-    width:18px;
-    height:18px;
+    width:20px;
+    height:20px;
     fill:none;
     stroke:currentColor;
     stroke-width:1.9;
@@ -227,484 +127,36 @@ textarea{
     stroke-linejoin:round;
   }
 
-  .mobile-header-button:active{
-    transform:scale(.94);
-  }
-
-  .mobile-map-context{
-    position:fixed;
-    z-index:1450;
-    top:calc(env(safe-area-inset-top) + 62px);
-    left:14px;
-    right:14px;
-    display:flex;
-    align-items:center;
-    justify-content:space-between;
-    gap:12px;
-    padding:10px 12px;
-    border:1px solid rgba(255,255,255,.24);
-    border-radius:17px;
-    color:#fff;
-    background:rgba(10,24,43,.48);
-    box-shadow:0 10px 28px rgba(0,0,0,.12);
-    backdrop-filter:saturate(170%) blur(20px);
-    -webkit-backdrop-filter:saturate(170%) blur(20px);
-    transition:opacity .25s ease,transform .3s var(--v2-ease);
-  }
-
-  .mobile-map-context-copy{
-    min-width:0;
-  }
-
-  .mobile-map-context-copy small,
-  .mobile-map-context-copy strong{
-    display:block;
-    overflow:hidden;
-    text-overflow:ellipsis;
-    white-space:nowrap;
-  }
-
-  .mobile-map-context-copy small{
-    color:rgba(255,255,255,.68);
-    font-size:var(--text-caption);
-    font-weight:var(--weight-semibold);
-    text-transform:uppercase;
-  }
-
-  .mobile-map-context-copy strong{
-    margin-top:3px;
-    font-size:var(--text-label);
-  }
-
-  .mobile-map-context-badge{
-    flex:0 0 auto;
-    padding:6px 8px;
-    border-radius:999px;
-    color:#fff;
-    background:rgba(0,122,255,.82);
-    font-size:var(--text-caption);
-    font-weight:var(--weight-semibold);
-  }
-
-  .workspace{
-    z-index:1700!important;
-    top:calc(var(--v2-mobile-header-height) + env(safe-area-inset-top) + 6px)!important;
-    right:0!important;
-    bottom:0!important;
-    left:0!important;
-    width:100%!important;
-    max-height:none!important;
-    border:0!important;
-    border-top:1px solid var(--line)!important;
-    border-radius:24px 24px 0 0!important;
-    background:var(--bg)!important;
-    box-shadow:0 -8px 32px rgba(20,40,64,.08)!important;
-    backdrop-filter:none!important;
-    -webkit-backdrop-filter:none!important;
-  }
-
-  .workspace-body{
-    padding:18px 12px 28px!important;
-    overscroll-behavior:contain;
-    scroll-behavior:smooth;
-    scrollbar-width:none;
-    -webkit-overflow-scrolling:touch;
-  }
-
-  .workspace-body::-webkit-scrollbar{
-    display:none;
-  }
-
-  .query-card,
-  .schedule-query-card{
-    border-radius:24px!important;
-  }
-
-  .schedule-query-card{
-    padding:13px!important;
-    border-color:color-mix(in srgb,var(--blue) 14%,var(--line))!important;
-    background:var(--glass-strong)!important;
-    box-shadow:0 10px 28px rgba(24,49,78,.08)!important;
-  }
-
-  .query-group-label{
-    margin:1px 2px 9px!important;
-  }
-
-  .route-stack{
-    gap:4px!important;
-    padding:4px!important;
-    border-radius:20px!important;
-  }
-
-  .route-stack::before{
-    left:24px!important;
-    top:31px!important;
-    bottom:31px!important;
-  }
-
-  .route-field{
-    min-height:58px!important;
-    grid-template-columns:32px minmax(0,1fr) 20px!important;
-    padding:6px 8px 6px 5px!important;
-    border-radius:16px!important;
-  }
-
-  .route-field-copy label{
-    margin-bottom:2px!important;
-  }
-
-  .route-field-copy select{
-    min-height:24px;
-  }
-
-  .query-options{
-    grid-template-columns:1fr!important;
-    gap:8px!important;
-    margin-top:10px!important;
-  }
-
-  .compact-field label{
-    margin-bottom:6px!important;
-  }
-
-  .compact-shell{
-    min-height:48px!important;
-    padding:0 10px!important;
-    border-radius:14px!important;
-  }
-
-  .data-export-button{
-    min-height:58px!important;
-    grid-template-columns:30px 1fr!important;
-    gap:7px!important;
-    padding:7px 8px!important;
-    border-radius:14px!important;
-  }
-
-  .agreement-state{
-    padding:10px!important;
-    border-radius:15px!important;
-  }
-
-  .agreement-rate{
-    max-width:42%;
-  }
-
-  .cvm-route-card{
-    margin-top:10px!important;
-    border-radius:18px!important;
-  }
-
-  .cvm-route-links{
-    gap:0 1px!important;
-    margin-top:3px!important;
-    line-height:var(--leading-tight)!important;
-  }
-
-  .cvm-route-port-link{
-    min-height:23px!important;
-    padding:1px 2px!important;
-    font-size:var(--text-note)!important;
-  }
-
-  .cvm-route-map{
-    min-height:150px!important;
-    margin-top:9px!important;
-    padding:6px 5px 3px!important;
-  }
-
-  .cvm-route-map svg{
-    height:139px!important;
-  }
-
-  .section-title{
-    margin:17px 4px 9px!important;
-  }
-
-  .schedule-list{
-    gap:10px!important;
-    padding-bottom:8px;
-  }
-
-  .schedule-card{
-    padding:13px!important;
-    border-radius:20px!important;
-    background:var(--glass-strong)!important;
-    box-shadow:0 8px 22px rgba(24,49,78,.06);
-  }
-
-  .schedule-card:active{
-    transform:scale(.985)!important;
-  }
-
-  .schedule-card.active{
-    border-color:color-mix(in srgb,var(--blue) 52%,var(--line))!important;
-    box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 8%,transparent),0 10px 28px rgba(0,122,255,.10)!important;
-  }
-
-  .schedule-rate-summary{
+  .mobile-primary-nav{
     display:grid;
-    gap:6px;
-    margin-top:12px;
-    padding:11px 12px;
-    border:1px solid color-mix(in srgb,var(--blue) 32%,var(--line));
-    border-radius:15px;
-    background:linear-gradient(135deg,rgba(227,243,255,.94),rgba(250,253,255,.9));
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 6px 16px rgba(0,89,170,.06);
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    margin:2px -14px 0;
   }
 
-  .schedule-rate-summary .schedule-rate-of{
-    display:flex;
-    align-items:center;
-    justify-content:space-between;
-    gap:8px;
-  }
-
-  .schedule-rate-summary .schedule-rate-of strong{
-    color:#075da7;
-    font-size:var(--text-body);
-    font-weight:var(--weight-semibold);
-  }
-
-  .schedule-rate-summary .schedule-rate-of em{
-    flex:0 0 auto;
-    padding:3px 6px;
-    border-radius:999px;
-    color:#176da8;
-    background:rgba(255,255,255,.72);
-    font-size:var(--text-caption);
-    font-style:normal;
-    font-weight:var(--weight-semibold);
-  }
-
-  .schedule-rate-summary .schedule-rate-terms{
-    display:flex;
-    align-items:center;
-    justify-content:space-between;
-    gap:8px;
-    padding-top:6px;
-    border-top:1px solid rgba(44,130,193,.18);
-  }
-
-  .schedule-rate-summary .schedule-rate-terms span{
-    overflow:hidden;
-    color:#4d6476;
-    font-size:var(--text-note);
-    font-weight:var(--weight-regular);
-    text-overflow:ellipsis;
-    white-space:nowrap;
-  }
-
-  .schedule-rate-summary .schedule-rate-terms b{
-    flex:0 0 auto;
-    color:#075da7;
-    font-size:var(--text-note);
-    font-weight:var(--weight-semibold);
-  }
-
-  .schedule-card-actions{
-    display:grid;
-    grid-template-columns:1fr 1.2fr;
-    gap:8px;
-    margin-top:11px;
-  }
-
-  .schedule-card-actions button{
-    min-height:42px;
-    border-radius:13px;
-    font-size:var(--text-label);
-    font-weight:var(--weight-semibold);
-  }
-
-  .schedule-quote-button{
-    border:1px solid #d6dee7;
-    color:#172033;
-    background:linear-gradient(180deg,#fff,#f6f8fa);
-    box-shadow:0 4px 10px rgba(23,32,51,.06),inset 0 1px 0 rgba(255,255,255,.95);
-  }
-
-  .schedule-book-button{
-    width:auto;
-    min-height:42px;
-    display:block;
-    margin:0;
-    border:0;
-    border-radius:13px;
-    color:#fff;
-    background:linear-gradient(135deg,#ffb229,#ff9000);
-    box-shadow:0 7px 16px rgba(255,145,0,.26),inset 0 1px 0 rgba(255,255,255,.26);
-  }
-
-  .schedule-book-button:active{
-    transform:scale(.98);
-  }
-
-  .schedule-top{
-    grid-template-columns:1fr 38px 1fr!important;
-    gap:8px!important;
-  }
-
-  .duration{
-    grid-column:1/-1!important;
-    display:flex!important;
-    align-items:baseline!important;
-    gap:6px!important;
-    padding-top:7px;
-    border-top:1px solid var(--line);
-    text-align:left!important;
-  }
-
-  .duration small{
-    margin:0!important;
-  }
-
-  .floating-card{
-    z-index:2600!important;
-    right:8px!important;
-    bottom:calc(var(--v2-tabbar-height) + env(safe-area-inset-bottom) + 8px)!important;
-    left:8px!important;
-    width:auto!important;
-    max-height:min(72vh,680px)!important;
-    padding:16px!important;
-    overflow:auto!important;
-    border-radius:26px!important;
-    box-shadow:0 22px 70px rgba(0,0,0,.28)!important;
-    transform:none!important;
-    transition:opacity .18s ease!important;
-  }
-
-  .booking-launch-button{
-    min-height:52px!important;
-    border-radius:16px!important;
-  }
-
-  .map-tools{
-    z-index:1550!important;
-    right:12px!important;
-    bottom:auto!important;
-    top:calc(env(safe-area-inset-top) + 119px)!important;
-    transition:top .35s var(--v2-ease),bottom .35s var(--v2-ease);
-  }
-
-  .map-tool{
-    width:40px!important;
-    height:40px!important;
-    border-color:rgba(255,255,255,.22)!important;
-    color:#fff!important;
-    background:rgba(12,28,48,.46)!important;
-  }
-
-  .route-status{
-    display:none!important;
-  }
-
-  .track-search{
-    grid-template-columns:1fr!important;
-  }
-
-  .track-search .primary{
-    min-height:50px;
-    border-radius:15px;
-  }
-
-  .progress-card,
-  .track-section,
-  .track-summary .summary-box{
-    border-radius:20px!important;
-    background:var(--glass-strong)!important;
-  }
-
-  .progress-title{
-    flex-wrap:wrap;
-    row-gap:2px;
-  }
-
-  .track-summary{
-    grid-template-columns:1fr!important;
-  }
-
-  .sailing-table,
-  .container-table{
-    min-width:760px;
-  }
-
-  /* Legacy bottom tabs stay in the DOM for shared navigation, while the
-     visible primary services live directly below the SITC JIAXIANG brand. */
-  .mobile-tabbar{
-    display:none!important;
-  }
-
-  .mobile-tab{
-    position:relative;
+  .mobile-primary-tab{
     min-width:0;
-    height:60px;
-    display:flex;
-    flex-direction:column;
-    align-items:center;
-    justify-content:center;
-    gap:3px;
-    padding:0;
+    min-height:44px;
+    padding:2px;
     border:0;
-    border-radius:14px;
     color:var(--muted);
-    background:transparent;
-    font-size:var(--text-caption);
-    font-weight:var(--weight-semibold);
-    transition:color .2s ease,transform .16s ease,background .2s ease;
+    background:none;
+    font-weight:var(--weight-medium);
+    white-space:nowrap;
   }
 
-  .mobile-tab svg{
-    width:22px;
-    height:22px;
-    fill:none;
-    stroke:currentColor;
-    stroke-width:1.8;
-    stroke-linecap:round;
-    stroke-linejoin:round;
-  }
-
-  .mobile-tab.active{
-    color:var(--blue);
-  }
-
-  .mobile-tab.active::before{
-    content:"";
-    position:absolute;
-    top:2px;
-    width:28px;
-    height:3px;
-    border-radius:999px;
-    background:var(--blue);
-  }
-
-  .mobile-tab:active{
-    transform:scale(.94);
-    background:color-mix(in srgb,var(--blue) 7%,transparent);
-  }
-
-  .mobile-tab-badge{
-    position:absolute;
-    top:6px;
-    left:calc(50% + 8px);
-    min-width:15px;
-    height:15px;
+  .mobile-primary-tab svg{
     display:none;
-    place-items:center;
-    padding:0 4px;
-    border:2px solid var(--glass-strong);
-    border-radius:999px;
-    color:#fff;
-    background:var(--red);
-    font-size:var(--text-caption);
+  }
+
+  .mobile-primary-tab.active{
+    color:var(--text);
+    box-shadow:inset 0 -3px var(--blue);
     font-weight:var(--weight-semibold);
   }
 
-  .mobile-tab-badge.show{
-    display:grid;
+  .mobile-primary-tab:focus-visible{
+    outline-offset:-5px;
   }
-
-  /* Mobile mode now focuses on forms and results only; the map remains desktop-only. */
 
   /* Compact actions sheet. */
   .mobile-more-backdrop{
@@ -713,10 +165,8 @@ textarea{
     inset:0;
     display:flex;
     align-items:flex-end;
-    padding:14px 10px calc(12px + env(safe-area-inset-bottom));
-    background:rgba(0,0,0,.34);
-    backdrop-filter:blur(7px);
-    -webkit-backdrop-filter:blur(7px);
+    padding-top:14px;
+    background:rgb(8 24 36 / 42%);
     opacity:0;
     visibility:hidden;
     transition:opacity .24s ease,visibility .24s ease;
@@ -730,13 +180,12 @@ textarea{
   .mobile-more-sheet{
     width:100%;
     max-height:100%;
+    padding-bottom:calc(12px + env(safe-area-inset-bottom));
     overflow:auto;
     overscroll-behavior:contain;
-    border:1px solid var(--line);
-    border-radius:26px;
-    background:var(--glass-strong);
-    box-shadow:0 28px 90px rgba(0,0,0,.28);
-    transform:translateY(24px) scale(.98);
+    border-radius:var(--radius-card) var(--radius-card) 0 0;
+    background:var(--surface);
+    transform:translateY(24px);
     transition:transform .32s var(--v2-ease);
   }
 
@@ -749,7 +198,7 @@ textarea{
     align-items:center;
     justify-content:space-between;
     gap:12px;
-    padding:16px 16px 12px;
+    padding:8px 8px 8px 16px;
     border-bottom:1px solid var(--line);
   }
 
@@ -759,44 +208,37 @@ textarea{
   }
 
   .mobile-sheet-close{
-    width:34px;
-    height:34px;
     display:grid;
     place-items:center;
+    width:44px;
+    height:44px;
     border:0;
     border-radius:50%;
     color:var(--muted);
-    background:color-mix(in srgb,var(--muted) 10%,transparent);
-    font-size:var(--text-section);
-  }
-
-  .mobile-more-grid{
-    display:grid;
-    grid-template-columns:1fr 1fr;
-    gap:9px;
-    padding:12px;
+    background:none;
+    font-size:var(--text-dialog);
   }
 
   .mobile-more-action{
-    min-width:0;
-    overflow-wrap:anywhere;
-    min-height:76px;
-    display:flex;
-    flex-direction:column;
-    align-items:flex-start;
-    justify-content:center;
-    gap:5px;
-    padding:12px;
-    border:1px solid var(--line);
-    border-radius:18px;
+    display:grid;
+    grid-template-columns:22px minmax(0,1fr);
+    align-items:center;
+    gap:0 14px;
+    width:100%;
+    min-height:60px;
+    padding:9px 16px;
+    border:0;
+    border-bottom:1px solid var(--line);
     color:var(--text);
-    background:color-mix(in srgb,var(--surface) 95%,var(--bg));
+    background:none;
     text-align:left;
+    overflow-wrap:anywhere;
   }
 
   .mobile-more-action svg{
-    width:21px;
-    height:21px;
+    grid-row:1 / 3;
+    width:22px;
+    height:22px;
     fill:none;
     stroke:var(--blue);
     stroke-width:1.8;
@@ -805,23 +247,22 @@ textarea{
   }
 
   .mobile-more-action strong{
+    grid-column:2;
     font-size:var(--text-ui);
   }
 
   .mobile-more-action small{
+    grid-column:2;
     color:var(--muted);
     font-size:var(--text-note);
+    line-height:var(--leading-tight);
   }
 
-  .mobile-more-action:disabled{color:var(--muted);cursor:default;background:var(--bg)}
+  .mobile-more-action:disabled{color:var(--muted);cursor:default}
   .mobile-more-action:disabled svg{stroke:currentColor}
 
   .mobile-more-action:enabled:active{
-    transform:scale(.98);
-  }
-
-  .mobile-more-action[hidden]{
-    display:none!important;
+    background:var(--pick);
   }
 
   .mobile-install-banner{
@@ -833,33 +274,21 @@ textarea{
     display:flex;
     align-items:center;
     gap:10px;
-    padding:11px;
+    padding:11px 4px 11px 11px;
     border:1px solid var(--line);
-    border-radius:20px;
-    background:var(--glass-strong);
-    box-shadow:0 16px 48px rgba(0,0,0,.18);
+    border-radius:var(--radius-card);
+    background:var(--surface);
+    box-shadow:var(--shadow);
     transform:translateY(120%);
     opacity:0;
-    pointer-events:none;
-    transition:transform .35s var(--v2-ease),opacity .25s ease;
+    visibility:hidden;
+    transition:transform .35s var(--v2-ease),opacity .25s ease,visibility .35s;
   }
 
   .mobile-install-banner.show{
     transform:none;
     opacity:1;
-    pointer-events:auto;
-  }
-
-  .mobile-install-icon{
-    width:42px;
-    height:42px;
-    flex:0 0 auto;
-    display:grid;
-    place-items:center;
-    border-radius:13px;
-    color:#fff;
-    background:linear-gradient(145deg,#299cff,#0067db);
-    font-weight:var(--weight-semibold);
+    visibility:visible;
   }
 
   .mobile-install-copy{
@@ -883,91 +312,24 @@ textarea{
   }
 
   .mobile-install-action{
-    min-height:36px;
-    padding:0 12px;
+    min-height:44px;
+    padding:0 14px;
     border:0;
-    border-radius:12px;
+    border-radius:var(--radius);
     color:#fff;
-    background:var(--blue);
+    background:var(--fill);
     font-size:var(--text-label);
     font-weight:var(--weight-semibold);
   }
 
   .mobile-install-dismiss{
-    width:28px;
-    height:28px;
-    display:grid;
-    place-items:center;
+    width:44px;
+    height:44px;
     border:0;
     border-radius:50%;
     color:var(--muted);
-    background:transparent;
-    font-size:var(--text-section);
-  }
-
-  .booking-backdrop{
-    z-index:3400!important;
-  }
-
-  .booking-drawer{
-    width:100%!important;
-    max-width:none!important;
-    border-radius:26px 26px 0 0!important;
-  }
-
-  .booking-head{
-    padding-top:max(16px,env(safe-area-inset-top))!important;
-  }
-
-  .booking-footer{
-    padding-bottom:max(12px,env(safe-area-inset-bottom))!important;
-  }
-
-  .customer-account-backdrop{
-    z-index:3500!important;
-    align-items:flex-end!important;
-    padding:0!important;
-  }
-
-  .customer-account-card{
-    width:100%!important;
-    max-height:92vh!important;
-    border-radius:27px 27px 0 0!important;
-    padding-bottom:env(safe-area-inset-bottom);
-  }
-}
-
-@media(max-width:430px){
-  :root{
-    --v2-map-peek-height:232px;
-  }
-
-  .mobile-header-button{
-    min-width:36px;
-    height:36px;
-    padding:0 9px;
-  }
-
-  .mobile-map-context{
-    top:calc(env(safe-area-inset-top) + 58px);
-    padding:9px 10px;
-  }
-
-  .query-options{
-    grid-template-columns:1fr!important;
-  }
-
-  .data-export-button{
-    min-height:54px!important;
-  }
-
-  .mobile-tab svg{
-    width:21px;
-    height:21px;
-  }
-
-  .mobile-more-grid{
-    grid-template-columns:1fr 1fr;
+    background:none;
+    font-size:var(--text-dialog);
   }
 }
 

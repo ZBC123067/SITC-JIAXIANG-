@@ -4,18 +4,29 @@
   const select = document.getElementById("destinationSelect");
   const input = document.getElementById("destinationSearch");
   const label = document.getElementById("destinationLabel");
+  const code = document.getElementById("destinationCode");
   const popup = document.getElementById("destinationSuggestions");
   const list = document.getElementById("destinationOptions");
   const noMatch = document.getElementById("destinationNoMatch");
   let matches = [];
   let active = -1;
 
+  // A long port name takes the next smaller size until it fits its field.
+  function fitName() {
+    for (const size of ["", "dialog", "section", "ui"]) {
+      input.dataset.size = size;
+      if (!input.value || input.scrollWidth <= input.clientWidth) return;
+    }
+  }
+
   function syncSelection() {
     const selected = select.selectedOptions[0];
-    input.value = selected?.value ? selected.textContent.trim() : "";
+    input.value = selected?.value ? selected.dataset.name || selected.textContent.trim() : "";
+    code.textContent = selected?.value ? selected.dataset.code || "" : "";
     input.placeholder = document.documentElement.lang === "en"
       ? "Enter port name or code"
       : "输入港名或代码";
+    fitName();
     popup.hidden = true;
     input.setAttribute("aria-expanded", "false");
     input.removeAttribute("aria-activedescendant");
@@ -124,6 +135,7 @@
   select.addEventListener("change", syncSelection);
   select.addEventListener("sitc:destination-sync", syncSelection);
   new MutationObserver(syncSelection).observe(select, { childList: true, subtree: true });
+  new ResizeObserver(fitName).observe(input.closest(".route-stack"));
 
   label.htmlFor = input.id;
   select.hidden = true;

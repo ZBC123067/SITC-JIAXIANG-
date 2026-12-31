@@ -26,7 +26,7 @@
   function picker(control, options, label) {
     const box = node("div", "assistant-picker");
     const list = node("ul", "assistant-picker-list");
-    const toggle = button("⌄", () => {
+    const toggle = button("", () => {
       const open = list.hidden;
       control.focus();
       if (open) show(""); else close();

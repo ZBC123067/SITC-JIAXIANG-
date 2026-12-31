@@ -49,7 +49,7 @@ export function mount(ctx) {
   function arrangeLabels() {
     if (!mapNode.classList.contains("live-route-active") && !mapNode.classList.contains("live-network")) return;
     const overview = mapNode.classList.contains("live-network");
-    const occupied = [];
+    const occupied = ctx.mapCovers();
     for (const marker of state.markers) {
       const label = marker.getTooltip?.()?.getElement();
       if (!label) continue;
@@ -60,6 +60,7 @@ export function mount(ctx) {
       label.classList.toggle("live-dim", !show);
       if (show) occupied.push(rect);
     }
+    ctx.queueMapLabels();
   }
   map.on("zoomend moveend", arrangeLabels);
 
@@ -103,13 +104,13 @@ export function mount(ctx) {
       const point = [item.lat, item.lng];
       if (!pointOK(point) || (!overview && seen.has(point.join()))) continue;
       seen.add(point.join());
+      const paint = item.active ? "origin" : "port";
       const marker = L.circleMarker(point, {
-        radius: item.active ? 7 : overview ? 4 : 5, color: "#fff", fillColor: item.active ? "#0669d9" : "#238b88",
-        weight: 2, fillOpacity: 1, featured: !!item.active
+        ...ctx.mapPaint(paint), paint, radius: item.active ? 6 : 4, weight: 1.5, fillOpacity: 1, featured: !!item.active
       }).addTo(map);
       if (item.label) {
         marker.bindTooltip(escape(item.label), { permanent: true, direction: "top", offset: [0, -6],
-          interactive: overview, className: "live-port" });
+          interactive: overview, className: item.active ? "live-port route-endpoint" : "live-port" });
         if (overview) portMenu(marker, item);
         marker.on("mouseover", () => marker.getTooltip()?.getElement()?.classList.remove("live-dim"));
         marker.on("mouseout", arrangeLabels);
@@ -131,8 +132,7 @@ export function mount(ctx) {
       fitRoute(true);
       requestAnimationFrame(arrangeLabels);
     } else if (!state.permanentMarkers.length) ctx.renderAllPortMarkers();
-    setStatus(points.length ? t("海路参考", "Sea route") : state.markers.length ?
-      t("仅标记已核实的港口", "Verified ports only") : t("航运地图", "Shipping map"));
+    setStatus(!points.length && state.markers.length ? t("仅标记已核实的港口", "Verified ports only") : "");
   }
 
   function showNetwork(ports, origin, destination) {

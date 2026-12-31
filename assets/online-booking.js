@@ -64,7 +64,7 @@
       confirmButton: "已核对官网订舱按钮可点", confirmedManually: "已手动核对官网可订",
       thaiReceiptHelp: "曼谷驳船接货地使用相应码头（SHT、TPT 或 LKB），曼谷 PAT 使用直达。",
       continueSailing: "填写订舱", availabilityUnknown: "官网按钮待核对",
-      bookable: "可订", space: "有舱", spaceTight: "舱位紧张", eta: "最终 ETA", via: "经",
+      bookable: "可订", space: "有舱", spaceTight: "舱位紧张", via: "经", loadsAt: "起运码头",
       auto: "自动（先查直达）", connectAssistant: "打开登录窗口",
       bookingExtras: "从官网读取或导入结果", loadOfficialResults: "在主站读取或导入官网结果",
       connecting: "正在打开 SITC 登录窗口…", connected: "SITC 窗口已打开。登录成功后回来查询。",
@@ -138,7 +138,7 @@
       confirmButton: "I checked that Booking is enabled on SITC", confirmedManually: "Availability confirmed manually on SITC",
       thaiReceiptHelp: "Bangkok barge receipts use the matching terminal (SHT, TPT or LKB); Bangkok PAT goes direct.",
       continueSailing: "Fill in booking", availabilityUnknown: "Check the booking button on SITC",
-      bookable: "Available", space: "Space", spaceTight: "Space tight", eta: "Final ETA", via: "via",
+      bookable: "Available", space: "Space", spaceTight: "Space tight", via: "via", loadsAt: "Loads at",
       auto: "Automatic (direct first)", connectAssistant: "Open sign-in window",
       bookingExtras: "Load or import SITC results", loadOfficialResults: "Load or import SITC results here",
       connecting: "Opening SITC sign-in…", connected: "The SITC window is open. Sign in, then return here to search.",
@@ -188,7 +188,7 @@
     });
   }
 
-  function mount({ getView, getAccessToken, estimateBooking }) {
+  function mount({ getView, getAccessToken, estimateBooking, sailingDates }) {
     const query = globalThis.SitcBookingQuery;
     const byId = id => document.getElementById(id);
     const dialog = byId("officialBookingDialog");
@@ -502,11 +502,7 @@
       byId("copyOfficialConditions").hidden = assistantEnabled;
       showReceiptPort();
       showStep(step);
-      const line = t("carrierRoute");
-      for (const id of ["officialBookingRoute", "mobileOfficialBookingRoute"]) {
-        const element = byId(id);
-        if (element && element.textContent !== line) element.textContent = line;
-      }
+      byId("officialBookingRoute").textContent = t("carrierRoute");
     }
 
     function showStep(next, { focus = false } = {}) {
@@ -740,34 +736,46 @@
       sailings.replaceChildren(...shown.map((sailing, index) => {
         const row = document.createElement("li");
         row.className = "official-schedule-row";
-        const details = document.createElement("div");
-        const heading = document.createElement("strong");
-        const route = document.createElement("p");
-        const dates = document.createElement("p");
-        const departure = sailing.etdTime || sailing.etd;
-        heading.textContent = [sailing.vessel, sailing.voyage, departure && `· ETD ${departure}`].filter(Boolean).join(" ");
-        const transit = sailing.viaCodes || sailing.via;
-        const via = (Array.isArray(transit) ? transit : [transit]).filter(Boolean);
-        const ports = [sailing.origin || values.origin, sailing.destination || values.destination].map(displayPort);
-        route.textContent = [
-          ports.join(" → "), t(sailing.mode || values.mode), sailing.service, sailing.terminal,
-          sailing.receiptPort && sailing.mode === "transfer" ? `POR ${displayPort(sailing.receiptPort)}` : "",
-          via.length ? `${t("via")} ${via.map(displayPort).join(" / ")}` : "",
-        ].filter(Boolean).join(" · ");
+        const element = (tag, className, ...content) => {
+          const node = document.createElement(tag);
+          if (className) node.className = className;
+          node.append(...content);
+          return node;
+        };
+        const quoteRoute = { ...sailing, origin: sailing.origin || values.origin, destination: sailing.destination || values.destination, mode: sailing.mode || values.mode };
+        // The final arrival is known only once space on the whole route is.
+        const departure = String(sailing.etdTime || sailing.etd || ""), arrival = sailing.firstLegOnly ? "" : String(sailing.eta || "");
+        const days = Math.round((Date.parse(arrival.slice(0, 10)) - Date.parse(departure.slice(0, 10))) / 864e5);
+        const vessel = [sailing.vessel, sailing.voyage].filter(Boolean).join(" ");
+        const dates = element("div", "sailing-dates");
+        dates.innerHTML = sailingDates(departure, arrival, Number.isFinite(days) ? days : null);
         const bookable = sailing.bookable === true;
         const capacity = sailing.firstLegOnly ? "firstLeg" : localAssistant && !bookable ? "assistantNoSpace"
           : sailing.availability === "space-tight" ? "spaceTight" : bookable ? "bookable" : "space";
-        const showAvailability = key => {
-          const podEta = sailing.podEta && sailing.dischargePort && sailing.dischargePort !== sailing.destination
-            ? `${sailing.dischargePort} ETA ${sailing.podEta}` : "";
-          const arrival = !sailing.firstLegOnly && sailing.eta ? `${t("eta")} ${sailing.eta}` : "";
-          dates.textContent = [podEta, arrival, t(capacity), key && t(key)].filter(Boolean).join(" · ");
-        };
+        const availability = element("span", `official-availability${capacity === "bookable" ? " is-open" : capacity === "spaceTight" || capacity === "firstLeg" ? " is-tight" : ""}`);
+        const showAvailability = key => { availability.textContent = [t(capacity), key && t(key)].filter(Boolean).join(" · "); };
         showAvailability(bookable || localAssistant ? "" : "availabilityUnknown");
-        dates.id = `official-availability-${index}`;
-        details.append(heading, route, dates);
-        const quoteRoute = { ...sailing, origin: sailing.origin || values.origin, destination: sailing.destination || values.destination, mode: sailing.mode || values.mode };
-        if (bookable) estimateAction(details, () => quoteRoute, "sailing");
+        const transit = sailing.viaCodes || sailing.via;
+        const via = (Array.isArray(transit) ? transit : [transit]).filter(Boolean);
+        const notes = [
+          // The heading of the drawer names the route that was searched.
+          quoteRoute.origin !== routeOrigin || quoteRoute.destination !== routeDestination
+            ? [quoteRoute.origin, quoteRoute.destination].map(displayPort).join(" → ") : "",
+          sailing.terminal ? `${t("loadsAt")} ${sailing.terminal}` : "",
+          sailing.receiptPort && sailing.mode === "transfer" ? `POR ${displayPort(sailing.receiptPort)}` : "",
+          via.length ? `${t("via")} ${via.map(displayPort).join(" / ")}` : "",
+          sailing.podEta && sailing.dischargePort && sailing.dischargePort !== sailing.destination
+            ? `${sailing.dischargePort} ETA ${sailing.podEta}` : "",
+        ].filter(Boolean).map(note => element("span", "", note));
+        const summaryText = element("div", "", dates, element("div", "schedule-meta",
+          element("strong", "schedule-vessel", vessel), element("span", "", sailing.service || ""),
+          element("span", "", t(quoteRoute.mode)), availability));
+        if (notes.length) summaryText.append(element("p", "official-sailing-notes", ...notes));
+        summaryText.id = `official-sailing-${index}`;
+        const details = element("div", "", summaryText);
+        const actions = element("div", "official-schedule-actions");
+        if (bookable) estimateAction(actions, () => quoteRoute, "sailing");
+        row.append(details, actions);
         if (localAssistant) {
           const button = document.createElement("button");
           button.type = "button";
@@ -775,13 +783,13 @@
           button.dataset.sailingId = sailing.id;
           button.textContent = t(sailing.id === preparedId ? "continueReview" : "assistantChoose");
           button.disabled = !bookable;
-          button.setAttribute("aria-describedby", dates.id);
+          button.setAttribute("aria-describedby", summaryText.id);
           sailingById.set(sailing.id, quoteRoute);
           button.addEventListener("click", () => {
             if (sailing.id === preparedId) showStep("review", { focus: true });
             else prepareAssistantSailing(sailing.id);
           });
-          row.append(details, button);
+          actions.append(button);
           return row;
         }
         const action = document.createElement("a");
@@ -790,14 +798,14 @@
         action.target = "_blank";
         action.rel = "noopener noreferrer";
         action.textContent = t("continueSailing");
-        action.setAttribute("aria-describedby", dates.id);
-        row.append(details, action);
+        action.setAttribute("aria-describedby", summaryText.id);
+        actions.append(action);
         if (!bookable) {
           const label = document.createElement("label");
           label.className = "official-booking-confirmation";
           const checkbox = document.createElement("input");
           checkbox.type = "checkbox";
-          checkbox.setAttribute("aria-label", `${heading.textContent} · ${t("confirmButton")}`);
+          checkbox.setAttribute("aria-label", [vessel, departure && `ETD ${departure}`, t("confirmButton")].filter(Boolean).join(" · "));
           label.append(checkbox, t("confirmButton"));
           details.append(label);
           const disabled = document.createElement("button");
@@ -805,7 +813,7 @@
           disabled.className = action.className;
           disabled.textContent = action.textContent;
           disabled.disabled = true;
-          disabled.setAttribute("aria-describedby", dates.id);
+          disabled.setAttribute("aria-describedby", summaryText.id);
           action.hidden = true;
           action.after(disabled);
           checkbox.addEventListener("change", () => {
@@ -824,7 +832,6 @@
       const toggle = document.createElement("button");
       toggle.type = "button";
       toggle.className = "assistant-picker-toggle";
-      toggle.textContent = "⌄";
       toggle.dataset.bookingLabelKey = "pick" + key[0].toUpperCase() + key.slice(1);
       toggle.setAttribute("aria-label", t(toggle.dataset.bookingLabelKey));
       toggle.setAttribute("aria-controls", list.id);
