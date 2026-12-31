@@ -58,7 +58,7 @@ npm run preview
 
 ## 服务器部署
 
-静态展示请参阅 [GitHub Pages 发布与检查](GITHUB_PAGES_DEPLOY.md)。运行企业接口需另行部署 [Node.js 服务](server/index.mjs)。
+静态展示请参阅 [GitHub Pages 发布与检查](GITHUB_PAGES_DEPLOY.md)。运行企业接口需另行部署 [Node.js 服务](server/index.mjs)，拉取、开机启动和更新的命令见 [从 Git 仓库安装和更新](docs/server-deployment.md#从-git-仓库安装和更新)。
 
 1. 准备 PostgreSQL 数据库和 Supabase 项目，在 Supabase 中运行 [云端建表脚本](database/cloud.sql)。按 [环境变量示例](.env.example) 在服务器设置数据库连接、加密密钥、HTTPS 来源和 Supabase 公开参数。
 2. 在 [前端配置](assets/config.js) 填写对应的 Supabase URL 和 publishable key。数据库连接、集成密钥、iLog 凭证及本机数据都应留在服务端。
